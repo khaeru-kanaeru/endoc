@@ -99,13 +99,13 @@ export function PortalGate({
       {/* Top Frosted Pastel Glass Header Bar */}
       <header className="glass-subbar px-6 h-14 flex items-center">
         <div className="max-w-[1440px] w-full mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <span className="text-base font-extrabold tracking-tight text-slate-900">
-              NG-Flow
+              ENDOC
             </span>
             <span className="text-slate-300">/</span>
-            <span className="text-xs font-medium text-slate-500">
-              Dokumen Operasional Produksi &amp; Engineering
+            <span className="text-xs font-semibold text-slate-600">
+              Engineering NG Document
             </span>
           </div>
         </div>

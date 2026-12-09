@@ -888,14 +888,14 @@ export default function App() {
   // Dynamic browser tab title with live unread inbox count
   useEffect(() => {
     if (!session || !workspace) {
-      document.title = 'NG-Flow — Dokumen NG Produksi & Engineering';
+      document.title = 'ENDOC (Engineering NG Document)';
       return;
     }
     const roleLabel = role === 'engineering' ? 'Engineering' : 'Produksi';
     document.title =
       inboxUnreadCount > 0
-        ? `(${inboxUnreadCount}) Kotak Masuk · NG-Flow ${roleLabel}`
-        : `NG-Flow · Portal ${roleLabel}`;
+        ? `(${inboxUnreadCount}) Kotak Masuk · ENDOC (Engineering NG Document) · ${roleLabel}`
+        : `ENDOC (Engineering NG Document) · Portal ${roleLabel}`;
   }, [session, workspace, role, inboxUnreadCount]);
 
   const handleToggleDesktopNotification = useCallback(async () => {
@@ -923,7 +923,7 @@ export default function App() {
         saveDesktopNotificationEnabled(true);
         playInboxChime();
         sendDesktopNotification({
-          title: `Notifikasi Desktop NG-Flow (${role === 'engineering' ? 'Engineering' : 'Produksi'}) Aktif`,
+          title: `Notifikasi Desktop ENDOC (${role === 'engineering' ? 'Engineering' : 'Produksi'}) Aktif`,
           body:
             role === 'engineering'
               ? 'Anda akan menerima notifikasi desktop setiap ada laporan atau balasan NG masuk dari Produksi.'

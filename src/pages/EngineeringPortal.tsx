@@ -243,9 +243,12 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
         <div className="max-w-[1480px] mx-auto px-4 sm:px-5 h-13 flex items-center justify-between gap-3 sm:gap-5">
           {/* Left: Clean Brand Identity + Navigation Rail */}
           <div className="flex items-center gap-3 sm:gap-4 min-w-0 shrink-0">
-            <div className="flex items-baseline gap-2 min-w-0">
+            <div className="flex items-baseline gap-2 min-w-0" title="ENDOC (Engineering NG Document)">
               <span className="text-sm sm:text-[0.95rem] font-extrabold tracking-tight text-slate-900">
-                NG-Flow
+                ENDOC
+              </span>
+              <span className="hidden xl:inline text-[0.7rem] font-semibold text-slate-500">
+                (Engineering NG Document)
               </span>
               <span className="text-slate-300">/</span>
               <span className="text-xs font-bold text-blue-700">Engineering</span>
