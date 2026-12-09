@@ -1,0 +1,441 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // HARDENED GLOBAL PRIMITIVES (6-DIGIT CREDENTIAL ACCESS)
+    // =========================================================================
+    function isValidPin(code) {
+      return code is string && code.size() == 6 && code.matches('^[0-9]{6}$');
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidWorkspaceId(id) {
+      return id is string && id.size() >= 6 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function workspaceExists(workspaceId) {
+      return exists(/databases/$(database)/documents/workspaces/$(workspaceId));
+    }
+
+    function getWorkspaceData(workspaceId) {
+      return get(/databases/$(database)/documents/workspaces/$(workspaceId)).data;
+    }
+
+    function isOptTs(val) {
+      return val == null || val is timestamp;
+    }
+
+    function isOptEpoch(val) {
+      return val == null || (val is number && val > 0 && val <= 4102444800000);
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP, EXPRESSION-BUDGET OPTIMIZED)
+    // =========================================================================
+    function isValidCredential(data, code) {
+      let keys = data.keys();
+      return keys.hasAll(['code', 'workspaceId', 'role', 'workspaceName', 'createdAt']) &&
+        keys.hasOnly(['code', 'workspaceId', 'role', 'workspaceName', 'createdAt']) &&
+        data.code == code && isValidPin(data.code) &&
+        isValidWorkspaceId(data.workspaceId) &&
+        data.role in ['produksi', 'engineering'] &&
+        data.workspaceName is string && data.workspaceName.size() >= 1 && data.workspaceName.size() <= 80 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWorkspace(data, workspaceId) {
+      let keys = data.keys();
+      return keys.hasAll(['id', 'name', 'prodCode', 'engCode', 'createdAt']) &&
+        keys.hasOnly(['id', 'name', 'prodCode', 'engCode', 'createdAt']) &&
+        data.id == workspaceId && isValidWorkspaceId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isValidPin(data.prodCode) &&
+        isValidPin(data.engCode) &&
+        data.prodCode != data.engCode &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMember(data, workspaceId, memberUid) {
+      let keys = data.keys();
+      return keys.hasAll(['uid', 'workspaceId', 'displayName', 'activeRole', 'actorCode', 'joinedAt', 'updatedAt']) &&
+        keys.hasOnly(['uid', 'workspaceId', 'displayName', 'activeRole', 'actorCode', 'joinedAt', 'updatedAt']) &&
+        data.uid == memberUid && isValidId(data.uid) &&
+        data.workspaceId == workspaceId && isValidWorkspaceId(data.workspaceId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.activeRole in ['produksi', 'engineering'] &&
+        isValidPin(data.actorCode) &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTicketCore(data, workspaceId, ticketId) {
+      return data.id == ticketId &&
+        data.workspaceId == workspaceId &&
+        data.assyNo is string && data.assyNo.size() >= 1 && data.assyNo.size() <= 60 &&
+        data.cctNo is string && data.cctNo.size() >= 1 && data.cctNo.size() <= 60 &&
+        data.wpNo is string && data.wpNo.size() <= 40 &&
+        data.priority in ['critical', 'high', 'normal'] &&
+        data.prodPic is string && data.prodPic.size() >= 1 && data.prodPic.size() <= 80 &&
+        data.rawText is string && data.rawText.size() >= 1 && data.rawText.size() <= 2000 &&
+        data.hasProdPhoto is bool &&
+        data.prodPhotoId is string && data.prodPhotoId.size() <= 128 &&
+        data.status in ['pending', 'need_info', 'solved'] &&
+        data.tags is list && data.tags.size() >= 1 && data.tags.size() <= 10 &&
+        data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 60;
+    }
+
+    function isValidTicketDetails(data) {
+      return data.revisionNote is string && data.revisionNote.size() <= 1000 &&
+        data.revisionReply is string && data.revisionReply.size() <= 1500 &&
+        data.revisionRequestedBy is string && data.revisionRequestedBy.size() <= 80 &&
+        isOptTs(data.get('revisionRequestedAt', null)) &&
+        data.engPic is string && data.engPic.size() <= 80 &&
+        data.engSolution is string && data.engSolution.size() <= 3000 &&
+        data.hasEngPhoto is bool &&
+        data.engPhotoId is string && data.engPhotoId.size() <= 128 &&
+        data.reportedAtMs is number && data.reportedAtMs > 0 && data.reportedAtMs <= 4102444800000 &&
+        isOptEpoch(data.get('engViewedAtMs', null)) &&
+        isOptEpoch(data.get('validatedAtMs', null)) &&
+        isOptTs(data.get('validatedAt', null)) &&
+        isOptEpoch(data.get('prodReceivedAtMs', null)) &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTicketMeta(data) {
+      let roleVal = data.get('lastSenderRole', 'produksi');
+      let senderVal = data.get('lastSenderName', '');
+      let previewVal = data.get('lastMessagePreview', '');
+      let msgCount = data.get('messageCount', 1);
+      let solveCnt = data.get('solveCount', 0);
+      let attachCnt = data.get('attachmentCount', 0);
+      return roleVal in ['produksi', 'engineering'] &&
+        senderVal is string && senderVal.size() <= 80 &&
+        previewVal is string && previewVal.size() <= 300 &&
+        isOptEpoch(data.get('lastMessageAtMs', null)) &&
+        msgCount is number && msgCount >= 1 && msgCount <= 500 &&
+        solveCnt is number && solveCnt >= 0 && solveCnt <= 100 &&
+        attachCnt is number && attachCnt >= 0 && attachCnt <= 200 &&
+        data.get('unreadForProd', false) is bool &&
+        data.get('unreadForEng', false) is bool &&
+        data.get('isDeleted', false) is bool &&
+        isOptEpoch(data.get('deletedAtMs', null));
+    }
+
+    function isValidTicket(data, workspaceId, ticketId) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'id', 'workspaceId', 'assyNo', 'cctNo', 'wpNo', 'priority',
+          'prodPic', 'rawText', 'hasProdPhoto', 'prodPhotoId',
+          'status', 'tags', 'revisionNote', 'revisionReply', 'revisionRequestedBy',
+          'engPic', 'engSolution', 'hasEngPhoto', 'engPhotoId',
+          'reportedAtMs', 'actorCode', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        keys.hasOnly([
+          'id', 'workspaceId', 'assyNo', 'cctNo', 'wpNo', 'priority',
+          'prodPic', 'rawText', 'hasProdPhoto', 'prodPhotoId',
+          'status', 'tags', 'revisionNote', 'revisionReply', 'revisionRequestedBy', 'revisionRequestedAt',
+          'engPic', 'engSolution', 'hasEngPhoto', 'engPhotoId',
+          'reportedAtMs', 'engViewedAtMs', 'validatedAtMs', 'validatedAt', 'prodReceivedAtMs',
+          'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
+          'messageCount', 'solveCount', 'attachmentCount', 'unreadForProd', 'unreadForEng',
+          'isDeleted', 'deletedAtMs',
+          'actorCode', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidTicketCore(data, workspaceId, ticketId) &&
+        isValidTicketDetails(data) &&
+        isValidTicketMeta(data);
+    }
+
+    function canCreateTicket(data, workspaceId, ticketId) {
+      let ws = getWorkspaceData(workspaceId);
+      let actor = data.get('actorCode', '');
+      return isValidWorkspaceId(workspaceId) &&
+        isValidId(ticketId) &&
+        isValidPin(actor) &&
+        workspaceExists(workspaceId) &&
+        (actor == ws.prodCode || actor == ws.engCode) &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time &&
+        isValidTicket(data, workspaceId, ticketId) &&
+        (
+          data.status == 'pending' ||
+          (data.status == 'need_info' && data.revisionNote.size() >= 1) ||
+          (data.status == 'solved' && data.engPic.size() >= 1 && data.engSolution.size() >= 1)
+        );
+    }
+
+    function canTrashOrRestoreTicket(next, prev, changed) {
+      return next.status == prev.status &&
+        changed.hasOnly(['isDeleted', 'deletedAtMs', 'actorCode', 'updatedAt']) &&
+        (
+          (next.get('isDeleted', false) == true && next.get('deletedAtMs', null) is number) ||
+          (prev.get('isDeleted', false) == true && next.get('isDeleted', false) == false && next.get('deletedAtMs', null) == null)
+        );
+    }
+
+    function canEngUpdateTicket(next, prev, changed) {
+      return (
+        // Action 1: Engineering requests info (pending | need_info -> need_info)
+        (
+          next.status == 'need_info' &&
+          prev.status in ['pending', 'need_info'] &&
+          next.revisionNote.size() >= 1 &&
+          next.get('revisionRequestedAt', null) == request.time &&
+          changed.hasOnly([
+            'status', 'revisionNote', 'revisionRequestedBy', 'revisionRequestedAt', 'engViewedAtMs',
+            'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
+            'messageCount', 'attachmentCount', 'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
+          ])
+        ) ||
+        // Action 3 & 4: Engineering validates & solves or updates solution
+        (
+          next.status == 'solved' &&
+          next.engPic.size() >= 1 &&
+          next.engSolution.size() >= 1 &&
+          next.get('validatedAt', null) == request.time &&
+          changed.hasOnly([
+            'status', 'engPic', 'engSolution', 'tags', 'hasEngPhoto', 'engPhotoId',
+            'engViewedAtMs', 'validatedAt', 'validatedAtMs', 'prodReceivedAtMs',
+            'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
+            'messageCount', 'solveCount', 'attachmentCount', 'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
+          ])
+        ) ||
+        // Action 6: Mark thread viewed/read by Engineering (Phase 2)
+        (
+          next.status == prev.status &&
+          next.get('unreadForEng', true) == false &&
+          changed.hasOnly(['unreadForEng', 'engViewedAtMs', 'actorCode', 'updatedAt'])
+        )
+      );
+    }
+
+    function canProdUpdateTicket(next, prev, changed) {
+      return (
+        // Action 2: Production replies / clarifies (pending | need_info -> pending)
+        (
+          next.status == 'pending' &&
+          prev.status in ['pending', 'need_info'] &&
+          changed.hasOnly([
+            'status', 'rawText', 'revisionReply', 'priority', 'tags', 'hasProdPhoto', 'prodPhotoId',
+            'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
+            'messageCount', 'attachmentCount', 'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
+          ])
+        ) ||
+        // Action 2B: Production sends follow-up issue from a solved thread (solved -> pending, Round 2+)
+        (
+          next.status == 'pending' &&
+          prev.status == 'solved' &&
+          next.revisionReply.size() >= 1 &&
+          next.get('unreadForEng', false) == true &&
+          next.get('unreadForProd', true) == false &&
+          changed.hasOnly([
+            'status', 'revisionReply', 'priority', 'tags', 'hasProdPhoto', 'prodPhotoId',
+            'engViewedAtMs', 'prodReceivedAtMs',
+            'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
+            'messageCount', 'attachmentCount', 'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
+          ])
+        ) ||
+        // Action 5: Mark thread read / received by Production (Phase 4 when solved)
+        (
+          next.status == prev.status &&
+          next.get('unreadForProd', true) == false &&
+          (
+            changed.hasOnly(['unreadForProd', 'actorCode', 'updatedAt']) ||
+            (prev.status == 'solved' && changed.hasOnly(['unreadForProd', 'prodReceivedAtMs', 'actorCode', 'updatedAt']))
+          )
+        )
+      );
+    }
+
+    function canUpdateTicket(next, prev, workspaceId, ticketId) {
+      let ws = getWorkspaceData(workspaceId);
+      let actor = next.get('actorCode', '');
+      let isProd = actor == ws.prodCode;
+      let isEng = actor == ws.engCode;
+      let changed = next.diff(prev).affectedKeys();
+      return isValidWorkspaceId(workspaceId) &&
+        isValidId(ticketId) &&
+        isValidPin(actor) &&
+        workspaceExists(workspaceId) &&
+        (isProd || isEng) &&
+        next.id == prev.id &&
+        next.workspaceId == prev.workspaceId &&
+        next.createdByUid == prev.createdByUid &&
+        next.createdAt == prev.createdAt &&
+        next.updatedAt == request.time &&
+        isValidTicket(next, workspaceId, ticketId) &&
+        (
+          canTrashOrRestoreTicket(next, prev, changed) ||
+          (isEng && canEngUpdateTicket(next, prev, changed)) ||
+          (isProd && canProdUpdateTicket(next, prev, changed))
+        );
+    }
+
+    function isValidThreadMessage(data, workspaceId, ticketId, messageId) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'id', 'workspaceId', 'ticketId', 'senderRole', 'senderName',
+          'body', 'kind', 'hasPhoto', 'photoId', 'sentAtMs', 'actorCode', 'createdAt'
+        ]) &&
+        keys.hasOnly([
+          'id', 'workspaceId', 'ticketId', 'senderRole', 'senderName',
+          'body', 'kind', 'hasPhoto', 'photoId', 'sentAtMs', 'actorCode', 'createdAt'
+        ]) &&
+        data.id == messageId &&
+        data.workspaceId == workspaceId &&
+        data.ticketId == ticketId &&
+        data.senderRole in ['produksi', 'engineering'] &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 3000 &&
+        data.kind in ['report', 'reply', 'need_info', 'solution'] &&
+        data.hasPhoto is bool &&
+        data.photoId is string && data.photoId.size() <= 128 &&
+        data.sentAtMs is number && data.sentAtMs > 0 && data.sentAtMs <= 4102444800000 &&
+        isValidPin(data.actorCode) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTicketPhoto(data, workspaceId, photoId) {
+      let keys = data.keys();
+      return keys.hasAll(['id', 'workspaceId', 'ticketId', 'kind', 'dataUrl', 'actorCode', 'uploadedByUid', 'createdAt']) &&
+        keys.hasOnly(['id', 'workspaceId', 'ticketId', 'kind', 'dataUrl', 'actorCode', 'uploadedByUid', 'createdAt']) &&
+        data.id == photoId &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.ticketId) &&
+        data.kind in ['prod', 'eng'] &&
+        data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 260000 &&
+        isValidPin(data.actorCode) &&
+        data.uploadedByUid is string && data.uploadedByUid.size() >= 1 && data.uploadedByUid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION: /credentials/{code}
+    // =========================================================================
+    match /credentials/{code} {
+      allow get: if isValidPin(code);
+      allow list: if false;
+      allow create: if isValidPin(code) &&
+        isValidCredential(request.resource.data, code) &&
+        request.resource.data.createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)) &&
+        (
+          (request.resource.data.role == 'produksi' &&
+            getAfter(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.prodCode == code) ||
+          (request.resource.data.role == 'engineering' &&
+            getAfter(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.engCode == code)
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION: /workspaces/{workspaceId}
+    // =========================================================================
+    match /workspaces/{workspaceId} {
+      allow get: if isValidWorkspaceId(workspaceId);
+      allow list: if false;
+      allow create: if isValidWorkspaceId(workspaceId) &&
+        isValidWorkspace(request.resource.data, workspaceId) &&
+        request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+
+      // SUBCOLLECTION: /workspaces/{workspaceId}/members/{memberUid}
+      match /members/{memberUid} {
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(memberUid);
+        allow list: if isValidWorkspaceId(workspaceId) &&
+          resource.data.workspaceId == workspaceId;
+        allow create: if isValidWorkspaceId(workspaceId) && isValidId(memberUid) &&
+          isValidMember(request.resource.data, workspaceId, memberUid) &&
+          request.resource.data.joinedAt == request.time &&
+          request.resource.data.updatedAt == request.time &&
+          workspaceExists(workspaceId) &&
+          (
+            (request.resource.data.activeRole == 'produksi' &&
+              getWorkspaceData(workspaceId).prodCode == request.resource.data.actorCode) ||
+            (request.resource.data.activeRole == 'engineering' &&
+              getWorkspaceData(workspaceId).engCode == request.resource.data.actorCode)
+          );
+        allow update: if isValidWorkspaceId(workspaceId) && isValidId(memberUid) &&
+          isValidMember(request.resource.data, workspaceId, memberUid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'activeRole', 'actorCode', 'updatedAt']) &&
+          request.resource.data.uid == resource.data.uid &&
+          request.resource.data.workspaceId == resource.data.workspaceId &&
+          request.resource.data.joinedAt == resource.data.joinedAt &&
+          request.resource.data.updatedAt == request.time &&
+          workspaceExists(workspaceId) &&
+          (
+            (request.resource.data.activeRole == 'produksi' &&
+              getWorkspaceData(workspaceId).prodCode == request.resource.data.actorCode) ||
+            (request.resource.data.activeRole == 'engineering' &&
+              getWorkspaceData(workspaceId).engCode == request.resource.data.actorCode)
+          );
+        allow delete: if false;
+      }
+
+      // SUBCOLLECTION: /workspaces/{workspaceId}/tickets/{ticketId}
+      match /tickets/{ticketId} {
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(ticketId);
+        allow list: if isValidWorkspaceId(workspaceId) &&
+          resource.data.workspaceId == workspaceId;
+        allow create: if canCreateTicket(request.resource.data, workspaceId, ticketId);
+        allow update: if canUpdateTicket(request.resource.data, resource.data, workspaceId, ticketId);
+        allow delete: if isValidWorkspaceId(workspaceId) && isValidId(ticketId) &&
+          (resource.data.get('isDeleted', false) == true || resource.data.status in ['pending', 'need_info']);
+
+        // SUBCOLLECTION: /workspaces/{workspaceId}/tickets/{ticketId}/messages/{messageId}
+        match /messages/{messageId} {
+          allow get: if isValidWorkspaceId(workspaceId) && isValidId(ticketId) && isValidId(messageId);
+          allow list: if isValidWorkspaceId(workspaceId) && isValidId(ticketId) &&
+            resource.data.workspaceId == workspaceId &&
+            resource.data.ticketId == ticketId;
+          allow create: if isValidWorkspaceId(workspaceId) && isValidId(ticketId) && isValidId(messageId) &&
+            isValidThreadMessage(request.resource.data, workspaceId, ticketId, messageId) &&
+            request.resource.data.createdAt == request.time &&
+            workspaceExists(workspaceId) &&
+            (
+              exists(/databases/$(database)/documents/workspaces/$(workspaceId)/tickets/$(ticketId)) ||
+              existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/tickets/$(ticketId))
+            ) &&
+            (
+              (request.resource.data.senderRole == 'produksi' &&
+                getWorkspaceData(workspaceId).prodCode == request.resource.data.actorCode) ||
+              (request.resource.data.senderRole == 'engineering' &&
+                getWorkspaceData(workspaceId).engCode == request.resource.data.actorCode)
+            );
+          allow update: if false;
+          allow delete: if false;
+        }
+      }
+
+      // SUBCOLLECTION: /workspaces/{workspaceId}/ticketPhotos/{photoId}
+      match /ticketPhotos/{photoId} {
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(photoId);
+        allow list: if false;
+        allow create: if isValidWorkspaceId(workspaceId) && isValidId(photoId) &&
+          isValidTicketPhoto(request.resource.data, workspaceId, photoId) &&
+          request.resource.data.createdAt == request.time &&
+          workspaceExists(workspaceId) &&
+          (
+            getWorkspaceData(workspaceId).prodCode == request.resource.data.actorCode ||
+            getWorkspaceData(workspaceId).engCode == request.resource.data.actorCode
+          );
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

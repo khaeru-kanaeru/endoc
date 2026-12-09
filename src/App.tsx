@@ -1,0 +1,1890 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ArrowLeft, LogOut } from 'lucide-react';
+import { ConfirmDeleteModal, DeleteConfirmRequest } from './components/ConfirmDeleteModal';
+import { EngineeringValidationModal } from './components/EngineeringValidationModal';
+import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { InlineComposePanelHandle } from './components/InlineComposePanel';
+import { Lightbox } from './components/Lightbox';
+import { PortalGate } from './components/PortalGate';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { ToastContainer } from './components/ToastContainer';
+import { EngineeringPortal } from './pages/EngineeringPortal';
+import { ProductionPortal } from './pages/ProductionPortal';
+import {
+  authenticateWithCredentialCode,
+  createTicketInFirestore,
+  deleteTicketInFirestore,
+  emptyTrashInFirestore,
+  fetchTicketPhoto,
+  importBackupTicketsToFirestore,
+  loadSampleTicketsInFirestore,
+  markTicketReadInFirestore,
+  moveTicketToTrashInFirestore,
+  requestTicketRevision,
+  restoreDeletedTicketInFirestore,
+  restoreTicketFromTrashInFirestore,
+  submitProductionClarification,
+  subscribeTicketMessages,
+  subscribeWorkspaceMembers,
+  subscribeWorkspaceTickets,
+  validateAndSolveTicket,
+} from './services/firestoreService';
+import {
+  ActiveView,
+  BackupPayload,
+  CredentialSession,
+  DateRangeFilter,
+  DraftItem,
+  LightboxState,
+  MailFolder,
+  QueueStatusFilter,
+  Role,
+  ThreadMessage,
+  Ticket,
+  TicketPriority,
+  ToastItem,
+  ToastType,
+  Workspace,
+  WorkspaceMember,
+} from './types/ngflow';
+import {
+  DEFAULT_ENG_CODE,
+  DEFAULT_PROD_CODE,
+  FALLBACK_TAG,
+  generateEntityId,
+  loadWorkspaceDrafts,
+  matchesDateRange,
+  matchesSmartQuery,
+  PRIORITY_ORDER,
+  saveWorkspaceDrafts,
+} from './utils/ngflow';
+import {
+  DesktopNotificationPermission,
+  getDesktopNotificationPermission,
+  loadDesktopNotificationEnabled,
+  playInboxChime,
+  requestDesktopNotificationPermission,
+  saveDesktopNotificationEnabled,
+  sendDesktopNotification,
+} from './utils/desktopNotifications';
+
+const SESSION_STORAGE_KEY = 'ngflow_manual_code_session_v2';
+const CLIENT_ID_STORAGE_KEY = 'ngflow_client_id_v1';
+
+function readPortalFromPath(pathname: string): Role | null {
+  if (pathname.includes('/produksi')) return 'produksi';
+  if (pathname.includes('/engineering')) return 'engineering';
+  return null;
+}
+
+function getPortalPath(role: Role): string {
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+  return `${base}/${role === 'engineering' ? 'engineering' : 'produksi'}`;
+}
+
+function getOrCreateClientId(): string {
+  try {
+    const existing = window.localStorage.getItem(CLIENT_ID_STORAGE_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{6,64}$/.test(existing)) {
+      return existing;
+    }
+    const created = generateEntityId('DEV');
+    window.localStorage.setItem(CLIENT_ID_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return generateEntityId('DEV');
+  }
+}
+
+function loadStoredSession(): CredentialSession | null {
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CredentialSession>;
+    if (
+      parsed &&
+      typeof parsed.code === 'string' &&
+      /^[0-9]{6}$/.test(parsed.code) &&
+      (parsed.role === 'produksi' || parsed.role === 'engineering') &&
+      typeof parsed.workspaceId === 'string' &&
+      typeof parsed.sessionId === 'string'
+    ) {
+      const savedPic = typeof parsed.savedPic === 'string' ? parsed.savedPic.trim().slice(0, 80) : '';
+      return {
+        code: parsed.code,
+        role: parsed.role,
+        workspaceId: parsed.workspaceId,
+        displayName:
+          savedPic ||
+          (typeof parsed.displayName === 'string' && parsed.displayName.trim()
+            ? parsed.displayName.trim()
+            : parsed.role === 'engineering'
+              ? 'Engineer'
+              : 'Operator Produksi'),
+        savedPic,
+        sessionId: parsed.sessionId,
+      };
+    }
+  } catch {
+    // invalid localStorage
+  }
+  return null;
+}
+
+function saveStoredSession(session: CredentialSession | null) {
+  try {
+    if (session) {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    } else {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // storage unavailable
+  }
+}
+
+export default function App() {
+  const [routePortal, setRoutePortal] = useState<Role | null>(() =>
+    readPortalFromPath(window.location.pathname)
+  );
+
+  // 6-Digit Credential Session & Workspace State
+  const [sessionReady, setSessionReady] = useState(false);
+  const [session, setSession] = useState<CredentialSession | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  // Operational Email Split-Pane State
+  const [activeView, setActiveView] = useState<ActiveView>('mail');
+  const [activeFolder, setActiveFolder] = useState<MailFolder>('inbox');
+  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [ticketsLoaded, setTicketsLoaded] = useState(false);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [activeThreadMessages, setActiveThreadMessages] = useState<ThreadMessage[]>([]);
+  const [photoCache, setPhotoCache] = useState<Record<string, string>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Inline Composer & Drafts State (Produksi)
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [activeDraft, setActiveDraft] = useState<DraftItem | null>(null);
+  const [drafts, setDrafts] = useState<DraftItem[]>([]);
+
+  // Engineering Side-by-Side Validation Modal
+  const [engValidationModalOpen, setEngValidationModalOpen] = useState(false);
+
+  // Search & Filter State
+  const [globalWorkspaceQuery, setGlobalWorkspaceQuery] = useState('');
+  const [selectedTagFilter, setSelectedTagFilter] = useState<string>('ALL');
+  const [priorityFilter, setPriorityFilter] = useState<'all' | TicketPriority>('all');
+  const [queueStatusFilter, setQueueStatusFilter] = useState<QueueStatusFilter>('all');
+  const [dateRangeFilter, setDateRangeFilter] = useState<DateRangeFilter>('all');
+
+  // Global Search Modal (searches all messages & historical solutions across folders)
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const [globalSearchInitialQuery, setGlobalSearchInitialQuery] = useState('');
+
+  // Modals & Busy State
+  const [deleteConfirmRequest, setDeleteConfirmRequest] = useState<DeleteConfirmRequest | null>(
+    null
+  );
+  const [workspaceModalOpen, setWorkspaceModalOpen] = useState(false);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [lightbox, setLightbox] = useState<LightboxState | null>(null);
+  const [mutating, setMutating] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [notificationPermission, setNotificationPermission] =
+    useState<DesktopNotificationPermission>(() => getDesktopNotificationPermission());
+  const [desktopNotifEnabled, setDesktopNotifEnabled] = useState<boolean>(() =>
+    loadDesktopNotificationEnabled()
+  );
+
+  // Refs
+  const importFileRef = useRef<HTMLInputElement>(null);
+  const globalSearchRef = useRef<HTMLInputElement>(null);
+  const composePanelRef = useRef<InlineComposePanelHandle | null>(null);
+  const photoRequestsInFlight = useRef<Set<string>>(new Set());
+  const readReceiptInFlight = useRef<Set<string>>(new Set());
+  const inboxBaselineSeededRef = useRef(false);
+  const prevInboxStateRef = useRef<
+    Map<string, { lastMessageAtMs: number; unread: boolean; status: Ticket['status'] }>
+  >(new Map());
+
+  const role: Role = session?.role || 'produksi';
+  const sessionCode = session?.code || '';
+  const sessionId = session?.sessionId || '';
+  const workspaceId = workspace?.id || '';
+
+  const rememberSessionPic = useCallback((rawPic: string) => {
+    const cleaned = rawPic.trim().slice(0, 80);
+    if (!cleaned) return;
+    setSession((prev) => {
+      if (!prev || prev.savedPic === cleaned) return prev;
+      const updated: CredentialSession = {
+        ...prev,
+        savedPic: cleaned,
+        displayName: cleaned,
+      };
+      saveStoredSession(updated);
+      return updated;
+    });
+  }, []);
+
+  const navigateTo = useCallback((nextPath: string, replace = false) => {
+    if (window.location.pathname !== nextPath) {
+      if (replace) {
+        window.history.replaceState(null, '', nextPath);
+      } else {
+        window.history.pushState(null, '', nextPath);
+      }
+    }
+    setRoutePortal(readPortalFromPath(nextPath));
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setRoutePortal(readPortalFromPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const showToast = useCallback(
+    (
+      message: string,
+      type: ToastType = 'success',
+      options?: { actionLabel?: string; onAction?: () => void; durationMs?: number }
+    ) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [
+        ...prev,
+        {
+          id,
+          message,
+          type,
+          actionLabel: options?.actionLabel,
+          onAction: options?.onAction,
+        },
+      ]);
+      const duration = options?.durationMs ?? (options?.actionLabel ? 5500 : 3400);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, duration);
+    },
+    []
+  );
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // 30-second aging timer tick
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Load local drafts whenever workspace changes
+  useEffect(() => {
+    if (!workspaceId) {
+      setDrafts([]);
+      return;
+    }
+    setDrafts(loadWorkspaceDrafts(workspaceId));
+  }, [workspaceId]);
+
+  // Restore stored 6-digit credential session on boot
+  useEffect(() => {
+    let cancelled = false;
+    const stored = loadStoredSession();
+    if (!stored) {
+      setSessionReady(true);
+      return;
+    }
+
+    authenticateWithCredentialCode(stored.code, stored.savedPic || '', stored.sessionId)
+      .then((result) => {
+        if (cancelled) return;
+        if (!result) {
+          saveStoredSession(null);
+          setSession(null);
+          setWorkspace(null);
+          return;
+        }
+        const hydratedSession: CredentialSession = {
+          ...result.session,
+          savedPic: stored.savedPic,
+          displayName: stored.savedPic || result.session.displayName,
+        };
+        setSession(hydratedSession);
+        setWorkspace(result.workspace);
+        saveStoredSession(hydratedSession);
+        if (!readPortalFromPath(window.location.pathname)) {
+          navigateTo(getPortalPath(hydratedSession.role), true);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setSyncError(err instanceof Error ? err.message : 'Gagal memverifikasi sesi.');
+      })
+      .finally(() => {
+        if (!cancelled) setSessionReady(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [navigateTo]);
+
+  // Real-time Firestore listeners (keyed on workspace identity)
+  useEffect(() => {
+    if (!sessionReady || !sessionId || !workspaceId) return;
+    setTicketsLoaded(false);
+    setActiveThreadId(null);
+    setActiveThreadMessages([]);
+    setComposeOpen(false);
+    setActiveDraft(null);
+    setEngValidationModalOpen(false);
+    setPhotoCache({});
+    photoRequestsInFlight.current.clear();
+    readReceiptInFlight.current.clear();
+    inboxBaselineSeededRef.current = false;
+    prevInboxStateRef.current.clear();
+
+    const unsubTickets = subscribeWorkspaceTickets(
+      workspaceId,
+      (nextTickets) => {
+        setTickets(nextTickets);
+        setTicketsLoaded(true);
+        setSyncError(null);
+      },
+      (err) => {
+        setSyncError(err.message);
+        setTicketsLoaded(true);
+      }
+    );
+
+    const unsubMembers = subscribeWorkspaceMembers(workspaceId, (nextMembers) => {
+      setMembers(nextMembers);
+    });
+
+    return () => {
+      unsubTickets();
+      unsubMembers();
+    };
+  }, [sessionReady, sessionId, workspaceId]);
+
+  // Real-time thread message listener when a thread is open
+  useEffect(() => {
+    if (!workspaceId || !activeThreadId) {
+      setActiveThreadMessages([]);
+      return;
+    }
+    const unsubMessages = subscribeTicketMessages(
+      workspaceId,
+      activeThreadId,
+      setActiveThreadMessages
+    );
+    return () => unsubMessages();
+  }, [workspaceId, activeThreadId]);
+
+  const activeThreadTicket = useMemo(
+    () => tickets.find((t) => t.id === activeThreadId) || null,
+    [tickets, activeThreadId]
+  );
+
+  // Automatic Phase 2 (Eng Viewed) & Phase 4 (Prod Received) read-receipt stamping
+  useEffect(() => {
+    if (!workspaceId || !sessionCode || !activeThreadTicket || composeOpen) return;
+    if (activeThreadTicket.isDeleted) return;
+
+    const needsEngStamp =
+      role === 'engineering' &&
+      (activeThreadTicket.unreadForEng || !activeThreadTicket.engViewedAtMs);
+    const needsProdStamp =
+      role === 'produksi' &&
+      (activeThreadTicket.unreadForProd ||
+        (activeThreadTicket.status === 'solved' && !activeThreadTicket.prodReceivedAtMs));
+
+    if (!needsEngStamp && !needsProdStamp) return;
+
+    const receiptKey = `${activeThreadTicket.id}:${role}:${activeThreadTicket.status}:${activeThreadTicket.engViewedAtMs || 0}:${activeThreadTicket.prodReceivedAtMs || 0}:${activeThreadTicket.unreadForEng ? 1 : 0}:${activeThreadTicket.unreadForProd ? 1 : 0}`;
+    if (readReceiptInFlight.current.has(receiptKey)) return;
+    readReceiptInFlight.current.add(receiptKey);
+
+    markTicketReadInFirestore(workspaceId, activeThreadTicket, role, sessionCode)
+      .then((stamped) => {
+        if (!stamped) return;
+        setTickets((prev) =>
+          prev.map((t) => {
+            if (t.id !== activeThreadTicket.id) return t;
+            if (role === 'engineering') {
+              return {
+                ...t,
+                unreadForEng: false,
+                engViewedAtMs: stamped.engViewedAtMs ?? t.engViewedAtMs,
+              };
+            }
+            return {
+              ...t,
+              unreadForProd: false,
+              prodReceivedAtMs: stamped.prodReceivedAtMs ?? t.prodReceivedAtMs,
+            };
+          })
+        );
+      })
+      .catch(() => {
+        // non-blocking read receipt
+      })
+      .finally(() => {
+        readReceiptInFlight.current.delete(receiptKey);
+      });
+  }, [workspaceId, sessionCode, role, activeThreadTicket, composeOpen]);
+
+  // Real-time Desktop Notifications when a new Inbox message arrives for Produksi or Engineering
+  useEffect(() => {
+    if (!workspaceId || !sessionCode || !ticketsLoaded) return;
+
+    const activeList = tickets.filter((t) => !t.isDeleted);
+    const nextSnapshotMap = new Map<
+      string,
+      { lastMessageAtMs: number; unread: boolean; status: Ticket['status'] }
+    >();
+
+    activeList.forEach((t) => {
+      const isUnreadForMe = role === 'engineering' ? t.unreadForEng : t.unreadForProd;
+      nextSnapshotMap.set(t.id, {
+        lastMessageAtMs: t.lastMessageAtMs,
+        unread: isUnreadForMe,
+        status: t.status,
+      });
+    });
+
+    if (!inboxBaselineSeededRef.current) {
+      prevInboxStateRef.current = nextSnapshotMap;
+      inboxBaselineSeededRef.current = true;
+      return;
+    }
+
+    const prevMap = prevInboxStateRef.current;
+    const newlyArrived: Ticket[] = [];
+
+    for (const t of activeList) {
+      const isForMyInbox =
+        role === 'engineering'
+          ? t.unreadForEng && t.lastSenderRole === 'produksi'
+          : t.unreadForProd && t.lastSenderRole === 'engineering';
+
+      if (!isForMyInbox) continue;
+
+      const prev = prevMap.get(t.id);
+      const isNewOrUpdated = !prev || t.lastMessageAtMs > prev.lastMessageAtMs || !prev.unread;
+      if (!isNewOrUpdated) continue;
+
+      const viewingRightNow =
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        document.hasFocus() &&
+        activeThreadId === t.id &&
+        !composeOpen;
+
+      if (!viewingRightNow) {
+        newlyArrived.push(t);
+      }
+    }
+
+    prevInboxStateRef.current = nextSnapshotMap;
+
+    if (newlyArrived.length === 0 || !desktopNotifEnabled) return;
+
+    playInboxChime();
+
+    newlyArrived.slice(0, 3).forEach((t) => {
+      const primaryTag = t.tags[0] || FALLBACK_TAG;
+      let title = '';
+      let body = '';
+
+      if (role === 'engineering') {
+        const criticalPrefix = t.priority === 'critical' ? 'KRITIS · ' : '';
+        title = `[${criticalPrefix}Kotak Masuk Eng · ${primaryTag}] ${t.assyNo} · ${t.cctNo}`;
+        body = `${t.lastSenderName || t.prodPic}: ${t.lastMessagePreview || t.rawText}`;
+      } else {
+        const kindLabel =
+          t.status === 'solved'
+            ? 'Solusi Engineering'
+            : t.status === 'need_info'
+              ? 'Perlu Info Engineering'
+              : 'Balasan Engineering';
+        title = `[${kindLabel}] ${t.assyNo} · ${t.cctNo}`;
+        body = `${t.lastSenderName || t.engPic || 'Engineering'}: ${
+          t.lastMessagePreview || t.engSolution || t.revisionNote || 'Pesan baru masuk.'
+        }`;
+      }
+
+      const openThisMessage = () => {
+        setActiveView('mail');
+        setActiveFolder('inbox');
+        setComposeOpen(false);
+        setActiveDraft(null);
+        setActiveThreadId(t.id);
+      };
+
+      const dispatched =
+        notificationPermission === 'granted' &&
+        sendDesktopNotification({
+          title,
+          body,
+          tag: `ngflow-${role}-${t.id}-${t.lastMessageAtMs}`,
+          onClick: openThisMessage,
+        });
+
+      if (!dispatched) {
+        showToast(`${title} — ${body.slice(0, 90)}`, 'success', {
+          actionLabel: 'Buka',
+          durationMs: 6000,
+          onAction: openThisMessage,
+        });
+      }
+    });
+  }, [
+    tickets,
+    ticketsLoaded,
+    workspaceId,
+    sessionCode,
+    role,
+    activeThreadId,
+    composeOpen,
+    desktopNotifEnabled,
+    notificationPermission,
+    showToast,
+  ]);
+
+  // Lazy photo loader with deduplication
+  const ensurePhotoLoaded = useCallback(
+    (photoId: string) => {
+      if (!workspaceId || !photoId) return;
+      if (photoCache[photoId] || photoRequestsInFlight.current.has(photoId)) return;
+
+      photoRequestsInFlight.current.add(photoId);
+      fetchTicketPhoto(workspaceId, photoId)
+        .then((dataUrl) => {
+          if (dataUrl) {
+            setPhotoCache((prev) => ({ ...prev, [photoId]: dataUrl }));
+          }
+        })
+        .catch(() => {
+          // ignore deleted/missing photo
+        })
+        .finally(() => {
+          photoRequestsInFlight.current.delete(photoId);
+        });
+    },
+    [workspaceId, photoCache]
+  );
+
+  // Quick Demo Role Switcher (Alt + X): instantaneously switches between Produksi and Engineering
+  const handleQuickSwitchRoleDemo = useCallback(() => {
+    if (!session || !workspace) {
+      const targetCode = role === 'produksi' ? DEFAULT_ENG_CODE : DEFAULT_PROD_CODE;
+      const clientId = getOrCreateClientId();
+      authenticateWithCredentialCode(targetCode, '', clientId)
+        .then((result) => {
+          if (!result) return;
+          setSession(result.session);
+          setWorkspace(result.workspace);
+          saveStoredSession(result.session);
+          setActiveView('mail');
+          setActiveFolder('inbox');
+          setComposeOpen(false);
+          setEngValidationModalOpen(false);
+          navigateTo(getPortalPath(result.session.role), true);
+          showToast(
+            `Mode Demo (Alt+X): Beralih ke Portal ${
+              result.session.role === 'engineering' ? 'Engineering' : 'Produksi'
+            }.`,
+            'success'
+          );
+        })
+        .catch(() => {
+          // ignore
+        });
+      return;
+    }
+
+    const nextRole: Role = session.role === 'produksi' ? 'engineering' : 'produksi';
+    const nextCode =
+      nextRole === 'engineering'
+        ? workspace.engCode || DEFAULT_ENG_CODE
+        : workspace.prodCode || DEFAULT_PROD_CODE;
+
+    const switchedSession: CredentialSession = {
+      ...session,
+      role: nextRole,
+      code: nextCode,
+      displayName: nextRole === 'engineering' ? 'Engineer' : 'Operator Produksi',
+      savedPic: '',
+    };
+
+    readReceiptInFlight.current.clear();
+    inboxBaselineSeededRef.current = false;
+    setSession(switchedSession);
+    saveStoredSession(switchedSession);
+    setActiveView('mail');
+    setActiveFolder('inbox');
+    setComposeOpen(false);
+    setActiveDraft(null);
+    setEngValidationModalOpen(false);
+    navigateTo(getPortalPath(nextRole), true);
+    showToast(
+      `Mode Demo (Alt+X): Beralih ke Portal ${
+        nextRole === 'engineering' ? 'Engineering' : 'Produksi'
+      }.`,
+      'success'
+    );
+  }, [session, workspace, role, navigateTo, showToast]);
+
+  // Global keyboard shortcuts: Alt+X (Demo Role Switch), Ctrl+K (Global Search), /, N (Produksi inline compose), Esc, ?
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.key.toLowerCase() === 'x' || e.code === 'KeyX')
+      ) {
+        e.preventDefault();
+        handleQuickSwitchRoleDemo();
+        return;
+      }
+
+      if (!session || !workspace) return;
+
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setGlobalSearchInitialQuery('');
+        setGlobalSearchOpen((prev) => !prev);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (lightbox) {
+          setLightbox(null);
+          return;
+        }
+        if (globalSearchOpen) {
+          setGlobalSearchOpen(false);
+          return;
+        }
+        if (engValidationModalOpen) {
+          setEngValidationModalOpen(false);
+          return;
+        }
+        if (deleteConfirmRequest) {
+          setDeleteConfirmRequest(null);
+          return;
+        }
+        if (shortcutsModalOpen) {
+          setShortcutsModalOpen(false);
+          return;
+        }
+        if (workspaceModalOpen) {
+          setWorkspaceModalOpen(false);
+          return;
+        }
+        if (composeOpen) {
+          if (composePanelRef.current) {
+            composePanelRef.current.requestClose(() => {
+              setComposeOpen(false);
+              setActiveDraft(null);
+            });
+          } else {
+            setComposeOpen(false);
+            setActiveDraft(null);
+          }
+          return;
+        }
+        if (activeThreadId) {
+          setActiveThreadId(null);
+          return;
+        }
+        return;
+      }
+
+      if (isEditable || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const anyOverlayOpen = Boolean(
+        lightbox ||
+          globalSearchOpen ||
+          engValidationModalOpen ||
+          deleteConfirmRequest ||
+          shortcutsModalOpen ||
+          workspaceModalOpen
+      );
+
+      if (e.key === '/' && !anyOverlayOpen) {
+        e.preventDefault();
+        if (activeView === 'dashboard') {
+          setGlobalSearchInitialQuery('');
+          setGlobalSearchOpen(true);
+        } else {
+          globalSearchRef.current?.focus();
+        }
+        return;
+      }
+
+      if ((e.key === 'n' || e.key === 'N') && role === 'produksi' && !anyOverlayOpen) {
+        e.preventDefault();
+        setActiveView('mail');
+        setActiveDraft(null);
+        setComposeOpen(true);
+        return;
+      }
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsModalOpen((prev) => !prev);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    handleQuickSwitchRoleDemo,
+    session,
+    workspace,
+    role,
+    activeView,
+    lightbox,
+    globalSearchOpen,
+    engValidationModalOpen,
+    deleteConfirmRequest,
+    shortcutsModalOpen,
+    workspaceModalOpen,
+    composeOpen,
+    activeThreadId,
+  ]);
+
+  // Derived autocomplete histories
+  const { assyHistory, cctHistory, prodPicHistory, engPicHistory } = useMemo(() => {
+    const assySet = new Set<string>();
+    const cctSet = new Set<string>();
+    const prodSet = new Set<string>();
+    const engSet = new Set<string>();
+
+    const sortedByRecent = [...tickets].sort((a, b) => b.reportedAtMs - a.reportedAtMs);
+    for (const t of sortedByRecent) {
+      if (t.assyNo) assySet.add(t.assyNo);
+      if (t.cctNo) cctSet.add(t.cctNo);
+      if (t.prodPic) prodSet.add(t.prodPic);
+      if (t.engPic) engSet.add(t.engPic);
+    }
+
+    return {
+      assyHistory: Array.from(assySet),
+      cctHistory: Array.from(cctSet),
+      prodPicHistory: Array.from(prodSet),
+      engPicHistory: Array.from(engSet),
+    };
+  }, [tickets]);
+
+  const activeTickets = useMemo(() => tickets.filter((t) => !t.isDeleted), [tickets]);
+
+  const trashTickets = useMemo(
+    () =>
+      tickets
+        .filter((t) => t.isDeleted)
+        .sort(
+          (a, b) =>
+            (b.deletedAtMs || b.lastMessageAtMs || b.reportedAtMs) -
+            (a.deletedAtMs || a.lastMessageAtMs || a.reportedAtMs)
+        ),
+    [tickets]
+  );
+
+  // Email-style Inbox & Outbox folder lists per role (unsolved messages ALWAYS pinned to top)
+  const inboxTickets = useMemo(() => {
+    if (role === 'produksi') {
+      return activeTickets
+        .filter(
+          (t) =>
+            t.lastSenderRole === 'engineering' || t.status === 'need_info' || t.status === 'solved'
+        )
+        .sort((a, b) => {
+          const aSolved = a.status === 'solved' ? 1 : 0;
+          const bSolved = b.status === 'solved' ? 1 : 0;
+          if (aSolved !== bSolved) return aSolved - bSolved;
+          if (a.unreadForProd !== b.unreadForProd) return a.unreadForProd ? -1 : 1;
+          if (aSolved === 0 && bSolved === 0) {
+            const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+            if (pDiff !== 0) return pDiff;
+          }
+          return b.lastMessageAtMs - a.lastMessageAtMs;
+        });
+    }
+
+    return activeTickets
+      .filter((t) => t.status === 'pending' || t.lastSenderRole === 'produksi')
+      .sort((a, b) => {
+        const aSolved = a.status === 'solved' ? 1 : 0;
+        const bSolved = b.status === 'solved' ? 1 : 0;
+        if (aSolved !== bSolved) return aSolved - bSolved;
+        if (a.unreadForEng !== b.unreadForEng) return a.unreadForEng ? -1 : 1;
+        if (aSolved === 0 && bSolved === 0) {
+          const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+          if (pDiff !== 0) return pDiff;
+        }
+        return b.lastMessageAtMs - a.lastMessageAtMs;
+      });
+  }, [activeTickets, role]);
+
+  const outboxTickets = useMemo(() => {
+    if (role === 'produksi') {
+      return [...activeTickets].sort((a, b) => {
+        const aSolved = a.status === 'solved' ? 1 : 0;
+        const bSolved = b.status === 'solved' ? 1 : 0;
+        if (aSolved !== bSolved) return aSolved - bSolved;
+        if (aSolved === 0 && bSolved === 0) {
+          const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+          if (pDiff !== 0) return pDiff;
+        }
+        return b.lastMessageAtMs - a.lastMessageAtMs;
+      });
+    }
+
+    return activeTickets
+      .filter(
+        (t) =>
+          t.status === 'need_info' || t.status === 'solved' || t.lastSenderRole === 'engineering'
+      )
+      .sort((a, b) => {
+        const aSolved = a.status === 'solved' ? 1 : 0;
+        const bSolved = b.status === 'solved' ? 1 : 0;
+        if (aSolved !== bSolved) return aSolved - bSolved;
+        if (aSolved === 0 && bSolved === 0) {
+          const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+          if (pDiff !== 0) return pDiff;
+        }
+        return b.lastMessageAtMs - a.lastMessageAtMs;
+      });
+  }, [activeTickets, role]);
+
+  const inboxUnreadCount = useMemo(() => {
+    return inboxTickets.filter((t) => (role === 'produksi' ? t.unreadForProd : t.unreadForEng))
+      .length;
+  }, [inboxTickets, role]);
+
+  // Dynamic browser tab title with live unread inbox count
+  useEffect(() => {
+    if (!session || !workspace) {
+      document.title = 'NG-Flow — Dokumen NG Produksi & Engineering';
+      return;
+    }
+    const roleLabel = role === 'engineering' ? 'Engineering' : 'Produksi';
+    document.title =
+      inboxUnreadCount > 0
+        ? `(${inboxUnreadCount}) Kotak Masuk · NG-Flow ${roleLabel}`
+        : `NG-Flow · Portal ${roleLabel}`;
+  }, [session, workspace, role, inboxUnreadCount]);
+
+  const handleToggleDesktopNotification = useCallback(async () => {
+    const currentPerm = getDesktopNotificationPermission();
+    setNotificationPermission(currentPerm);
+
+    if (currentPerm === 'unsupported') {
+      showToast('Browser ini tidak mendukung notifikasi desktop.', 'warning');
+      return;
+    }
+
+    if (currentPerm === 'denied') {
+      showToast(
+        'Izin notifikasi desktop diblokir browser. Aktifkan izin Notifikasi pada pengaturan situs browser Anda.',
+        'warning'
+      );
+      return;
+    }
+
+    if (currentPerm === 'default') {
+      const nextPerm = await requestDesktopNotificationPermission();
+      setNotificationPermission(nextPerm);
+      if (nextPerm === 'granted') {
+        setDesktopNotifEnabled(true);
+        saveDesktopNotificationEnabled(true);
+        playInboxChime();
+        sendDesktopNotification({
+          title: `Notifikasi Desktop NG-Flow (${role === 'engineering' ? 'Engineering' : 'Produksi'}) Aktif`,
+          body:
+            role === 'engineering'
+              ? 'Anda akan menerima notifikasi desktop setiap ada laporan atau balasan NG masuk dari Produksi.'
+              : 'Anda akan menerima notifikasi desktop setiap ada solusi atau balasan baru dari Engineering.',
+          tag: `ngflow-enabled-${role}`,
+        });
+        showToast('Notifikasi desktop berhasil diaktifkan.', 'success');
+      } else if (nextPerm === 'denied') {
+        showToast(
+          'Izin notifikasi desktop ditolak. Anda bisa mengaktifkannya nanti lewat pengaturan browser.',
+          'warning'
+        );
+      }
+      return;
+    }
+
+    const nextEnabled = !desktopNotifEnabled;
+    setDesktopNotifEnabled(nextEnabled);
+    saveDesktopNotificationEnabled(nextEnabled);
+    showToast(
+      nextEnabled ? 'Notifikasi desktop diaktifkan.' : 'Notifikasi desktop dinonaktifkan.',
+      nextEnabled ? 'success' : 'warning'
+    );
+  }, [desktopNotifEnabled, role, showToast]);
+
+  const criticalInboxCount = useMemo(
+    () => inboxTickets.filter((t) => t.status !== 'solved' && t.priority === 'critical').length,
+    [inboxTickets]
+  );
+
+  // Dynamic tag filter list based strictly on tags present in current active folder
+  const availableFolderTags = useMemo(() => {
+    const sourceList =
+      activeFolder === 'outbox'
+        ? outboxTickets
+        : activeFolder === 'trash'
+          ? trashTickets
+          : inboxTickets;
+    const countMap = new Map<string, number>();
+    sourceList.forEach((t) => {
+      const list = t.tags.length > 0 ? t.tags : [FALLBACK_TAG];
+      list.forEach((tag) => {
+        countMap.set(tag, (countMap.get(tag) || 0) + 1);
+      });
+    });
+
+    return Array.from(countMap.entries())
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  }, [activeFolder, inboxTickets, outboxTickets, trashTickets]);
+
+  const effectiveTagFilter = useMemo(() => {
+    if (selectedTagFilter === 'ALL') return 'ALL';
+    return availableFolderTags.some((item) => item.tag === selectedTagFilter)
+      ? selectedTagFilter
+      : 'ALL';
+  }, [selectedTagFilter, availableFolderTags]);
+
+  const filterMailList = useCallback(
+    (list: Ticket[]) =>
+      list.filter((t) => {
+        if (effectiveTagFilter !== 'ALL') {
+          const ticketTags = t.tags.length > 0 ? t.tags : [FALLBACK_TAG];
+          if (!ticketTags.includes(effectiveTagFilter)) return false;
+        }
+        if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
+        if (queueStatusFilter !== 'all' && t.status !== queueStatusFilter) return false;
+        if (!matchesDateRange(t.lastMessageAtMs || t.reportedAtMs, dateRangeFilter, nowMs)) {
+          return false;
+        }
+        return matchesSmartQuery(t, globalWorkspaceQuery);
+      }),
+    [
+      effectiveTagFilter,
+      priorityFilter,
+      queueStatusFilter,
+      dateRangeFilter,
+      nowMs,
+      globalWorkspaceQuery,
+    ]
+  );
+
+  const filteredInboxTickets = useMemo(
+    () => filterMailList(inboxTickets),
+    [inboxTickets, filterMailList]
+  );
+
+  const filteredOutboxTickets = useMemo(
+    () => filterMailList(outboxTickets),
+    [outboxTickets, filterMailList]
+  );
+
+  const filteredTrashTickets = useMemo(
+    () => filterMailList(trashTickets),
+    [trashTickets, filterMailList]
+  );
+
+  // View & Folder Navigation Handlers
+  const handleChangeView = useCallback(
+    (view: ActiveView) => {
+      if (role === 'produksi') {
+        setActiveView('mail');
+        return;
+      }
+      setActiveView(view);
+      if (view === 'dashboard') {
+        setComposeOpen(false);
+      }
+    },
+    [role]
+  );
+
+  const handleChangeFolder = useCallback((folder: MailFolder) => {
+    setActiveFolder(folder);
+    setSelectedTagFilter('ALL');
+    if (folder !== 'drafts') {
+      setComposeOpen(false);
+      setActiveDraft(null);
+    }
+  }, []);
+
+  const handleOpenGlobalSearch = useCallback((initialQuery = '') => {
+    setGlobalSearchInitialQuery(initialQuery);
+    setGlobalSearchOpen(true);
+  }, []);
+
+  const handleOpenTicket = useCallback(
+    (ticketId: string) => {
+      const target = tickets.find((t) => t.id === ticketId);
+      if (target) {
+        if (target.isDeleted) {
+          setActiveFolder('trash');
+        } else if (role === 'produksi') {
+          const isInProdInbox =
+            target.lastSenderRole === 'engineering' ||
+            target.status === 'need_info' ||
+            target.status === 'solved';
+          setActiveFolder(isInProdInbox ? 'inbox' : 'outbox');
+        } else {
+          const isInEngInbox =
+            target.status === 'pending' || target.lastSenderRole === 'produksi';
+          setActiveFolder(isInEngInbox ? 'inbox' : 'outbox');
+        }
+      }
+      setActiveView('mail');
+      setComposeOpen(false);
+      setActiveDraft(null);
+      setActiveThreadId(ticketId);
+    },
+    [tickets, role]
+  );
+
+  const handleStartCompose = useCallback((draft: DraftItem | null = null) => {
+    setActiveView('mail');
+    setActiveDraft(draft);
+    setComposeOpen(true);
+  }, []);
+
+  const handleCancelCompose = useCallback(() => {
+    setComposeOpen(false);
+    setActiveDraft(null);
+  }, []);
+
+  // Draft Persistence Handlers (Produksi)
+  const handleSaveDraft = useCallback(
+    (
+      payload: {
+        id?: string;
+        assyNo: string;
+        cctNo: string;
+        wpNo: string;
+        priority: TicketPriority;
+        prodPic: string;
+        rawText: string;
+        tags: string[];
+        prodPhotoDataUrl: string | null;
+      },
+      options?: { openDraftsFolder?: boolean }
+    ) => {
+      if (!workspaceId) return;
+      const openDraftsFolder = options?.openDraftsFolder ?? true;
+      const now = Date.now();
+      const draftId = payload.id || generateEntityId('DRF');
+      const nextDraft: DraftItem = {
+        id: draftId,
+        workspaceId,
+        assyNo: payload.assyNo,
+        cctNo: payload.cctNo,
+        wpNo: payload.wpNo,
+        priority: payload.priority,
+        prodPic: payload.prodPic,
+        rawText: payload.rawText,
+        tags: payload.tags,
+        prodPhotoDataUrl: payload.prodPhotoDataUrl,
+        updatedAtMs: now,
+      };
+
+      if (payload.prodPic.trim()) {
+        rememberSessionPic(payload.prodPic);
+      }
+      setDrafts((prev) => {
+        const filtered = prev.filter((d) => d.id !== draftId);
+        const updated = [nextDraft, ...filtered];
+        saveWorkspaceDrafts(workspaceId, updated);
+        return updated;
+      });
+      if (openDraftsFolder) {
+        setActiveDraft(nextDraft);
+        setActiveFolder('drafts');
+      }
+      showToast('Pesan disimpan ke menu Draf.', 'success');
+    },
+    [workspaceId, rememberSessionPic, showToast]
+  );
+
+  const handleRequestDeleteDraft = useCallback(
+    (draftId: string) => {
+      const target = drafts.find((d) => d.id === draftId);
+      if (!target) return;
+      setDeleteConfirmRequest({ kind: 'draft', draft: target });
+    },
+    [drafts]
+  );
+
+  const executeDeleteDraft = useCallback(
+    (draftId: string) => {
+      if (!workspaceId) return;
+      setDrafts((prev) => {
+        const updated = prev.filter((d) => d.id !== draftId);
+        saveWorkspaceDrafts(workspaceId, updated);
+        return updated;
+      });
+      if (activeDraft?.id === draftId) {
+        setActiveDraft(null);
+        setComposeOpen(false);
+      }
+      showToast('Draf dihapus.', 'warning');
+    },
+    [workspaceId, activeDraft, showToast]
+  );
+
+  // Auth & Workspace Handlers
+  const handleLoginWithCode = async (code: string) => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const clientId = getOrCreateClientId();
+      const result = await authenticateWithCredentialCode(code, '', clientId);
+      if (!result) {
+        setAuthError('Kode akses 6 digit tidak ditemukan.');
+        return;
+      }
+      setSession(result.session);
+      setWorkspace(result.workspace);
+      saveStoredSession(result.session);
+      setActiveView('mail');
+      setActiveFolder('inbox');
+      setActiveThreadId(null);
+      setComposeOpen(false);
+      navigateTo(getPortalPath(result.session.role), true);
+      showToast(
+        `Masuk ke Portal ${result.session.role === 'engineering' ? 'Engineering' : 'Produksi'}.`,
+        'success'
+      );
+    } catch {
+      setAuthError('Gagal terhubung ke Firebase. Periksa koneksi Anda.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = (targetPath = '/') => {
+    setWorkspaceModalOpen(false);
+    setGlobalSearchOpen(false);
+    setEngValidationModalOpen(false);
+    setActiveThreadId(null);
+    setActiveThreadMessages([]);
+    setComposeOpen(false);
+    setActiveDraft(null);
+    setDeleteConfirmRequest(null);
+    setSession(null);
+    setWorkspace(null);
+    setMembers([]);
+    setTickets([]);
+    setTicketsLoaded(false);
+    setAuthError(null);
+    saveStoredSession(null);
+    navigateTo(targetPath, true);
+    showToast('Sesi ditutup. Silakan masukkan kode akses 6 digit.', 'success');
+  };
+
+  const handleLoadSampleData = async () => {
+    if (!session || !workspace) return;
+    setMutating(true);
+    try {
+      await loadSampleTicketsInFirestore(workspace.id, session.sessionId, session.code);
+      setWorkspaceModalOpen(false);
+      showToast('2 pesan contoh berhasil ditambahkan.', 'success');
+    } catch {
+      showToast('Gagal menambahkan data contoh.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  // Ticket & Thread Mutations
+  const handleCreateTicket = async (
+    payload: {
+      assyNo: string;
+      cctNo: string;
+      wpNo: string;
+      priority: TicketPriority;
+      prodPic: string;
+      rawText: string;
+      tags: string[];
+      prodPhotoDataUrl: string | null;
+    },
+    sourceDraftId?: string
+  ) => {
+    if (!session || !workspace || role !== 'produksi') return;
+    setMutating(true);
+    try {
+      const { ticketId, prodPhotoId } = await createTicketInFirestore(
+        workspace.id,
+        session.sessionId,
+        session.code,
+        payload
+      );
+      rememberSessionPic(payload.prodPic);
+      if (prodPhotoId && payload.prodPhotoDataUrl) {
+        setPhotoCache((prev) => ({ ...prev, [prodPhotoId]: payload.prodPhotoDataUrl! }));
+      }
+      if (sourceDraftId) {
+        setDrafts((prev) => {
+          const updated = prev.filter((d) => d.id !== sourceDraftId);
+          saveWorkspaceDrafts(workspace.id, updated);
+          return updated;
+        });
+      }
+      setComposeOpen(false);
+      setActiveDraft(null);
+      setActiveView('mail');
+      setActiveFolder('outbox');
+      setSelectedTagFilter('ALL');
+      setActiveThreadId(ticketId);
+      showToast(`Pesan NG ${payload.assyNo} terkirim ke Kotak Masuk Engineering.`, 'success');
+    } catch {
+      showToast('Gagal mengirim pesan NG. Periksa koneksi Anda.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleRequestRevision = async (payload: {
+    ticketId: string;
+    revisionRequestedBy: string;
+    revisionNote: string;
+    photoDataUrl: string | null;
+    keepPhotoId?: string;
+    isRevision?: boolean;
+  }) => {
+    if (!session || !workspace || !activeThreadTicket || role !== 'engineering') return;
+    setMutating(true);
+    try {
+      const { newPhotoId } = await requestTicketRevision(
+        workspace.id,
+        session.sessionId,
+        activeThreadTicket,
+        session.code,
+        {
+          revisionRequestedBy: payload.revisionRequestedBy,
+          revisionNote: payload.revisionNote,
+          photoDataUrl: payload.photoDataUrl,
+          keepPhotoId: payload.keepPhotoId,
+          isRevision: payload.isRevision,
+          existingMessages: activeThreadMessages,
+        }
+      );
+      rememberSessionPic(payload.revisionRequestedBy);
+      if (newPhotoId && payload.photoDataUrl) {
+        setPhotoCache((prev) => ({ ...prev, [newPhotoId]: payload.photoDataUrl! }));
+      }
+      showToast(
+        payload.isRevision
+          ? 'Revisi permintaan info terkirim ke Kotak Masuk Produksi.'
+          : 'Balasan / permintaan info terkirim ke Kotak Masuk Produksi.',
+        'warning'
+      );
+    } catch {
+      showToast('Gagal mengirim permintaan info.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleSubmitClarification = async (payload: {
+    ticketId: string;
+    senderName: string;
+    rawText: string;
+    revisionReply: string;
+    priority: TicketPriority;
+    tags: string[];
+    newProdPhotoDataUrl: string | null;
+    removeProdPhoto: boolean;
+    keepPhotoId?: string;
+    isRevision?: boolean;
+  }) => {
+    if (!session || !workspace || !activeThreadTicket || role !== 'produksi') return;
+    const wasSolved = activeThreadTicket.status === 'solved';
+    setMutating(true);
+    try {
+      const { newProdPhotoId } = await submitProductionClarification(
+        workspace.id,
+        session.sessionId,
+        session.code,
+        activeThreadTicket,
+        {
+          ...payload,
+          existingMessages: activeThreadMessages,
+        }
+      );
+      rememberSessionPic(payload.senderName);
+      if (newProdPhotoId && payload.newProdPhotoDataUrl) {
+        setPhotoCache((prev) => ({ ...prev, [newProdPhotoId]: payload.newProdPhotoDataUrl! }));
+      }
+      showToast(
+        payload.isRevision
+          ? 'Revisi input Produksi tersimpan (Sebelum & Setelah Revisi tercatat).'
+          : wasSolved
+            ? 'Masalah lanjutan terkirim ke Kotak Masuk Engineering sebagai pasangan baru.'
+            : 'Balasan terkirim ke Kotak Masuk Engineering.',
+        'success'
+      );
+    } catch {
+      showToast('Gagal mengirim balasan Produksi.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleSaveValidation = async (payload: {
+    ticketId: string;
+    engPic: string;
+    engSolution: string;
+    tags: string[];
+    engPhotoDataUrl: string | null;
+    keepExistingEngPhoto: boolean;
+    keepPhotoId?: string;
+    isRevision?: boolean;
+  }) => {
+    if (!session || !workspace || !activeThreadTicket || role !== 'engineering') return;
+    setMutating(true);
+    try {
+      const { newEngPhotoId } = await validateAndSolveTicket(
+        workspace.id,
+        session.sessionId,
+        session.code,
+        activeThreadTicket,
+        {
+          ...payload,
+          existingMessages: activeThreadMessages,
+        }
+      );
+      rememberSessionPic(payload.engPic);
+      if (newEngPhotoId && payload.engPhotoDataUrl) {
+        setPhotoCache((prev) => ({ ...prev, [newEngPhotoId]: payload.engPhotoDataUrl! }));
+      }
+      showToast(
+        payload.isRevision
+          ? `Revisi jawaban Engineering terkirim untuk ${activeThreadTicket.assyNo}.`
+          : `Validasi & solusi terkirim untuk ${activeThreadTicket.assyNo}.`,
+        'success'
+      );
+    } catch {
+      showToast('Gagal mengirim solusi Engineering.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const executeMoveToTrash = async (ticket: Ticket) => {
+    if (!session || !workspace) return;
+    setMutating(true);
+    try {
+      await moveTicketToTrashInFirestore(workspace.id, ticket.id, session.code);
+      if (activeThreadId === ticket.id) {
+        setActiveThreadId(null);
+      }
+      setDeleteConfirmRequest(null);
+      showToast(`Pesan ${ticket.assyNo} dipindahkan ke Kotak Sampah.`, 'warning', {
+        actionLabel: 'Pulihkan',
+        durationMs: 5500,
+        onAction: async () => {
+          try {
+            await restoreTicketFromTrashInFirestore(workspace.id, ticket.id, session.code);
+            showToast(`Pesan ${ticket.assyNo} dipulihkan dari Kotak Sampah.`, 'success');
+          } catch {
+            showToast('Gagal memulihkan pesan.', 'error');
+          }
+        },
+      });
+    } catch {
+      showToast('Gagal memindahkan pesan ke Kotak Sampah.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleRestoreFromTrash = async (ticket: Ticket) => {
+    if (!session || !workspace) return;
+    setMutating(true);
+    try {
+      await restoreTicketFromTrashInFirestore(workspace.id, ticket.id, session.code);
+      showToast(`Pesan ${ticket.assyNo} dipulihkan ke daftar pesan aktif.`, 'success');
+    } catch {
+      showToast('Gagal memulihkan pesan dari Kotak Sampah.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const executeEmptyTrash = async () => {
+    if (!session || !workspace || trashTickets.length === 0) return;
+    const ids = trashTickets.map((t) => t.id);
+    setMutating(true);
+    try {
+      const deletedCount = await emptyTrashInFirestore(workspace.id, ids);
+      if (activeThreadId && ids.includes(activeThreadId)) {
+        setActiveThreadId(null);
+      }
+      setDeleteConfirmRequest(null);
+      showToast(`Kotak Sampah dikosongkan (${deletedCount} pesan dihapus permanen).`, 'warning');
+    } catch {
+      showToast('Gagal mengosongkan Kotak Sampah.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const executePermanentDelete = async (ticket: Ticket) => {
+    if (!session || !workspace) return;
+    const deletedSnapshot = { ...ticket };
+    setMutating(true);
+    try {
+      await deleteTicketInFirestore(workspace.id, deletedSnapshot.id);
+      if (activeThreadId === deletedSnapshot.id) {
+        setActiveThreadId(null);
+      }
+      setDeleteConfirmRequest(null);
+      showToast(`Pesan ${deletedSnapshot.assyNo} dihapus permanen.`, 'warning', {
+        actionLabel: 'Undo',
+        durationMs: 5500,
+        onAction: async () => {
+          try {
+            await restoreDeletedTicketInFirestore(
+              workspace.id,
+              session.sessionId,
+              session.code,
+              deletedSnapshot
+            );
+            showToast(`Pesan ${deletedSnapshot.assyNo} berhasil dipulihkan.`, 'success');
+          } catch {
+            showToast('Gagal memulihkan pesan.', 'error');
+          }
+        },
+      });
+    } catch {
+      showToast('Gagal menghapus pesan secara permanen.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirmRequest) return;
+    if (deleteConfirmRequest.kind === 'trash') {
+      await executeMoveToTrash(deleteConfirmRequest.ticket);
+      return;
+    }
+    if (deleteConfirmRequest.kind === 'permanent') {
+      await executePermanentDelete(deleteConfirmRequest.ticket);
+      return;
+    }
+    if (deleteConfirmRequest.kind === 'empty_trash') {
+      await executeEmptyTrash();
+      return;
+    }
+    executeDeleteDraft(deleteConfirmRequest.draft.id);
+    setDeleteConfirmRequest(null);
+  };
+
+  const handleExportJson = async () => {
+    if (!workspace) return;
+    const exportRecords = await Promise.all(
+      activeTickets.map(async (t) => {
+        let prodPhoto: string | null = null;
+        let engPhoto: string | null = null;
+        if (t.hasProdPhoto && t.prodPhotoId) {
+          prodPhoto =
+            photoCache[t.prodPhotoId] || (await fetchTicketPhoto(workspace.id, t.prodPhotoId));
+        }
+        if (t.hasEngPhoto && t.engPhotoId) {
+          engPhoto =
+            photoCache[t.engPhotoId] || (await fetchTicketPhoto(workspace.id, t.engPhotoId));
+        }
+        return {
+          id: t.id,
+          assyNo: t.assyNo,
+          cctNo: t.cctNo,
+          wpNo: t.wpNo,
+          priority: t.priority,
+          prodPic: t.prodPic,
+          rawText: t.rawText,
+          prodPhoto,
+          reportedAtMs: t.reportedAtMs,
+          createdAt: new Date(t.reportedAtMs).toISOString(),
+          status: t.status,
+          tags: t.tags,
+          revisionNote: t.revisionNote,
+          revisionReply: t.revisionReply,
+          revisionRequestedBy: t.revisionRequestedBy,
+          engPic: t.engPic,
+          engSolution: t.engSolution,
+          engPhoto,
+          validatedAtMs: t.validatedAtMs,
+          validatedAt: t.validatedAtMs ? new Date(t.validatedAtMs).toISOString() : null,
+        };
+      })
+    );
+
+    const payload: BackupPayload = {
+      app: 'NG-Flow Dokumen Produksi-Engineering',
+      exportedAt: new Date().toISOString(),
+      workspaceName: workspace.name,
+      tickets: exportRecords,
+    };
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const dateTag = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `backup-dokumen-ng-${dateTag}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('File backup JSON berhasil diunduh.', 'success');
+  };
+
+  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !session || !workspace) return;
+
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      setMutating(true);
+      try {
+        const parsed = JSON.parse(String(ev.target?.result || '')) as BackupPayload;
+        if (!parsed || !Array.isArray(parsed.tickets)) {
+          throw new Error('Format file backup JSON tidak valid.');
+        }
+        const count = await importBackupTicketsToFirestore(
+          workspace.id,
+          session.sessionId,
+          session.code,
+          parsed.tickets
+        );
+        showToast(`Berhasil memulihkan ${count} pesan ke ruang kerja cloud.`, 'success');
+      } catch (err) {
+        showToast(
+          'Gagal restore JSON: ' + (err instanceof Error ? err.message : 'Format tidak dikenali'),
+          'error'
+        );
+      } finally {
+        setMutating(false);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const hasActiveFilters = Boolean(
+    globalWorkspaceQuery.trim() ||
+      effectiveTagFilter !== 'ALL' ||
+      priorityFilter !== 'all' ||
+      queueStatusFilter !== 'all' ||
+      dateRangeFilter !== 'all'
+  );
+
+  const resetAllFilters = () => {
+    setGlobalWorkspaceQuery('');
+    setSelectedTagFilter('ALL');
+    setPriorityFilter('all');
+    setQueueStatusFilter('all');
+    setDateRangeFilter('all');
+  };
+
+  const sessionPic = session?.savedPic || '';
+  const defaultProdPic = sessionPic;
+  const defaultEngPic = sessionPic;
+  const isInitialLoading = !ticketsLoaded;
+
+  // Boot loading state
+  if (!sessionReady) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl shadow-xs p-6 space-y-3">
+          <div className="h-5 w-32 bg-slate-200 rounded-lg animate-pulse" />
+          <div className="h-12 w-full bg-slate-100 rounded-lg animate-pulse" />
+          <div className="h-10 w-full bg-slate-200 rounded-lg animate-pulse" />
+        </div>
+      </div>
+    );
+  }
+
+  // Signed-out 6-Digit Credential Gate
+  if (!session || !workspace) {
+    return (
+      <>
+        <PortalGate
+          busy={authBusy}
+          errorMessage={authError}
+          onLoginWithCode={handleLoginWithCode}
+          onClearError={() => setAuthError(null)}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  // Portal mismatch guard
+  if (routePortal && routePortal !== role) {
+    const targetName = routePortal === 'engineering' ? 'Engineering' : 'Produksi';
+    const currentName = role === 'engineering' ? 'Engineering' : 'Produksi';
+
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="max-w-lg w-full bg-white border border-slate-200 rounded-xl shadow-xs p-6 space-y-4">
+          <div className="flex items-center gap-2.5 text-amber-800 font-bold text-base">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+            <span>Halaman Khusus Kode {targetName}</span>
+          </div>
+          <p className="text-sm text-slate-700 leading-relaxed">
+            Kode kredensial aktif (<span className="font-mono-tabular font-bold">{session.code}</span>)
+            terdaftar untuk <strong>Portal {currentName}</strong>.
+          </p>
+          <div className="flex items-center flex-wrap gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => navigateTo(getPortalPath(role), true)}
+              className="px-4 py-2 text-sm font-bold text-white bg-slate-900 rounded-lg cursor-pointer inline-flex items-center gap-1.5 hover:bg-slate-800"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Ke Portal {currentName}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSignOut(getPortalPath(routePortal))}
+              className="px-4 py-2 text-sm font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg cursor-pointer inline-flex items-center gap-1.5 hover:bg-slate-100"
+            >
+              <LogOut className="w-4 h-4" />
+              Ganti Kode {targetName}
+            </button>
+          </div>
+        </div>
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {role === 'engineering' ? (
+        <EngineeringPortal
+          userDisplayName={sessionPic || session.displayName}
+          activeCode={session.code}
+          workspace={workspace}
+          members={members}
+          activeView={activeView}
+          activeFolder={activeFolder}
+          nowMs={nowMs}
+          loading={isInitialLoading}
+          syncError={syncError}
+          allActiveTickets={activeTickets}
+          inboxTotalCount={inboxTickets.length}
+          inboxUnreadCount={inboxUnreadCount}
+          outboxTotalCount={outboxTickets.length}
+          trashTotalCount={trashTickets.length}
+          criticalCount={criticalInboxCount}
+          filteredInboxTickets={filteredInboxTickets}
+          filteredOutboxTickets={filteredOutboxTickets}
+          filteredTrashTickets={filteredTrashTickets}
+          availableFolderTags={availableFolderTags}
+          selectedTagFilter={effectiveTagFilter}
+          activeThreadTicket={activeThreadTicket}
+          activeThreadMessages={activeThreadMessages}
+          defaultEngPic={defaultEngPic}
+          submitting={mutating}
+          globalWorkspaceQuery={globalWorkspaceQuery}
+          priorityFilter={priorityFilter}
+          queueStatusFilter={queueStatusFilter}
+          dateRangeFilter={dateRangeFilter}
+          hasActiveFilters={hasActiveFilters}
+          photoCache={photoCache}
+          globalSearchRef={globalSearchRef}
+          importFileRef={importFileRef}
+          onChangeView={handleChangeView}
+          onChangeFolder={handleChangeFolder}
+          onSelectTagFilter={setSelectedTagFilter}
+          onOpenTicket={handleOpenTicket}
+          onCloseThread={() => setActiveThreadId(null)}
+          onOpenEngValidationModal={() => setEngValidationModalOpen(true)}
+          onMoveToTrash={(ticket) => setDeleteConfirmRequest({ kind: 'trash', ticket })}
+          onRestoreFromTrash={handleRestoreFromTrash}
+          onRequestDeleteTicket={(ticket) => setDeleteConfirmRequest({ kind: 'permanent', ticket })}
+          onEmptyTrash={() => {
+            if (trashTickets.length > 0) {
+              setDeleteConfirmRequest({ kind: 'empty_trash', count: trashTickets.length });
+            }
+          }}
+          onOpenGlobalSearch={handleOpenGlobalSearch}
+          onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
+          onLoadSampleData={handleLoadSampleData}
+          onExportJson={handleExportJson}
+          onImportJson={handleImportJson}
+          onSignOut={() => handleSignOut('/')}
+          onGlobalQueryChange={setGlobalWorkspaceQuery}
+          onPriorityFilterChange={setPriorityFilter}
+          onQueueStatusFilterChange={setQueueStatusFilter}
+          onDateRangeFilterChange={setDateRangeFilter}
+          onResetFilters={resetAllFilters}
+          notificationPermission={notificationPermission}
+          desktopNotifEnabled={desktopNotifEnabled}
+          onToggleDesktopNotification={handleToggleDesktopNotification}
+          onEnsurePhoto={ensurePhotoLoaded}
+          onZoomImage={(src, caption) => setLightbox({ src, caption })}
+          onShowToast={showToast}
+        />
+      ) : (
+        <ProductionPortal
+          userDisplayName={sessionPic || session.displayName}
+          activeCode={session.code}
+          workspace={workspace}
+          members={members}
+          activeFolder={activeFolder}
+          nowMs={nowMs}
+          loading={isInitialLoading}
+          syncError={syncError}
+          inboxTotalCount={inboxTickets.length}
+          inboxUnreadCount={inboxUnreadCount}
+          outboxTotalCount={outboxTickets.length}
+          trashTotalCount={trashTickets.length}
+          drafts={drafts}
+          existingTickets={activeTickets}
+          filteredInboxTickets={filteredInboxTickets}
+          filteredOutboxTickets={filteredOutboxTickets}
+          filteredTrashTickets={filteredTrashTickets}
+          availableFolderTags={availableFolderTags}
+          selectedTagFilter={effectiveTagFilter}
+          activeThreadTicket={activeThreadTicket}
+          activeThreadMessages={activeThreadMessages}
+          composeOpen={composeOpen}
+          activeDraft={activeDraft}
+          assyHistory={assyHistory}
+          cctHistory={cctHistory}
+          prodPicHistory={prodPicHistory}
+          defaultProdPic={defaultProdPic}
+          submitting={mutating}
+          globalWorkspaceQuery={globalWorkspaceQuery}
+          priorityFilter={priorityFilter}
+          queueStatusFilter={queueStatusFilter}
+          dateRangeFilter={dateRangeFilter}
+          hasActiveFilters={hasActiveFilters}
+          photoCache={photoCache}
+          globalSearchRef={globalSearchRef}
+          importFileRef={importFileRef}
+          composePanelRef={composePanelRef}
+          onChangeFolder={handleChangeFolder}
+          onSelectTagFilter={setSelectedTagFilter}
+          onStartCompose={handleStartCompose}
+          onCancelCompose={handleCancelCompose}
+          onSaveDraft={handleSaveDraft}
+          onDeleteDraft={handleRequestDeleteDraft}
+          onCreateTicket={handleCreateTicket}
+          onOpenTicket={handleOpenTicket}
+          onCloseThread={() => setActiveThreadId(null)}
+          onSendProdReply={handleSubmitClarification}
+          onMoveToTrash={(ticket) => setDeleteConfirmRequest({ kind: 'trash', ticket })}
+          onRestoreFromTrash={handleRestoreFromTrash}
+          onRequestDeleteTicket={(ticket) => setDeleteConfirmRequest({ kind: 'permanent', ticket })}
+          onEmptyTrash={() => {
+            if (trashTickets.length > 0) {
+              setDeleteConfirmRequest({ kind: 'empty_trash', count: trashTickets.length });
+            }
+          }}
+          onOpenGlobalSearch={handleOpenGlobalSearch}
+          onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
+          onLoadSampleData={handleLoadSampleData}
+          onExportJson={handleExportJson}
+          onImportJson={handleImportJson}
+          onSignOut={() => handleSignOut('/')}
+          onGlobalQueryChange={setGlobalWorkspaceQuery}
+          onPriorityFilterChange={setPriorityFilter}
+          onQueueStatusFilterChange={setQueueStatusFilter}
+          onDateRangeFilterChange={setDateRangeFilter}
+          onResetFilters={resetAllFilters}
+          notificationPermission={notificationPermission}
+          desktopNotifEnabled={desktopNotifEnabled}
+          onToggleDesktopNotification={handleToggleDesktopNotification}
+          onEnsurePhoto={ensurePhotoLoaded}
+          onZoomImage={(src, caption) => setLightbox({ src, caption })}
+          onShowToast={showToast}
+        />
+      )}
+
+      {/* GLOBAL SEARCH MODAL (Across all messages & past solutions) */}
+      <GlobalSearchModal
+        open={globalSearchOpen}
+        role={role}
+        tickets={activeTickets}
+        initialQuery={globalSearchInitialQuery}
+        onClose={() => setGlobalSearchOpen(false)}
+        onSelectTicket={(ticket) => handleOpenTicket(ticket.id)}
+      />
+
+      {/* ENGINEERING SIDE-BY-SIDE VALIDATION MODAL */}
+      {role === 'engineering' && (
+        <EngineeringValidationModal
+          open={engValidationModalOpen}
+          ticket={activeThreadTicket}
+          messages={activeThreadMessages}
+          defaultEngPic={defaultEngPic}
+          engPicHistory={engPicHistory}
+          photoCache={photoCache}
+          submitting={mutating}
+          onClose={() => setEngValidationModalOpen(false)}
+          onEnsurePhoto={ensurePhotoLoaded}
+          onZoomImage={(src, caption) => setLightbox({ src, caption })}
+          onSendEngSolution={handleSaveValidation}
+          onSendEngReplyNeedInfo={handleRequestRevision}
+          onShowToast={showToast}
+        />
+      )}
+
+      <ConfirmDeleteModal
+        request={deleteConfirmRequest}
+        deleting={mutating}
+        onCancel={() => setDeleteConfirmRequest(null)}
+        onConfirm={handleConfirmDelete}
+      />
+
+      <ShortcutsModal
+        open={shortcutsModalOpen}
+        role={role}
+        onClose={() => setShortcutsModalOpen(false)}
+      />
+
+      <Lightbox lightbox={lightbox} onClose={() => setLightbox(null)} />
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+    </>
+  );
+}

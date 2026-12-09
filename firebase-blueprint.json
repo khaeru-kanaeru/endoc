@@ -1,0 +1,458 @@
+{
+  "entities": {
+    "Credential": {
+      "title": "Credential",
+      "description": "Maps a unique 6-digit numeric credential code to a workspace and department role (produksi or engineering).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["produksi", "engineering"]
+        },
+        "workspaceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "workspaceId", "role", "workspaceName", "createdAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Shared factory team workspace with distinct 6-digit credential codes for Production and Engineering.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "prodCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "engCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "prodCode", "engCode", "createdAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Active workstation or operator session connected to a workspace via 6-digit credential.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "activeRole": {
+          "type": "string",
+          "enum": ["produksi", "engineering"]
+        },
+        "actorCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "workspaceId", "displayName", "activeRole", "actorCode", "joinedAt", "updatedAt"]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "NG email-thread document synced in real time between Production and Engineering mailboxes.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assyNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "cctNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "wpNo": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["critical", "high", "normal"]
+        },
+        "prodPic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "rawText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "hasProdPhoto": {
+          "type": "boolean"
+        },
+        "prodPhotoId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "need_info", "solved"]
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list of 1 to 10 issue classification tags."
+        },
+        "revisionNote": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "revisionReply": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "revisionRequestedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "revisionRequestedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "engPic": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "engSolution": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "hasEngPhoto": {
+          "type": "boolean"
+        },
+        "engPhotoId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reportedAtMs": {
+          "type": "number"
+        },
+        "engViewedAtMs": {
+          "type": "number"
+        },
+        "validatedAtMs": {
+          "type": "number"
+        },
+        "validatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "prodReceivedAtMs": {
+          "type": "number"
+        },
+        "lastSenderRole": {
+          "type": "string",
+          "enum": ["produksi", "engineering"]
+        },
+        "lastSenderName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "lastMessageAtMs": {
+          "type": "number"
+        },
+        "messageCount": {
+          "type": "number"
+        },
+        "solveCount": {
+          "type": "number"
+        },
+        "attachmentCount": {
+          "type": "number"
+        },
+        "unreadForProd": {
+          "type": "boolean"
+        },
+        "unreadForEng": {
+          "type": "boolean"
+        },
+        "isDeleted": {
+          "type": "boolean"
+        },
+        "deletedAtMs": {
+          "type": "number"
+        },
+        "actorCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "assyNo",
+        "cctNo",
+        "wpNo",
+        "priority",
+        "prodPic",
+        "rawText",
+        "hasProdPhoto",
+        "prodPhotoId",
+        "status",
+        "tags",
+        "revisionNote",
+        "revisionReply",
+        "revisionRequestedBy",
+        "engPic",
+        "engSolution",
+        "hasEngPhoto",
+        "engPhotoId",
+        "reportedAtMs",
+        "actorCode",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ThreadMessage": {
+      "title": "ThreadMessage",
+      "description": "Immutable chronological email-style message inside an NG ticket thread.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["produksi", "engineering"]
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3000
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["report", "reply", "need_info", "solution"]
+        },
+        "hasPhoto": {
+          "type": "boolean"
+        },
+        "photoId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sentAtMs": {
+          "type": "number"
+        },
+        "actorCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "ticketId",
+        "senderRole",
+        "senderName",
+        "body",
+        "kind",
+        "hasPhoto",
+        "photoId",
+        "sentAtMs",
+        "actorCode",
+        "createdAt"
+      ]
+    },
+    "TicketPhoto": {
+      "title": "TicketPhoto",
+      "description": "Compressed JPEG evidence or standard photo stored out-of-band to keep ticket docs compact.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["prod", "eng"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 260000
+        },
+        "actorCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "uploadedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "workspaceId", "ticketId", "kind", "dataUrl", "actorCode", "uploadedByUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/credentials/{code}": {
+      "schema": { "$ref": "#/entities/Credential" },
+      "description": "Exact-lookup index mapping a 6-digit numeric credential PIN to a workspace and department role."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Factory team workspace metadata containing distinct 6-digit Production and Engineering credential codes."
+    },
+    "/workspaces/{workspaceId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Active workstation members connected via 6-digit credential."
+    },
+    "/workspaces/{workspaceId}/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Real-time NG email-thread documents within a factory workspace."
+    },
+    "/workspaces/{workspaceId}/tickets/{ticketId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ThreadMessage" },
+      "description": "Chronological email messages exchanged between Production and Engineering within a ticket thread."
+    },
+    "/workspaces/{workspaceId}/ticketPhotos/{photoId}": {
+      "schema": { "$ref": "#/entities/TicketPhoto" },
+      "description": "Compressed photo attachments stored out-of-band per ticket or thread message."
+    }
+  }
+}

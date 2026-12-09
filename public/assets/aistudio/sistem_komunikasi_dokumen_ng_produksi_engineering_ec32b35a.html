@@ -1,0 +1,2980 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NG-Flow | Sistem Komunikasi Dokumen NG Produksi - Engineering</title>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    /* ==========================================================================
+       DESIGN TOKENS & RESET (macOS Glassmorphism Style - Vanilla CSS Murni)
+       ========================================================================== */
+    :root {
+      /* Glassmorphism Surfaces & Backgrounds */
+      --bg-app: #e8eef5;
+      --bg-surface: rgba(255, 255, 255, 0.72);
+      --bg-surface-strong: rgba(255, 255, 255, 0.88);
+      --bg-subtle: rgba(255, 255, 255, 0.48);
+      --bg-muted: rgba(15, 23, 42, 0.06);
+
+      /* Specular Borders & Glass Shadows */
+      --border-color: rgba(148, 163, 184, 0.35);
+      --border-light: rgba(255, 255, 255, 0.68);
+      --glass-border: 1px solid rgba(255, 255, 255, 0.75);
+      --glass-blur: blur(22px) saturate(180%);
+
+      --text-primary: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+
+      /* Accent Role Produksi (macOS Warm Tangerine / Amber) */
+      --prod-primary: #ea580c;
+      --prod-hover: #c2410c;
+      --prod-bg: rgba(255, 247, 237, 0.82);
+      --prod-border: rgba(251, 146, 60, 0.55);
+      --prod-text: #9a3412;
+
+      /* Accent Role Engineering (macOS Sonoma Cobalt Blue) */
+      --eng-primary: #007aff;
+      --eng-hover: #0062cc;
+      --eng-bg: rgba(239, 246, 255, 0.8);
+      --eng-border: rgba(59, 130, 246, 0.45);
+      --eng-text: #1d4ed8;
+
+      /* Semantic Colors */
+      --success-bg: rgba(236, 253, 245, 0.85);
+      --success-border: rgba(52, 211, 153, 0.45);
+      --success-text: #065f46;
+      --success-solid: #10b981;
+
+      --danger-bg: rgba(254, 242, 242, 0.9);
+      --danger-text: #b91c1c;
+      --danger-border: rgba(248, 113, 113, 0.45);
+
+      --radius-sm: 10px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --radius-full: 9999px;
+
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+      --shadow-md: 0 10px 30px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      --shadow-lg: 0 24px 48px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      /* macOS Sonoma / Sequoia Soft Mesh Wallpaper Gradient */
+      background-color: var(--bg-app);
+      background-image:
+        radial-gradient(at 8% 10%, rgba(251, 146, 60, 0.24) 0px, transparent 48%),
+        radial-gradient(at 88% 8%, rgba(56, 189, 248, 0.28) 0px, transparent 50%),
+        radial-gradient(at 52% 48%, rgba(167, 139, 250, 0.2) 0px, transparent 55%),
+        radial-gradient(at 15% 88%, rgba(52, 211, 153, 0.18) 0px, transparent 48%),
+        radial-gradient(at 88% 85%, rgba(59, 130, 246, 0.24) 0px, transparent 52%);
+      background-attachment: fixed;
+      color: var(--text-primary);
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ==========================================================================
+       HEADER & ROLE SWITCHER (macOS Translucent Titlebar)
+       ========================================================================== */
+    .app-header {
+      background: rgba(255, 255, 255, 0.68);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.75);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+      transition: all 0.25s ease;
+    }
+
+    body[data-role="produksi"] .app-header {
+      box-shadow: 0 4px 20px rgba(234, 88, 12, 0.08);
+    }
+
+    body[data-role="engineering"] .app-header {
+      box-shadow: 0 4px 20px rgba(0, 122, 255, 0.08);
+    }
+
+    .header-inner {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 0.75rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.85rem;
+    }
+
+    .brand-area {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .brand-logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 1rem;
+      color: #fff;
+      background: linear-gradient(135deg, #f97316, #ea580c);
+      box-shadow: 0 4px 12px rgba(234, 88, 12, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+      transition: all 0.25s ease;
+      flex-shrink: 0;
+    }
+
+    body[data-role="engineering"] .brand-logo {
+      background: linear-gradient(135deg, #38bdf8, #007aff);
+      box-shadow: 0 4px 12px rgba(0, 122, 255, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+    }
+
+    .brand-title h1 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .brand-title p {
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+    }
+
+    /* macOS Segmented Control Navigation Tabs */
+    .nav-tabs {
+      display: flex;
+      align-items: center;
+      background: rgba(15, 23, 42, 0.06);
+      backdrop-filter: blur(10px);
+      padding: 0.25rem;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      gap: 0.25rem;
+    }
+
+    .nav-tab {
+      border: none;
+      background: transparent;
+      padding: 0.45rem 0.9rem;
+      border-radius: 9px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      transition: all 0.18s ease;
+    }
+
+    .nav-tab:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.45);
+    }
+
+    .nav-tab.active {
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--text-primary);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+
+    .badge-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.1rem 0.55rem;
+      font-size: 0.72rem;
+      font-weight: 700;
+      border-radius: var(--radius-full);
+    }
+
+    .badge-pending {
+      background: rgba(255, 237, 213, 0.92);
+      color: var(--prod-text);
+      border: 1px solid rgba(251, 146, 60, 0.45);
+    }
+
+    .badge-solved {
+      background: var(--success-bg);
+      color: var(--success-text);
+      border: 1px solid var(--success-border);
+    }
+
+    /* Role Switcher & Tools (macOS Pill Segmented Switcher) */
+    .header-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+    }
+
+    .role-switcher {
+      display: inline-flex;
+      background: rgba(15, 23, 42, 0.07);
+      padding: 0.25rem;
+      border-radius: var(--radius-full);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+    }
+
+    .role-btn {
+      border: none;
+      background: transparent;
+      padding: 0.4rem 1rem;
+      border-radius: var(--radius-full);
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      transition: all 0.2s ease;
+    }
+
+    .role-btn[data-target-role="produksi"].active {
+      background: linear-gradient(135deg, #f97316, #ea580c);
+      color: #ffffff;
+      box-shadow: 0 3px 10px rgba(234, 88, 12, 0.35);
+    }
+
+    .role-btn[data-target-role="engineering"].active {
+      background: linear-gradient(135deg, #38bdf8, #007aff);
+      color: #ffffff;
+      box-shadow: 0 3px 10px rgba(0, 122, 255, 0.35);
+    }
+
+    .role-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: 0.9;
+    }
+
+    .utility-btns {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.65);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+      color: var(--text-secondary);
+      padding: 0.42rem 0.78rem;
+      border-radius: var(--radius-sm);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      transition: all 0.15s ease;
+    }
+
+    .lucide-icon {
+      width: 15px;
+      height: 15px;
+      stroke-width: 2.1;
+      flex-shrink: 0;
+      vertical-align: middle;
+    }
+
+    .lucide-icon-sm {
+      width: 13px;
+      height: 13px;
+      stroke-width: 2.2;
+      flex-shrink: 0;
+      vertical-align: middle;
+    }
+
+    .lucide-icon-lg {
+      width: 18px;
+      height: 18px;
+      stroke-width: 2;
+      flex-shrink: 0;
+      vertical-align: middle;
+    }
+
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.95);
+      color: var(--text-primary);
+      transform: translateY(-1px);
+    }
+
+    /* ==========================================================================
+       ROLE BANNER INDICATOR (Frosted Glass Strip)
+       ========================================================================== */
+    .role-banner {
+      padding: 0.5rem 1.25rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      text-align: center;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      transition: all 0.25s ease;
+    }
+
+    body[data-role="produksi"] .role-banner {
+      background: rgba(255, 247, 237, 0.65);
+      color: var(--prod-text);
+      border-bottom: 1px solid rgba(251, 146, 60, 0.3);
+    }
+
+    body[data-role="engineering"] .role-banner {
+      background: rgba(239, 246, 255, 0.65);
+      color: var(--eng-text);
+      border-bottom: 1px solid rgba(59, 130, 246, 0.3);
+    }
+
+    /* ==========================================================================
+       MAIN LAYOUT & DUAL CONTAINERS (macOS Glass Windows)
+       ========================================================================== */
+    .main-container {
+      max-width: 1480px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 1.35rem;
+      flex: 1;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .dual-workspace {
+      display: grid;
+      grid-template-columns: minmax(360px, 460px) 1fr;
+      gap: 1.35rem;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .dual-workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel-box {
+      background: var(--bg-surface);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: var(--glass-border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-header {
+      padding: 0.95rem 1.2rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.65);
+      background: rgba(255, 255, 255, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .panel-title-group {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .panel-title {
+      font-size: 0.96rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .panel-body {
+      padding: 1.15rem 1.2rem;
+    }
+
+    /* ==========================================================================
+       GLOBAL SEARCH BAR IN WORKSPACE (CARI ANTREAN & SOLVED SEKALIGUS)
+       ========================================================================== */
+    .workspace-global-search {
+      background: var(--bg-surface);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: var(--glass-border);
+      border-radius: var(--radius-lg);
+      padding: 0.9rem 1.15rem;
+      margin-bottom: 1.25rem;
+      box-shadow: var(--shadow-md);
+    }
+
+    .global-search-row {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .global-search-input-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 260px;
+    }
+
+    .global-search-status {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .status-pill-info {
+      padding: 0.3rem 0.7rem;
+      border-radius: var(--radius-full);
+      background: rgba(255, 255, 255, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      color: var(--text-secondary);
+    }
+
+    .form-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.7rem;
+    }
+
+    @media (max-width: 480px) {
+      .form-grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .form-group {
+      margin-bottom: 0.78rem;
+    }
+
+    .form-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.79rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      margin-bottom: 0.32rem;
+    }
+
+    .req-star {
+      color: #ef4444;
+      margin-left: 2px;
+    }
+
+    .form-control {
+      width: 100%;
+      padding: 0.6rem 0.8rem;
+      border: 1.5px solid rgba(148, 163, 184, 0.45);
+      border-radius: var(--radius-sm);
+      font-size: 0.87rem;
+      font-family: inherit;
+      background: rgba(255, 255, 255, 0.94);
+      color: var(--text-primary);
+      box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+      transition: all 0.15s ease;
+    }
+
+    .form-control:focus {
+      outline: none;
+      background: #ffffff;
+      border-color: var(--prod-primary);
+      box-shadow: 0 0 0 3.5px rgba(249, 115, 22, 0.2);
+    }
+
+    body[data-role="engineering"] .form-control:focus {
+      border-color: var(--eng-primary);
+      box-shadow: 0 0 0 3.5px rgba(0, 122, 255, 0.2);
+    }
+
+    textarea.form-control {
+      resize: vertical;
+      min-height: 78px;
+    }
+
+    /* Quick PIC Chips */
+    .quick-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      margin-top: 0.38rem;
+    }
+
+    .chip-btn {
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      color: var(--text-secondary);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.2rem 0.6rem;
+      border-radius: var(--radius-full);
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .chip-btn:hover {
+      background: #ffffff;
+      color: var(--text-primary);
+      border-color: var(--prod-primary);
+      transform: translateY(-1px);
+    }
+
+    /* Image Upload / Paste Zone */
+    .paste-dropzone {
+      border: 1.5px dashed rgba(234, 88, 12, 0.45);
+      border-radius: var(--radius-sm);
+      background: rgba(255, 255, 255, 0.82);
+      padding: 0.65rem 0.8rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .paste-dropzone:hover, .paste-dropzone:focus-within {
+      border-color: var(--prod-primary);
+      background: #ffffff;
+      box-shadow: 0 2px 8px rgba(234, 88, 12, 0.1);
+    }
+
+    body[data-role="engineering"] .paste-dropzone {
+      border-color: rgba(0, 122, 255, 0.4);
+    }
+
+    body[data-role="engineering"] .paste-dropzone:hover {
+      border-color: var(--eng-primary);
+      background: #ffffff;
+    }
+
+    .paste-hint {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .paste-hint strong {
+      color: var(--text-primary);
+    }
+
+    .img-preview-wrap {
+      margin-top: 0.5rem;
+      position: relative;
+      display: inline-block;
+      border: 1px solid rgba(255, 255, 255, 0.8);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: #0f172a;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .img-preview-wrap img {
+      display: block;
+      max-height: 110px;
+      max-width: 100%;
+      object-fit: contain;
+    }
+
+    .btn-remove-img {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      background: rgba(15, 23, 42, 0.85);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      font-size: 0.75rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Live Smart Tag Preview */
+    .live-tags-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.35rem;
+      margin-top: 0.48rem;
+      min-height: 24px;
+    }
+
+    .live-tags-label {
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    /* macOS Gradient Action Buttons */
+    .btn-primary {
+      width: 100%;
+      padding: 0.72rem 1rem;
+      border: none;
+      border-radius: var(--radius-sm);
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #fff;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      transition: all 0.18s ease;
+    }
+
+    .btn-primary:active {
+      transform: scale(0.985);
+    }
+
+    .btn-prod {
+      background: linear-gradient(180deg, #f97316 0%, #ea580c 100%);
+      box-shadow: 0 6px 16px rgba(234, 88, 12, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+
+    .btn-prod:hover {
+      background: linear-gradient(180deg, #fb923c 0%, #c2410c 100%);
+      box-shadow: 0 8px 20px rgba(234, 88, 12, 0.4);
+      transform: translateY(-1px);
+    }
+
+    .btn-eng {
+      background: linear-gradient(180deg, #1d9bf0 0%, #007aff 100%);
+      box-shadow: 0 6px 16px rgba(0, 122, 255, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+
+    .btn-eng:hover {
+      background: linear-gradient(180deg, #38bdf8 0%, #0062cc 100%);
+      box-shadow: 0 8px 20px rgba(0, 122, 255, 0.4);
+      transform: translateY(-1px);
+    }
+
+    /* ==========================================================================
+       TICKET CARDS: LEFT QUEUE (SLIM COMPACT CARDS)
+       ========================================================================== */
+    .queue-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      max-height: calc(100vh - 260px);
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    @media (max-width: 980px) {
+      .queue-list {
+        max-height: none;
+      }
+    }
+
+    .queue-card {
+      border: 1px solid rgba(255, 255, 255, 0.8);
+      border-left: 3.5px solid var(--prod-primary);
+      border-radius: 11px;
+      padding: 0.52rem 0.75rem;
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+      transition: all 0.15s ease;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .queue-card:hover {
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: var(--shadow-sm);
+      transform: translateY(-1px);
+      border-color: var(--prod-border);
+    }
+
+    body[data-role="engineering"] .queue-card:hover {
+      border-color: var(--eng-border);
+    }
+
+    .queue-slim-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+
+    .code-pills {
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+      flex-wrap: wrap;
+    }
+
+    .code-pill {
+      font-family: var(--font-mono);
+      font-size: 0.71rem;
+      font-weight: 700;
+      padding: 0.12rem 0.45rem;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: var(--text-primary);
+    }
+
+    .code-pill.wp-pill {
+      background: rgba(239, 246, 255, 0.88);
+      border-color: rgba(59, 130, 246, 0.35);
+      color: var(--eng-text);
+    }
+
+    .queue-slim-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.71rem;
+      color: var(--text-secondary);
+    }
+
+    .time-stamp {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+
+    .queue-slim-snippet {
+      font-size: 0.8rem;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tag-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      margin-bottom: 0.6rem;
+    }
+
+    .tag-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 0.2rem 0.6rem;
+      border-radius: var(--radius-full);
+      background: rgba(255, 255, 255, 0.78);
+      color: #334155;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+    }
+
+    .tag-badge.tag-eng {
+      background: rgba(239, 246, 255, 0.85);
+      color: var(--eng-text);
+      border-color: var(--eng-border);
+    }
+
+    .tag-badge.tag-fallback {
+      background: rgba(254, 243, 199, 0.85);
+      color: #92400e;
+      border-color: rgba(251, 191, 36, 0.45);
+    }
+
+    .btn-delete-mini {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      padding: 0.15rem 0.35rem;
+      border-radius: 5px;
+      font-size: 0.7rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .btn-delete-mini:hover {
+      color: var(--danger-text);
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+    }
+
+    /* ==========================================================================
+       PAIR-TO-PAIR CARDS: RIGHT CONTAINER & PROBLEM SOLVED (Glass Cards)
+       ========================================================================== */
+    .pair-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.95rem;
+    }
+
+    .pair-card {
+      border: 1px solid rgba(255, 255, 255, 0.82);
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.66);
+      backdrop-filter: blur(14px);
+      overflow: hidden;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+      transition: all 0.18s ease;
+    }
+
+    .pair-card:hover {
+      background: rgba(255, 255, 255, 0.84);
+      box-shadow: var(--shadow-md);
+    }
+
+    .pair-card-header {
+      background: rgba(255, 255, 255, 0.55);
+      padding: 0.7rem 1rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.7);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .pic-flow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.82);
+      padding: 0.22rem 0.65rem;
+      border-radius: var(--radius-full);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+    }
+
+    .pic-prod {
+      color: var(--prod-text);
+      font-weight: 700;
+    }
+
+    .pic-eng {
+      color: var(--eng-text);
+      font-weight: 700;
+    }
+
+    .pair-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    @media (max-width: 720px) {
+      .pair-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .pair-col {
+      padding: 0.9rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .pair-col-prod {
+      background: rgba(255, 247, 237, 0.42);
+      border-right: 1px solid rgba(255, 255, 255, 0.65);
+    }
+
+    @media (max-width: 720px) {
+      .pair-col-prod {
+        border-right: none;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.65);
+      }
+    }
+
+    .pair-col-eng {
+      background: rgba(239, 246, 255, 0.45);
+    }
+
+    .pair-col-label {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .pair-col-prod .pair-col-label {
+      color: var(--prod-text);
+    }
+
+    .pair-col-eng .pair-col-label {
+      color: var(--eng-text);
+    }
+
+    .pair-content-text {
+      font-size: 0.85rem;
+      color: var(--text-primary);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .pair-thumb {
+      max-height: 110px;
+      max-width: 180px;
+      object-fit: cover;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.1);
+      cursor: zoom-in;
+      align-self: flex-start;
+      transition: transform 0.15s ease;
+    }
+
+    .pair-thumb:hover {
+      transform: scale(1.03);
+    }
+
+    /* ==========================================================================
+       PROBLEM SOLVED VIEW (AUTO-GROUPING + TYPO-TOLERANT SEARCH)
+       ========================================================================== */
+    .solved-toolbar {
+      background: var(--bg-surface);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: var(--glass-border);
+      border-radius: var(--radius-lg);
+      padding: 1.15rem;
+      margin-bottom: 1.35rem;
+      box-shadow: var(--shadow-md);
+    }
+
+    .search-box-wrap {
+      position: relative;
+      margin-bottom: 0.9rem;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 0.75rem 2.5rem 0.75rem 2.6rem;
+      border: 1.5px solid rgba(255, 255, 255, 0.85);
+      border-radius: var(--radius-md);
+      font-size: 0.92rem;
+      background: rgba(255, 255, 255, 0.82);
+      color: var(--text-primary);
+      box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.06);
+      transition: all 0.15s ease;
+    }
+
+    .search-input:focus {
+      outline: none;
+      background: #ffffff;
+      border-color: var(--eng-primary);
+      box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.18);
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 0.9rem;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 0.75rem;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: rgba(15, 23, 42, 0.08);
+      color: var(--text-secondary);
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 0.75rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .search-meta-hint {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      margin-top: 0.35rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .group-filter-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+    }
+
+    .group-pill {
+      border: 1px solid rgba(255, 255, 255, 0.8);
+      background: rgba(255, 255, 255, 0.68);
+      color: var(--text-secondary);
+      padding: 0.42rem 0.85rem;
+      border-radius: var(--radius-full);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+      transition: all 0.15s ease;
+    }
+
+    .group-pill:hover {
+      background: rgba(255, 255, 255, 0.95);
+      color: var(--text-primary);
+    }
+
+    .group-pill.active {
+      background: linear-gradient(135deg, #1d9bf0, #007aff);
+      color: #ffffff;
+      border-color: transparent;
+      box-shadow: 0 4px 12px rgba(0, 122, 255, 0.3);
+    }
+
+    .group-pill .pill-count {
+      background: rgba(15, 23, 42, 0.08);
+      padding: 0.05rem 0.48rem;
+      border-radius: var(--radius-full);
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .group-pill.active .pill-count {
+      background: rgba(255, 255, 255, 0.25);
+      color: #fff;
+    }
+
+    .group-section {
+      margin-bottom: 1.5rem;
+    }
+
+    .group-section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 0.5rem;
+      margin-bottom: 0.8rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.75);
+    }
+
+    .group-section-title {
+      font-size: 1rem;
+      font-weight: 800;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    /* ==========================================================================
+       MODALS (macOS Frosted Sheet & Lightbox)
+       ========================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      overflow-y: auto;
+    }
+
+    .modal-dialog {
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(28px) saturate(190%);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      border-radius: var(--radius-lg);
+      max-width: 980px;
+      width: 100%;
+      box-shadow: var(--shadow-lg);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      overflow: hidden;
+      animation: modalPop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    @keyframes modalPop {
+      from { opacity: 0; transform: scale(0.96) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .modal-header {
+      padding: 1rem 1.25rem;
+      background: rgba(239, 246, 255, 0.72);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.8);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-header h2 {
+      font-size: 1rem;
+      font-weight: 800;
+      color: var(--eng-text);
+    }
+
+    .btn-close-modal {
+      background: rgba(15, 23, 42, 0.06);
+      border: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      font-size: 1.15rem;
+      line-height: 1;
+      color: var(--text-secondary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s ease;
+    }
+
+    .btn-close-modal:hover {
+      background: rgba(239, 68, 68, 0.15);
+      color: #dc2626;
+    }
+
+    .modal-pair-body {
+      display: grid;
+      grid-template-columns: 1fr 1.15fr;
+    }
+
+    @media (max-width: 820px) {
+      .modal-pair-body {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .modal-left-prod {
+      padding: 1.2rem;
+      background: rgba(255, 247, 237, 0.55);
+      border-right: 1px solid rgba(255, 255, 255, 0.75);
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    @media (max-width: 820px) {
+      .modal-left-prod {
+        border-right: none;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.75);
+      }
+    }
+
+    .modal-right-eng {
+      padding: 1.2rem;
+      background: rgba(255, 255, 255, 0.65);
+    }
+
+    .info-box-raw {
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid rgba(251, 146, 60, 0.45);
+      border-radius: var(--radius-md);
+      padding: 0.85rem;
+      font-size: 0.88rem;
+      white-space: pre-wrap;
+      color: var(--text-primary);
+    }
+
+    .modal-prod-photo {
+      max-width: 100%;
+      max-height: 240px;
+      object-fit: contain;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(255, 255, 255, 0.8);
+      cursor: zoom-in;
+      background: #0f172a;
+    }
+
+    /* Multi-tag Editor inside Validation Modal */
+    .tag-editor-box {
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: var(--radius-sm);
+      padding: 0.55rem;
+      background: rgba(255, 255, 255, 0.7);
+    }
+
+    .editable-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .editable-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: rgba(239, 246, 255, 0.9);
+      color: var(--eng-text);
+      border: 1px solid var(--eng-border);
+      padding: 0.22rem 0.6rem;
+      border-radius: var(--radius-full);
+      font-size: 0.76rem;
+      font-weight: 700;
+    }
+
+    .editable-tag button {
+      border: none;
+      background: transparent;
+      color: var(--eng-text);
+      font-weight: 800;
+      cursor: pointer;
+      font-size: 0.85rem;
+      line-height: 1;
+    }
+
+    .tag-add-row {
+      display: flex;
+      gap: 0.4rem;
+    }
+
+    .tag-add-row input {
+      flex: 1;
+      padding: 0.38rem 0.65rem;
+      font-size: 0.8rem;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      border-radius: 8px;
+      background: #ffffff;
+    }
+
+    .tag-add-row button {
+      padding: 0.38rem 0.75rem;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: #ffffff;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .tag-add-row button:hover {
+      background: var(--eng-bg);
+      border-color: var(--eng-primary);
+    }
+
+    .preset-tags-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+      margin-top: 0.45rem;
+    }
+
+    /* Lightbox */
+    .lightbox-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(12px);
+      z-index: 200;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      cursor: zoom-out;
+    }
+
+    .lightbox-backdrop img {
+      max-width: 95vw;
+      max-height: 85vh;
+      object-fit: contain;
+      border-radius: var(--radius-md);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+
+    .lightbox-caption {
+      color: #f8fafc;
+      font-size: 0.85rem;
+      margin-top: 0.75rem;
+      font-weight: 600;
+    }
+
+    /* macOS Notification Banner Toast */
+    .toast-container {
+      position: fixed;
+      bottom: 1.25rem;
+      right: 1.25rem;
+      z-index: 300;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      pointer-events: none;
+    }
+
+    .toast {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      color: var(--text-primary);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      padding: 0.72rem 1.05rem;
+      border-radius: 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      animation: slideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+      pointer-events: auto;
+    }
+
+    .toast.success { border-left: 4px solid var(--success-solid); }
+    .toast.warning { border-left: 4px solid var(--prod-primary); }
+    .toast.error { border-left: 4px solid #ef4444; }
+
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 2.2rem 1rem;
+      color: var(--text-secondary);
+      font-size: 0.86rem;
+      border: 1px dashed rgba(148, 163, 184, 0.45);
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.45);
+    }
+
+    .empty-state strong {
+      display: block;
+      color: var(--text-primary);
+      margin-bottom: 0.25rem;
+      font-size: 0.92rem;
+    }
+  </style>
+</head>
+<body data-role="produksi">
+
+  <!-- ========================================================================
+       HEADER & ROLE SWITCHER
+       ======================================================================== -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-area">
+        <div class="brand-logo" id="brandLogo">NG</div>
+        <div class="brand-title">
+          <h1>NG-Flow Dokumen</h1>
+          <p>Komunikasi & Validasi NG Produksi ↔ Engineering</p>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Navigasi Utama">
+        <button type="button" class="nav-tab active" data-view="workspace" id="tabWorkspace">
+          <span>Alur Dokumen</span>
+          <span class="badge-count badge-pending" id="badgePendingCount">0</span>
+        </button>
+        <button type="button" class="nav-tab" data-view="solved" id="tabSolved">
+          <span>Problem Solved</span>
+          <span class="badge-count badge-solved" id="badgeSolvedCount">0</span>
+        </button>
+      </nav>
+
+      <div class="header-controls">
+        <div class="role-switcher" role="group" aria-label="Pilih Peran Aktif">
+          <button type="button" class="role-btn active" data-target-role="produksi" id="btnRoleProduksi">
+            <span class="role-dot"></span> Produksi
+          </button>
+          <button type="button" class="role-btn" data-target-role="engineering" id="btnRoleEngineering">
+            <span class="role-dot"></span> Engineering
+          </button>
+        </div>
+
+        <div class="utility-btns">
+          <button type="button" class="btn-ghost" id="btnExportJson" title="Unduh Backup JSON">
+            <i data-lucide="download" class="lucide-icon-sm"></i> Backup
+          </button>
+          <button type="button" class="btn-ghost" id="btnImportJson" title="Pulihkan dari Backup JSON">
+            <i data-lucide="upload" class="lucide-icon-sm"></i> Restore
+          </button>
+          <input type="file" id="importFileInput" accept=".json,application/json" class="hidden" />
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Banner Indikator Peran Aktif -->
+  <div class="role-banner" id="roleBanner">
+    <i data-lucide="activity" class="lucide-icon-sm"></i>
+    <span>Mode Aktif: <strong>DEPARTEMEN PRODUKSI (Viewer / Monitor)</strong> — Pantau posisi dokumen NG di antrean maupun status validasi Engineering (arsip read-only).</span>
+  </div>
+
+  <!-- ========================================================================
+       MAIN CONTENT AREA
+       ======================================================================== -->
+  <main class="main-container">
+
+    <!-- VIEW 1: DUAL WORKSPACE (PENCARIAN GLOBAL + KIRI: ANTREAN, KANAN: SOLVED PAIR-TO-PAIR) -->
+    <section id="viewWorkspace">
+
+      <!-- PENCARIAN GLOBAL LINTAS STATUS (ANTREAN & TERVALIDASI) -->
+      <div class="workspace-global-search">
+        <div class="global-search-row">
+          <div class="global-search-input-wrap">
+            <span class="search-icon"><i data-lucide="search" class="lucide-icon"></i></span>
+            <input
+              type="text"
+              id="globalWorkspaceSearchInput"
+              class="search-input"
+              style="padding-top: 0.62rem; padding-bottom: 0.62rem;"
+              placeholder="Cari global di Antrean maupun Tervalidasi (No. Assy, No. CCT, PIC, keluhan, solusi, tag)..."
+            />
+            <button type="button" id="btnClearGlobalSearch" class="search-clear hidden" title="Hapus pencarian">
+              <i data-lucide="x" class="lucide-icon-sm"></i>
+            </button>
+          </div>
+
+          <div class="global-search-status" id="globalSearchSummary">
+            <span class="status-pill-info">Menampilkan seluruh dokumen NG</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="dual-workspace">
+
+      <!-- KONTAINER KIRI: ANTREAN MENUNGGU VALIDASI -->
+      <div class="panel-box">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span class="panel-title" style="display:inline-flex; align-items:center; gap:0.45rem;">
+              <i data-lucide="inbox" class="lucide-icon" style="color:var(--prod-primary);"></i>
+              Antrean Validasi NG
+            </span>
+            <span class="badge-count badge-pending" id="leftPanelPendingBadge">0 Menunggu</span>
+          </div>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Menunggu Review Engineering</span>
+        </div>
+
+        <div class="panel-body">
+          <!-- Daftar Antrean Menunggu Validasi -->
+          <div id="pendingQueueList" class="queue-list"></div>
+        </div>
+      </div>
+
+      <!-- KONTAINER KANAN: DAFTAR TERVALIDASI (PAIR-TO-PAIR) -->
+      <div class="panel-box">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span class="panel-title" style="display:inline-flex; align-items:center; gap:0.45rem;">
+              <i data-lucide="check-circle-2" class="lucide-icon" style="color:var(--success-solid);"></i>
+              Tervalidasi & Solved (Pair-to-Pair)
+            </span>
+            <span class="badge-count badge-solved" id="rightPanelSolvedBadge">0 Solved</span>
+          </div>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Keluhan Produksi ↔ Solusi Engineering</span>
+        </div>
+
+        <div class="panel-body">
+          <div id="rightSolvedPairList" class="pair-list"></div>
+        </div>
+      </div>
+
+      </div>
+    </section>
+
+    <!-- VIEW 2: PROBLEM SOLVED (AUTO-GROUPING + TYPO-TOLERANT SEARCH) -->
+    <section id="viewSolved" class="hidden">
+      <div class="solved-toolbar">
+        <div class="search-box-wrap">
+          <span class="search-icon"><i data-lucide="search" class="lucide-icon"></i></span>
+          <input
+            type="text"
+            id="solvedSearchInput"
+            class="search-input"
+            placeholder="Cari No. Assy, No. CCT, PIC, masalah, atau solusi (mendukung toleransi typo & sinonim: std, pos, pjg, mat)..."
+          />
+          <button type="button" id="btnClearSearch" class="search-clear hidden" title="Hapus pencarian">
+            <i data-lucide="x" class="lucide-icon-sm"></i>
+          </button>
+        </div>
+
+        <div class="search-meta-hint">
+          <span style="display:inline-flex; align-items:center; gap:0.35rem;">
+            <i data-lucide="sparkles" class="lucide-icon-sm" style="color:var(--eng-primary);"></i>
+            Pencarian pintar: otomatis mengenali singkatan domain (<em>std, pos, pjg, mat, kupas, crimp</em>) & toleran salah ketik (Levenshtein).
+          </span>
+          <span id="searchResultSummary" style="font-weight:700; color:var(--text-primary);"></span>
+        </div>
+
+        <div style="margin-top:0.85rem;">
+          <div style="font-size:0.76rem; font-weight:700; color:var(--text-secondary); margin-bottom:0.45rem;">
+            Filter Kelompok Masalah (Auto-Grouping):
+          </div>
+          <div class="group-filter-pills" id="groupFilterPills"></div>
+        </div>
+      </div>
+
+      <div id="solvedGroupedContainer"></div>
+    </section>
+
+  </main>
+
+  <!-- ========================================================================
+       MODAL VALIDASI ENGINEERING (PAIR-TO-PAIR SIDE-BY-SIDE)
+       ======================================================================== -->
+  <div id="validationModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="valModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="valModalTitle" style="display:inline-flex; align-items:center; gap:0.5rem;">
+          <i data-lucide="wrench" class="lucide-icon-lg"></i>
+          Validasi Dokumen NG — Pair-to-Pair Review
+        </h2>
+        <button type="button" class="btn-close-modal" id="btnCloseValModal" aria-label="Tutup">
+          <i data-lucide="x" class="lucide-icon"></i>
+        </button>
+      </div>
+
+      <div class="modal-pair-body">
+        <!-- Sisi Kiri: Data Asli Produksi -->
+        <div class="modal-left-prod">
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.4rem;">
+            <span style="font-size:0.75rem; font-weight:800; color:var(--prod-text); text-transform:uppercase; display:inline-flex; align-items:center; gap:0.35rem;">
+              <i data-lucide="alert-circle" class="lucide-icon-sm"></i>
+              Laporan Produksi (Inputter)
+            </span>
+            <span class="time-stamp" id="valModalTime"></span>
+          </div>
+
+          <div class="code-pills" id="valModalCodes"></div>
+
+          <div style="font-size:0.8rem; color:var(--text-secondary);">
+            PIC Input: <strong id="valModalProdPic" style="color:var(--text-primary);"></strong>
+          </div>
+
+          <div>
+            <div style="font-size:0.74rem; font-weight:700; color:var(--text-secondary); margin-bottom:0.25rem;">
+              Indikasi Masalah (Auto-Tag):
+            </div>
+            <div class="tag-list" id="valModalProdTags" style="margin-bottom:0;"></div>
+          </div>
+
+          <div>
+            <div style="font-size:0.74rem; font-weight:700; color:var(--text-secondary); margin-bottom:0.25rem;">
+              Paragraf Keluhan Asli:
+            </div>
+            <div class="info-box-raw" id="valModalRawText"></div>
+          </div>
+
+          <div id="valModalProdPhotoBox" class="hidden">
+            <div style="font-size:0.74rem; font-weight:700; color:var(--text-secondary); margin-bottom:0.25rem;">
+              Foto Bukti Produksi (Klik untuk perbesar):
+            </div>
+            <img id="valModalProdPhoto" class="modal-prod-photo" alt="Foto Bukti Produksi" />
+          </div>
+        </div>
+
+        <!-- Sisi Kanan: Form Validasi Engineering / Info Read-Only Produksi -->
+        <div class="modal-right-eng">
+          <!-- Mode Read-Only saat dibuka oleh Produksi untuk tiket pending -->
+          <div id="prodReadOnlyNotice" class="hidden" style="display:flex; flex-direction:column; gap:0.75rem; height:100%; justify-content:center;">
+            <div class="empty-state" style="text-align:left; background:rgba(255,247,237,0.7); border-color:var(--prod-border);">
+              <strong style="color:var(--prod-text); display:inline-flex; align-items:center; gap:0.4rem;">
+                <i data-lucide="clock" class="lucide-icon"></i> Menunggu Validasi Engineering
+              </strong>
+              <p style="margin-top:0.35rem; font-size:0.82rem;">
+                Dokumen NG ini sedang dalam antrean pemeriksaan departemen Engineering. Pindah ke mode <strong>Engineering</strong> pada header atas jika Anda ingin mengisi solusi validasi.
+              </p>
+            </div>
+            <button type="button" class="btn-ghost" id="btnCloseReadOnlyModal" style="align-self:flex-end;">
+              Tutup Detail
+            </button>
+          </div>
+
+          <form id="engValidationForm" autocomplete="off">
+          <input type="hidden" id="valTicketId" />
+
+          <div style="font-size:0.75rem; font-weight:800; color:var(--eng-text); text-transform:uppercase; margin-bottom:0.75rem; display:inline-flex; align-items:center; gap:0.35rem;">
+            <i data-lucide="shield-check" class="lucide-icon-sm"></i>
+            Validasi & Solusi Engineering (Validator)
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="inputEngPic">
+              <span>PIC Validator (Engineering) <span class="req-star">*</span></span>
+            </label>
+            <input type="text" id="inputEngPic" class="form-control" placeholder="Nama engineer validator" required />
+            <div class="quick-chips" id="engPicChips"></div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">
+              <span>Tag / Kelompok Masalah (Multi-Tag Otomatis & Dapat Diedit)</span>
+            </label>
+            <div class="tag-editor-box">
+              <div class="editable-tags" id="valEditableTags"></div>
+              <div class="tag-add-row">
+                <input type="text" id="inputCustomTag" placeholder="Tambah tag baru lalu klik Tambah..." />
+                <button type="button" id="btnAddCustomTag">+ Tambah</button>
+              </div>
+              <div class="preset-tags-row" id="valPresetTags"></div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="inputEngSolution">
+              <span>Penjelasan Teknis / Solusi Masalah <span class="req-star">*</span></span>
+            </label>
+            <textarea id="inputEngSolution" class="form-control" rows="4" placeholder="Jelaskan akar masalah (root cause), standar yang benar, atau tindakan perbaikan..." required></textarea>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">
+              <span>Foto Validasi / Standar (Opsional — Upload atau Paste Ctrl+V)</span>
+            </label>
+            <div class="paste-dropzone" id="engPasteZone" tabindex="0">
+              <span class="paste-hint" style="display:inline-flex; align-items:center; gap:0.4rem;">
+                <i data-lucide="camera" class="lucide-icon"></i>
+                <span><strong>Klik pilih foto</strong> atau <strong>Ctrl+V</strong> gambar validasi</span>
+              </span>
+              <span class="btn-ghost" style="pointer-events:none; padding:0.25rem 0.5rem;">Pilih Foto</span>
+            </div>
+            <input type="file" id="engPhotoFile" accept="image/*" class="hidden" />
+            <div id="engPhotoPreviewContainer" class="hidden"></div>
+          </div>
+
+          <div style="display:flex; gap:0.6rem; margin-top:1rem;">
+            <button type="button" class="btn-ghost" id="btnCancelValidation" style="flex:0.4; justify-content:center;">
+              Batal
+            </button>
+            <button type="submit" class="btn-primary btn-eng" style="flex:1;">
+              <span>Simpan Validasi & Pindahkan ke Solved</span>
+              <i data-lucide="check" class="lucide-icon"></i>
+            </button>
+          </div>
+        </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       LIGHTBOX PREVIEW FOTO
+       ======================================================================== -->
+  <div id="imageLightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true">
+    <img id="lightboxImg" src="" alt="Preview Foto" />
+    <div class="lightbox-caption" id="lightboxCaption">Klik di mana saja untuk menutup preview</div>
+  </div>
+
+  <!-- ========================================================================
+       TOAST NOTIFICATION CONTAINER
+       ======================================================================== -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- ========================================================================
+       VANILLA JAVASCRIPT APPLICATION LOGIC
+       ======================================================================== -->
+  <script>
+    (function () {
+      "use strict";
+
+      /* ----------------------------------------------------------------------
+         1. KONFIGURASI STORAGE, KAMUS DOMAIN & SMART TAGGING RULES
+         ---------------------------------------------------------------------- */
+      const STORAGE_KEYS = {
+        TICKETS: "ngflow_tickets_v1",
+        PROD_PICS: "ngflow_prod_pics_v1",
+        ENG_PICS: "ngflow_eng_pics_v1",
+        LAST_PROD_PIC: "ngflow_last_prod_pic_v1",
+        LAST_ENG_PIC: "ngflow_last_eng_pic_v1",
+        ASSY_HISTORY: "ngflow_assy_history_v1",
+        CCT_HISTORY: "ngflow_cct_history_v1",
+        ACTIVE_ROLE: "ngflow_active_role_v1"
+      };
+
+      const FALLBACK_TAG = "Lainnya / Perlu Review";
+
+      // Aturan Ekstraksi Multi-Tag Otomatis (Smart Parsing)
+      const TAG_RULES = [
+        {
+          tag: "Salah Standar / Spec",
+          keywords: ["std", "standar", "standart", "stndar", "standard", "spec", "spesifikasi", "drawing", "dwg", "tidak sesuai"]
+        },
+        {
+          tag: "Posisi / Dimensi Geser",
+          keywords: ["pos", "posisi", "geser", "miring", "terbalik", "kebalik", "lokasi", "titik", "jarak", "offset", "melenceng"]
+        },
+        {
+          tag: "Panjang Tidak Sesuai",
+          keywords: ["pjg", "panjang", "kependekan", "pendek", "kelebihan", "kepanjangan", "molor", "kurang panjang"]
+        },
+        {
+          tag: "Salah Material / Part",
+          keywords: ["mat", "material", "part", "komponen", "terminal", "housing", "konektor", "connector", "seal", "wire", "kabel", "beda part", "salah part", "warna"]
+        },
+        {
+          tag: "Crimping / Kupasan NG",
+          keywords: ["crimp", "crimping", "kupas", "kupasan", "strip", "stripping", "serabut", "terjepit", "bellmouth", "core", "insulation", "kelupas"]
+        },
+        {
+          tag: "Taping / Tube / Clamping",
+          keywords: ["tape", "taping", "isolasi", "tube", "vo", "cot", "corrugated", "clamp", "klem", "band", "ikat", "lilitan"]
+        },
+        {
+          tag: "Kerusakan Fisik / Visual",
+          keywords: ["lecet", "gores", "patah", "pecah", "rusak", "penyok", "putus", "kotor", "sobek", "bengkok"]
+        }
+      ];
+
+      // Kamus Sinonim & Akronim Domain untuk Pencarian Pintar
+      const DOMAIN_SYNONYMS = {
+        "std": ["salah standar", "standar", "standart", "stndar", "spec", "spesifikasi"],
+        "standar": ["std", "standart", "stndar", "spec", "salah standar"],
+        "standart": ["std", "standar", "stndar", "spec"],
+        "stndar": ["std", "standar", "standart"],
+        "pos": ["posisi", "geser", "miring", "terbalik", "dimensi"],
+        "posisi": ["pos", "geser", "miring", "terbalik", "lokasi"],
+        "geser": ["pos", "posisi", "melenceng", "miring"],
+        "pjg": ["panjang", "kependekan", "kepanjangan", "kelebihan"],
+        "panjang": ["pjg", "kependekan", "kepanjangan", "kelebihan", "pendek"],
+        "kependekan": ["pjg", "panjang", "pendek"],
+        "kelebihan": ["pjg", "panjang", "kepanjangan"],
+        "mat": ["material", "part", "komponen", "salah material", "beda part"],
+        "material": ["mat", "part", "komponen", "salah part", "beda part"],
+        "part": ["mat", "material", "komponen", "salah part"],
+        "crimp": ["crimping", "terminal", "terjepit"],
+        "kupas": ["kupasan", "strip", "stripping", "kelupas"],
+        "dwg": ["drawing", "standar", "std", "spec"]
+      };
+
+      /* ----------------------------------------------------------------------
+         2. STATE APLIKASI
+         ---------------------------------------------------------------------- */
+      let state = {
+        role: "produksi", // "produksi" | "engineering"
+        activeView: "workspace", // "workspace" | "solved"
+        tickets: [],
+        prodPics: [],
+        engPics: [],
+        lastProdPic: "",
+        lastEngPic: "",
+        assyHistory: [],
+        cctHistory: [],
+        prodDraftPhoto: null,
+        engDraftPhoto: null,
+        valModalTags: [],
+        activeGroupFilter: "ALL",
+        searchQuery: "",
+        globalWorkspaceQuery: ""
+      };
+
+      /* ----------------------------------------------------------------------
+         3. UTILITAS PERSISTENSI LOCALSTORAGE & SEED DATA AWAL
+         ---------------------------------------------------------------------- */
+      function loadState() {
+        try {
+          state.role = localStorage.getItem(STORAGE_KEYS.ACTIVE_ROLE) || "produksi";
+          state.tickets = JSON.parse(localStorage.getItem(STORAGE_KEYS.TICKETS) || "[]");
+          state.prodPics = JSON.parse(localStorage.getItem(STORAGE_KEYS.PROD_PICS) || "[]");
+          state.engPics = JSON.parse(localStorage.getItem(STORAGE_KEYS.ENG_PICS) || "[]");
+          state.lastProdPic = localStorage.getItem(STORAGE_KEYS.LAST_PROD_PIC) || "";
+          state.lastEngPic = localStorage.getItem(STORAGE_KEYS.LAST_ENG_PIC) || "";
+          state.assyHistory = JSON.parse(localStorage.getItem(STORAGE_KEYS.ASSY_HISTORY) || "[]");
+          state.cctHistory = JSON.parse(localStorage.getItem(STORAGE_KEYS.CCT_HISTORY) || "[]");
+
+          // Jika baru pertama kali dibuka (kosong), isi 2 contoh tiket agar user langsung melihat alur kerja
+          if (state.tickets.length === 0 && !localStorage.getItem("ngflow_initialized_v1")) {
+            seedInitialData();
+            localStorage.setItem("ngflow_initialized_v1", "1");
+          }
+        } catch (err) {
+          console.error("Gagal memuat state:", err);
+          showToast("Gagal membaca penyimpanan lokal browser.", "error");
+        }
+      }
+
+      function saveTickets() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.TICKETS, JSON.stringify(state.tickets));
+        } catch (err) {
+          console.error("Storage penuh:", err);
+          showToast("Penyimpanan lokal penuh! Hapus tiket lama atau backup JSON.", "error");
+        }
+      }
+
+      function saveMetadata() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.PROD_PICS, JSON.stringify(state.prodPics));
+          localStorage.setItem(STORAGE_KEYS.ENG_PICS, JSON.stringify(state.engPics));
+          localStorage.setItem(STORAGE_KEYS.LAST_PROD_PIC, state.lastProdPic);
+          localStorage.setItem(STORAGE_KEYS.LAST_ENG_PIC, state.lastEngPic);
+          localStorage.setItem(STORAGE_KEYS.ASSY_HISTORY, JSON.stringify(state.assyHistory));
+          localStorage.setItem(STORAGE_KEYS.CCT_HISTORY, JSON.stringify(state.cctHistory));
+        } catch (err) {
+          console.error("Gagal menyimpan metadata:", err);
+        }
+      }
+
+      function seedInitialData() {
+        const now = Date.now();
+        state.tickets = [
+          {
+            id: "NG-" + (now - 3600000),
+            assyNo: "82111-0K240",
+            cctNo: "CCT-102B",
+            wpNo: "WP-04",
+            prodPic: "Rina (Line A)",
+            rawText: "Posisi taping cabang bergeser 15mm dari titik standar dan panjang kabel sub-assy kependekan sekitar 10mm.",
+            prodPhoto: null,
+            createdAt: new Date(now - 3600000).toISOString(),
+            status: "pending",
+            tags: extractTagsFromText("Posisi taping cabang bergeser 15mm dari titik standar dan panjang kabel sub-assy kependekan sekitar 10mm."),
+            engPic: "",
+            engSolution: "",
+            engPhoto: null,
+            validatedAt: null
+          },
+          {
+            id: "NG-" + (now - 7200000),
+            assyNo: "82151-0D880",
+            cctNo: "CCT-049A",
+            wpNo: "WP-12",
+            prodPic: "Budi Santoso",
+            rawText: "Material terminal nomor 3 beda part dengan drawing std, warna housing juga agak buram.",
+            prodPhoto: null,
+            createdAt: new Date(now - 7200000).toISOString(),
+            status: "solved",
+            tags: ["Salah Standar / Spec", "Salah Material / Part"],
+            engPic: "Ir. Hendra (PE)",
+            engSolution: "Sesuai ECN #402 revisi terbaru, terminal 90980-11245 diganti ke 90980-11249 (gold plated). Instruksi kerja di jig Line B sudah diperbarui.",
+            engPhoto: null,
+            validatedAt: new Date(now - 5400000).toISOString()
+          }
+        ];
+        state.prodPics = ["Rina (Line A)", "Budi Santoso"];
+        state.engPics = ["Ir. Hendra (PE)"];
+        state.lastProdPic = "Rina (Line A)";
+        state.lastEngPic = "Ir. Hendra (PE)";
+        state.assyHistory = ["82111-0K240", "82151-0D880"];
+        state.cctHistory = ["CCT-102B", "CCT-049A"];
+        saveTickets();
+        saveMetadata();
+      }
+
+      /* ----------------------------------------------------------------------
+         4. SMART PARSING MULTI-TAG & NORMALISASI TEKS + LEVENSHTEIN SEARCH
+         ---------------------------------------------------------------------- */
+      function normalizeText(str) {
+        if (!str) return "";
+        return str
+          .toLowerCase()
+          .replace(/[^a-z0-9\s\-\/]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+
+      function extractTagsFromText(rawText) {
+        const norm = " " + normalizeText(rawText) + " ";
+        const matchedTags = [];
+
+        TAG_RULES.forEach(rule => {
+          const isMatch = rule.keywords.some(kw => {
+            const kwNorm = normalizeText(kw);
+            if (!kwNorm) return false;
+            // Untuk kata pendek <= 3 karakter, wajib batas kata agar akurat
+            if (kwNorm.length <= 3) {
+              const regex = new RegExp(`(?:^|\\s|\\-|\\/)${escapeRegex(kwNorm)}(?:$|\\s|\\-|\\/)`, "i");
+              return regex.test(norm);
+            }
+            return norm.includes(kwNorm);
+          });
+
+          if (isMatch && !matchedTags.includes(rule.tag)) {
+            matchedTags.push(rule.tag);
+          }
+        });
+
+        return matchedTags.length > 0 ? matchedTags : [FALLBACK_TAG];
+      }
+
+      function escapeRegex(s) {
+        return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      }
+
+      // Perhitungan Levenshtein Distance ringan untuk toleransi typo
+      function levenshteinDistance(a, b) {
+        if (a === b) return 0;
+        const alen = a.length;
+        const blen = b.length;
+        if (alen === 0) return blen;
+        if (blen === 0) return alen;
+        if (Math.abs(alen - blen) > 2) return 99; // Early exit optimization
+
+        const matrix = Array.from({ length: alen + 1 }, () => new Array(blen + 1).fill(0));
+        for (let i = 0; i <= alen; i++) matrix[i][0] = i;
+        for (let j = 0; j <= blen; j++) matrix[0][j] = j;
+
+        for (let i = 1; i <= alen; i++) {
+          for (let j = 1; j <= blen; j++) {
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            matrix[i][j] = Math.min(
+              matrix[i - 1][j] + 1,
+              matrix[i][j - 1] + 1,
+              matrix[i - 1][j - 1] + cost
+            );
+          }
+        }
+        return matrix[alen][blen];
+      }
+
+      // Pencarian Lintas Field dengan Sinonim + Toleransi Typo (Token >= 4 huruf)
+      function matchesSmartQuery(ticket, query) {
+        const cleanQuery = normalizeText(query);
+        if (!cleanQuery) return true;
+
+        const queryTokens = cleanQuery.split(" ").filter(Boolean);
+
+        // Gabungkan seluruh field searchable milik tiket
+        const combinedField = normalizeText([
+          ticket.assyNo,
+          ticket.cctNo,
+          ticket.wpNo || "",
+          ticket.prodPic,
+          ticket.engPic,
+          ticket.rawText,
+          ticket.engSolution,
+          ...(ticket.tags || [])
+        ].join(" "));
+
+        const fieldWords = combinedField.split(" ").filter(Boolean);
+        const exactAssy = normalizeText(ticket.assyNo);
+        const exactCct = normalizeText(ticket.cctNo);
+        const exactWp = normalizeText(ticket.wpNo || "");
+
+        // Setiap token pada query harus cocok (AND logic antar kata kunci)
+        return queryTokens.every(qToken => {
+          // 1. Cek kecocokan langsung substring pada kode Assy/CCT/WP
+          if (exactAssy.includes(qToken) || exactCct.includes(qToken) || (exactWp && exactWp.includes(qToken))) {
+            return true;
+          }
+
+          // 2. Kumpulkan varian sinonim untuk token ini
+          const synonyms = DOMAIN_SYNONYMS[qToken] || [];
+          const candidateTerms = [qToken, ...synonyms.map(s => normalizeText(s))];
+
+          // Cek kecocokan eksak / substring dari kandidat atau sinonim
+          for (const term of candidateTerms) {
+            if (term.length <= 3) {
+              // Token pendek (<= 3 karakter): wajib cocok eksak sebagai kata atau bagian kode
+              if (fieldWords.includes(term)) return true;
+            } else {
+              if (combinedField.includes(term)) return true;
+            }
+          }
+
+          // 3. Toleransi Typo (Levenshtein distance) HANYA untuk token >= 4 karakter
+          if (qToken.length >= 4) {
+            const maxDist = qToken.length >= 7 ? 2 : 1;
+            for (const fWord of fieldWords) {
+              if (fWord.length < 4) continue;
+              if (levenshteinDistance(qToken, fWord) <= maxDist) {
+                return true;
+              }
+            }
+          }
+
+          return false;
+        });
+      }
+
+      /* ----------------------------------------------------------------------
+         5. KOMPRESI GAMBAR OTOMATIS VIA HTML5 CANVAS (MAX 1200PX, JPEG 0.75)
+         ---------------------------------------------------------------------- */
+      function compressImageFile(file) {
+        return new Promise((resolve, reject) => {
+          if (!file || !file.type.startsWith("image/")) {
+            reject(new Error("File bukan gambar valid."));
+            return;
+          }
+
+          const reader = new FileReader();
+          reader.onload = function (event) {
+            const img = new Image();
+            img.onload = function () {
+              const MAX_WIDTH = 1200;
+              let width = img.width;
+              let height = img.height;
+
+              if (width > MAX_WIDTH) {
+                height = Math.round((height * MAX_WIDTH) / width);
+                width = MAX_WIDTH;
+              }
+
+              const canvas = document.createElement("canvas");
+              canvas.width = width;
+              canvas.height = height;
+
+              const ctx = canvas.getContext("2d");
+              ctx.fillStyle = "#ffffff";
+              ctx.fillRect(0, 0, width, height);
+              ctx.drawImage(img, 0, 0, width, height);
+
+              const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.75);
+              resolve(compressedDataUrl);
+            };
+            img.onerror = () => reject(new Error("Gagal memproses gambar."));
+            img.src = event.target.result;
+          };
+          reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      /* ----------------------------------------------------------------------
+         6. HELPER UI, FORMAT WAKTU & ESCAPE HTML
+         ---------------------------------------------------------------------- */
+      function escapeHtml(str) {
+        if (!str) return "";
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#039;");
+      }
+
+      function formatDateTime(isoString) {
+        if (!isoString) return "-";
+        const d = new Date(isoString);
+        return d.toLocaleString("id-ID", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+      }
+
+      function showToast(message, type = "success") {
+        const container = document.getElementById("toastContainer");
+        const toast = document.createElement("div");
+        toast.className = `toast ${type}`;
+        const iconName = type === "success" ? "check-circle-2" : type === "warning" ? "alert-triangle" : "x-circle";
+        const iconColor = type === "success" ? "#10b981" : type === "warning" ? "#ea580c" : "#ef4444";
+        toast.innerHTML = `<i data-lucide="${iconName}" class="lucide-icon" style="color:${iconColor};"></i><span>${escapeHtml(message)}</span>`;
+        container.appendChild(toast);
+        if (window.lucide) window.lucide.createIcons({ root: toast });
+
+        setTimeout(() => {
+          toast.style.opacity = "0";
+          toast.style.transform = "translateY(8px)";
+          toast.style.transition = "all 0.2s ease";
+          setTimeout(() => toast.remove(), 220);
+        }, 3200);
+      }
+
+      function refreshIcons() {
+        if (window.lucide) {
+          window.lucide.createIcons();
+        }
+      }
+
+      /* ----------------------------------------------------------------------
+         7. ROLE SWITCHING & VIEW NAVIGATION
+         ---------------------------------------------------------------------- */
+      function setRole(newRole) {
+        state.role = newRole;
+        localStorage.setItem(STORAGE_KEYS.ACTIVE_ROLE, newRole);
+        document.body.setAttribute("data-role", newRole);
+
+        document.getElementById("btnRoleProduksi").classList.toggle("active", newRole === "produksi");
+        document.getElementById("btnRoleEngineering").classList.toggle("active", newRole === "engineering");
+
+        const banner = document.getElementById("roleBanner");
+        if (newRole === "produksi") {
+          banner.innerHTML = `<i data-lucide="factory" class="lucide-icon-sm"></i><span>Mode Aktif: <strong>DEPARTEMEN PRODUKSI (Viewer / Monitor)</strong> — Pantau posisi dokumen NG di antrean maupun status validasi Engineering (arsip read-only).</span>`;
+        } else {
+          banner.innerHTML = `<i data-lucide="cpu" class="lucide-icon-sm"></i><span>Mode Aktif: <strong>DEPARTEMEN ENGINEERING (Validator)</strong> — Pilih tiket di antrean kiri untuk melakukan validasi pair-to-pair & solusi teknis.</span>`;
+        }
+
+        renderAll();
+      }
+
+      function setView(viewName) {
+        state.activeView = viewName;
+        document.getElementById("tabWorkspace").classList.toggle("active", viewName === "workspace");
+        document.getElementById("tabSolved").classList.toggle("active", viewName === "solved");
+
+        document.getElementById("viewWorkspace").classList.toggle("hidden", viewName !== "workspace");
+        document.getElementById("viewSolved").classList.toggle("hidden", viewName !== "solved");
+
+        if (viewName === "solved") {
+          renderSolvedView();
+        } else {
+          renderAll();
+        }
+      }
+
+      /* ----------------------------------------------------------------------
+         8. RENDERING AUTOCOMPLETE, QUICK CHIPS & WORKSPACE CONTAINERS
+         ---------------------------------------------------------------------- */
+      function renderFormHelpers() {
+        const engChipsEl = document.getElementById("engPicChips");
+        if (engChipsEl) {
+          engChipsEl.innerHTML = state.engPics
+            .slice(0, 6)
+            .map(name => `<button type="button" class="chip-btn" data-fill-eng-pic="${escapeHtml(name)}">${escapeHtml(name)}</button>`)
+            .join("");
+        }
+      }
+
+      function updateGlobalSearchSummary(pendingMatched, pendingTotal, solvedMatched, solvedTotal) {
+        const summaryEl = document.getElementById("globalSearchSummary");
+        if (!summaryEl) return;
+        const q = state.globalWorkspaceQuery.trim();
+        if (!q) {
+          summaryEl.innerHTML = `
+            <span class="status-pill-info">Total: <strong>${pendingTotal + solvedTotal}</strong> Dokumen (${pendingTotal} Antrean, ${solvedTotal} Solved)</span>
+          `;
+          return;
+        }
+        const totalFound = pendingMatched + solvedMatched;
+        if (totalFound === 0) {
+          summaryEl.innerHTML = `
+            <span class="status-pill-info" style="color:var(--danger-text); border-color:var(--danger-border);">Tidak ditemukan hasil untuk "${escapeHtml(q)}"</span>
+          `;
+        } else {
+          summaryEl.innerHTML = `
+            <span class="badge-count badge-pending" style="gap:0.3rem;"><i data-lucide="inbox" class="lucide-icon-sm"></i> ${pendingMatched} di Antrean</span>
+            <span class="badge-count badge-solved" style="gap:0.3rem;"><i data-lucide="check-circle-2" class="lucide-icon-sm"></i> ${solvedMatched} di Solved</span>
+          `;
+        }
+      }
+
+      function renderPendingQueue() {
+        const allPendingTickets = state.tickets
+          .filter(t => t.status === "pending")
+          .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+        document.getElementById("badgePendingCount").textContent = allPendingTickets.length;
+
+        const q = state.globalWorkspaceQuery;
+        const pendingTickets = allPendingTickets.filter(t => matchesSmartQuery(t, q));
+
+        document.getElementById("leftPanelPendingBadge").textContent = q.trim()
+          ? `${pendingTickets.length} / ${allPendingTickets.length} Menunggu`
+          : `${allPendingTickets.length} Menunggu`;
+
+        const container = document.getElementById("pendingQueueList");
+        if (allPendingTickets.length === 0) {
+          container.innerHTML = `
+            <div class="empty-state">
+              <div style="margin-bottom:0.4rem; color:var(--success-solid);"><i data-lucide="check-circle" style="width:28px; height:28px;"></i></div>
+              <strong>Antrean Validasi Kosong</strong>
+              Semua laporan NG dari Produksi sudah divalidasi oleh Engineering.
+            </div>
+          `;
+          return;
+        }
+
+        if (pendingTickets.length === 0) {
+          container.innerHTML = `
+            <div class="empty-state">
+              <strong>Tidak Ada di Antrean</strong>
+              Tidak ditemukan tiket menunggu validasi yang cocok dengan "<em>${escapeHtml(q)}</em>". Cek panel <strong>Tervalidasi & Solved</strong> di sebelah kanan.
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = pendingTickets
+          .map(ticket => {
+            const wpBadge = ticket.wpNo
+              ? `<span class="code-pill wp-pill" title="Work Point / WP">WP: ${escapeHtml(ticket.wpNo)}</span>`
+              : `<span class="code-pill wp-pill" title="Work Point / WP">WP: -</span>`;
+
+            const hasPhotoIcon = ticket.prodPhoto
+              ? `<span title="Memiliki lampiran foto bukti" style="color:var(--prod-primary); display:inline-flex; align-items:center;"><i data-lucide="image" class="lucide-icon-sm"></i></span>`
+              : "";
+
+            return `
+              <article class="queue-card" data-validate-id="${escapeHtml(ticket.id)}" title="Klik untuk melihat detail lengkap${state.role === "engineering" ? " & validasi" : ""}">
+                <div class="queue-slim-top">
+                  <div class="code-pills">
+                    <span class="code-pill" title="No. Assy">ASSY: ${escapeHtml(ticket.assyNo)}</span>
+                    <span class="code-pill" title="No. CCT">CCT: ${escapeHtml(ticket.cctNo)}</span>
+                    ${wpBadge}
+                  </div>
+                  <div class="queue-slim-meta">
+                    ${hasPhotoIcon}
+                    <span><i data-lucide="user" class="lucide-icon-sm"></i> <strong>${escapeHtml(ticket.prodPic)}</strong></span>
+                    <span class="time-stamp">${formatDateTime(ticket.createdAt)}</span>
+                    <button type="button" class="btn-delete-mini" data-delete-id="${escapeHtml(ticket.id)}" title="Hapus tiket">
+                      <i data-lucide="trash-2" class="lucide-icon-sm"></i>
+                    </button>
+                  </div>
+                </div>
+                <div class="queue-slim-snippet">${escapeHtml(ticket.rawText)}</div>
+              </article>
+            `;
+          })
+          .join("");
+      }
+
+      function createPairCardHtml(ticket) {
+        const tagsHtml = (ticket.tags || [FALLBACK_TAG])
+          .map(tag => {
+            const isFallback = tag === FALLBACK_TAG;
+            return `<span class="tag-badge ${isFallback ? "tag-fallback" : "tag-eng"}">#${escapeHtml(tag)}</span>`;
+          })
+          .join("");
+
+        const wpPillHtml = ticket.wpNo
+          ? `<span class="code-pill wp-pill">WP: ${escapeHtml(ticket.wpNo)}</span>`
+          : "";
+
+        const prodPhotoHtml = ticket.prodPhoto
+          ? `<img src="${ticket.prodPhoto}" class="pair-thumb" data-zoom-src="${ticket.prodPhoto}" data-zoom-caption="Foto Bukti Produksi (${escapeHtml(ticket.assyNo)})" alt="Foto Produksi" />`
+          : `<span style="font-size:0.74rem; color:var(--text-muted); font-style:italic;">Tidak ada lampiran foto produksi</span>`;
+
+        const engPhotoHtml = ticket.engPhoto
+          ? `<img src="${ticket.engPhoto}" class="pair-thumb" data-zoom-src="${ticket.engPhoto}" data-zoom-caption="Foto Validasi Engineering (${escapeHtml(ticket.assyNo)})" alt="Foto Engineering" />`
+          : `<span style="font-size:0.74rem; color:var(--text-muted); font-style:italic;">Tidak ada lampiran foto validasi</span>`;
+
+        return `
+          <article class="pair-card">
+            <div class="pair-card-header">
+              <div class="code-pills">
+                <span class="code-pill">ASSY: ${escapeHtml(ticket.assyNo)}</span>
+                <span class="code-pill">CCT: ${escapeHtml(ticket.cctNo)}</span>
+                ${wpPillHtml}
+                ${tagsHtml}
+              </div>
+
+              <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+                <span class="pic-flow">
+                  <span class="pic-prod">${escapeHtml(ticket.prodPic)}</span>
+                  <i data-lucide="arrow-right" class="lucide-icon-sm"></i>
+                  <span class="pic-eng">${escapeHtml(ticket.engPic)}</span>
+                </span>
+                <span class="time-stamp" title="Waktu Validasi" style="display:inline-flex; align-items:center; gap:0.25rem;"><i data-lucide="check" class="lucide-icon-sm"></i> ${formatDateTime(ticket.validatedAt)}</span>
+              </div>
+            </div>
+
+            <div class="pair-grid">
+              <div class="pair-col pair-col-prod">
+                <div class="pair-col-label">
+                  <span style="display:inline-flex; align-items:center; gap:0.3rem;"><i data-lucide="alert-circle" class="lucide-icon-sm"></i> Keluhan Produksi</span>
+                  <span style="font-weight:500; font-size:0.7rem; color:var(--text-muted);">${formatDateTime(ticket.createdAt)}</span>
+                </div>
+                <div class="pair-content-text">${escapeHtml(ticket.rawText)}</div>
+                ${prodPhotoHtml}
+              </div>
+
+              <div class="pair-col pair-col-eng">
+                <div class="pair-col-label">
+                  <span style="display:inline-flex; align-items:center; gap:0.3rem;"><i data-lucide="shield-check" class="lucide-icon-sm"></i> Penjelasan & Solusi Engineering</span>
+                  ${state.role === "engineering" ? `<button type="button" class="btn-ghost" style="padding:0.12rem 0.45rem; font-size:0.7rem;" data-validate-id="${escapeHtml(ticket.id)}"><i data-lucide="edit-3" class="lucide-icon-sm"></i> Edit Validasi</button>` : ""}
+                </div>
+                <div class="pair-content-text">${escapeHtml(ticket.engSolution)}</div>
+                ${engPhotoHtml}
+              </div>
+            </div>
+          </article>
+        `;
+      }
+
+      function renderRightSolvedList() {
+        const allSolvedTickets = state.tickets
+          .filter(t => t.status === "solved")
+          .sort((a, b) => new Date(b.validatedAt) - new Date(a.validatedAt));
+
+        const q = state.globalWorkspaceQuery;
+        const solvedTickets = allSolvedTickets.filter(t => matchesSmartQuery(t, q));
+
+        document.getElementById("badgeSolvedCount").textContent = allSolvedTickets.length;
+        document.getElementById("rightPanelSolvedBadge").textContent = q.trim()
+          ? `${solvedTickets.length} / ${allSolvedTickets.length} Solved`
+          : `${allSolvedTickets.length} Solved`;
+
+        const container = document.getElementById("rightSolvedPairList");
+        if (allSolvedTickets.length === 0) {
+          container.innerHTML = `
+            <div class="empty-state">
+              <strong>Belum Ada Dokumen NG Tervalidasi</strong>
+              Pindah ke peran <strong>Engineering</strong> dan validasi tiket dari antrean sebelah kiri untuk menampilkan hasil pair-to-pair di sini.
+            </div>
+          `;
+          return;
+        }
+
+        if (solvedTickets.length === 0) {
+          container.innerHTML = `
+            <div class="empty-state">
+              <strong>Tidak Ada di Daftar Tervalidasi</strong>
+              Tidak ditemukan dokumen solved yang cocok dengan "<em>${escapeHtml(q)}</em>". Cek panel <strong>Antrean Validasi NG</strong> di sebelah kiri.
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = solvedTickets.map(createPairCardHtml).join("");
+      }
+
+      /* ----------------------------------------------------------------------
+         9. RENDERING TAB "PROBLEM SOLVED" (AUTO-GROUPING + SMART SEARCH)
+         ---------------------------------------------------------------------- */
+      function renderSolvedView() {
+        const allSolved = state.tickets
+          .filter(t => t.status === "solved")
+          .sort((a, b) => new Date(b.validatedAt) - new Date(a.validatedAt));
+
+        // 1. Terapkan pencarian cerdas lintas field terlebih dahulu
+        const searchedSolved = allSolved.filter(t => matchesSmartQuery(t, state.searchQuery));
+
+        // 2. Bangun map pengelompokan otomatis berdasarkan multi-tag
+        // Catatan: Satu tiket dengan multi-tag muncul di setiap grup tag terkait
+        const groupMap = new Map();
+        searchedSolved.forEach(ticket => {
+          const tags = ticket.tags && ticket.tags.length > 0 ? ticket.tags : [FALLBACK_TAG];
+          tags.forEach(tag => {
+            if (!groupMap.has(tag)) {
+              groupMap.set(tag, []);
+            }
+            groupMap.get(tag).push(ticket);
+          });
+        });
+
+        // Urutkan nama grup berdasarkan jumlah tiket terbanyak (Fallback ditaruh paling akhir)
+        const sortedGroupNames = Array.from(groupMap.keys()).sort((a, b) => {
+          if (a === FALLBACK_TAG) return 1;
+          if (b === FALLBACK_TAG) return -1;
+          return groupMap.get(b).length - groupMap.get(a).length;
+        });
+
+        // Pastikan activeGroupFilter tetap valid
+        if (state.activeGroupFilter !== "ALL" && !groupMap.has(state.activeGroupFilter)) {
+          state.activeGroupFilter = "ALL";
+        }
+
+        // 3. Render Filter Pills
+        const pillsContainer = document.getElementById("groupFilterPills");
+        let pillsHtml = `
+          <button type="button" class="group-pill ${state.activeGroupFilter === "ALL" ? "active" : ""}" data-group-filter="ALL">
+            <span>Semua Masalah</span>
+            <span class="pill-count">${searchedSolved.length}</span>
+          </button>
+        `;
+
+        sortedGroupNames.forEach(groupName => {
+          const count = groupMap.get(groupName).length;
+          const isActive = state.activeGroupFilter === groupName;
+          pillsHtml += `
+            <button type="button" class="group-pill ${isActive ? "active" : ""}" data-group-filter="${escapeHtml(groupName)}">
+              <span>#${escapeHtml(groupName)}</span>
+              <span class="pill-count">${count}</span>
+            </button>
+          `;
+        });
+        pillsContainer.innerHTML = pillsHtml;
+
+        // Summary hasil pencarian
+        const summaryEl = document.getElementById("searchResultSummary");
+        summaryEl.textContent = `Menampilkan ${searchedSolved.length} dari ${allSolved.length} tiket solved`;
+
+        // 4. Render Daftar Kartu Pair-to-Pair yang Dikelompokkan
+        const groupedContainer = document.getElementById("solvedGroupedContainer");
+        if (searchedSolved.length === 0) {
+          groupedContainer.innerHTML = `
+            <div class="empty-state">
+              <strong>Tidak Ditemukan Hasil yang Cocok</strong>
+              Coba ubah kata kunci pencarian atau pilih filter grup "Semua Masalah".
+            </div>
+          `;
+          return;
+        }
+
+        const groupsToRender =
+          state.activeGroupFilter === "ALL" ? sortedGroupNames : [state.activeGroupFilter];
+
+        groupedContainer.innerHTML = groupsToRender
+          .map(groupName => {
+            const items = groupMap.get(groupName) || [];
+            return `
+              <div class="group-section">
+                <div class="group-section-header">
+                  <div class="group-section-title">
+                    <i data-lucide="folder-open" class="lucide-icon-lg" style="color:var(--eng-primary);"></i>
+                    <span>Kelompok: #${escapeHtml(groupName)}</span>
+                    <span class="badge-count badge-solved">${items.length} Tiket</span>
+                  </div>
+                </div>
+                <div class="pair-list">
+                  ${items.map(createPairCardHtml).join("")}
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+        refreshIcons();
+      }
+
+      function renderAll() {
+        const allPending = state.tickets.filter(t => t.status === "pending");
+        const allSolved = state.tickets.filter(t => t.status === "solved");
+        const q = state.globalWorkspaceQuery;
+
+        renderFormHelpers();
+        renderPendingQueue();
+        renderRightSolvedList();
+        updateGlobalSearchSummary(
+          allPending.filter(t => matchesSmartQuery(t, q)).length,
+          allPending.length,
+          allSolved.filter(t => matchesSmartQuery(t, q)).length,
+          allSolved.length
+        );
+        if (state.activeView === "solved") {
+          renderSolvedView();
+        }
+        refreshIcons();
+      }
+
+      /* ----------------------------------------------------------------------
+         10. EVENT HANDLERS: KOMPRESI FOTO, LIGHTBOX & HELPER
+         ---------------------------------------------------------------------- */
+      function openLightbox(src, caption) {
+        if (!src) return;
+        const lightbox = document.getElementById("imageLightbox");
+        document.getElementById("lightboxImg").src = src;
+        document.getElementById("lightboxCaption").textContent = caption || "Klik di mana saja untuk menutup preview";
+        lightbox.classList.remove("hidden");
+      }
+
+      function closeLightbox() {
+        const lightbox = document.getElementById("imageLightbox");
+        lightbox.classList.add("hidden");
+        document.getElementById("lightboxImg").src = "";
+      }
+
+      async function handlePhotoInput(file, targetRole) {
+        try {
+          const compressedDataUrl = await compressImageFile(file);
+          if (targetRole === "engineering") {
+            state.engDraftPhoto = compressedDataUrl;
+            const prev = document.getElementById("engPhotoPreviewContainer");
+            prev.classList.remove("hidden");
+            prev.innerHTML = `
+              <div class="img-preview-wrap">
+                <img src="${compressedDataUrl}" alt="Preview Foto Engineering" />
+                <button type="button" class="btn-remove-img" id="btnRemoveEngPhoto" title="Hapus foto">&times;</button>
+              </div>
+            `;
+          }
+          showToast("Foto dikompres & siap dilampirkan.", "success");
+        } catch (err) {
+          showToast(err.message || "Gagal memproses foto.", "error");
+        }
+      }
+
+      function clearDraftPhoto(targetRole) {
+        if (targetRole === "engineering") {
+          state.engDraftPhoto = null;
+          const engInput = document.getElementById("engPhotoFile");
+          if (engInput) engInput.value = "";
+          const prev = document.getElementById("engPhotoPreviewContainer");
+          if (prev) {
+            prev.innerHTML = "";
+            prev.classList.add("hidden");
+          }
+        }
+      }
+
+      function pushUniqueFront(arr, val, limit = 25) {
+        const clean = val.trim();
+        if (!clean) return arr;
+        const filtered = arr.filter(x => x.toLowerCase() !== clean.toLowerCase());
+        filtered.unshift(clean);
+        return filtered.slice(0, limit);
+      }
+
+      /* ----------------------------------------------------------------------
+         11. EVENT HANDLERS: MODAL VALIDASI ENGINEERING (PAIR-TO-PAIR)
+         ---------------------------------------------------------------------- */
+      function renderValModalTags() {
+        const container = document.getElementById("valEditableTags");
+        if (state.valModalTags.length === 0) {
+          state.valModalTags = [FALLBACK_TAG];
+        }
+        container.innerHTML = state.valModalTags
+          .map(
+            (tag, idx) => `
+            <span class="editable-tag">
+              #${escapeHtml(tag)}
+              <button type="button" data-remove-tag-idx="${idx}" title="Hapus tag">&times;</button>
+            </span>
+          `
+          )
+          .join("");
+
+        // Preset tag cepat dari TAG_RULES
+        const presetContainer = document.getElementById("valPresetTags");
+        presetContainer.innerHTML = TAG_RULES.map(r => r.tag)
+          .filter(t => !state.valModalTags.includes(t))
+          .map(t => `<button type="button" class="chip-btn" data-add-preset-tag="${escapeHtml(t)}">+ ${escapeHtml(t)}</button>`)
+          .join("");
+      }
+
+      function openValidationModal(ticketId) {
+        const ticket = state.tickets.find(t => t.id === ticketId);
+        if (!ticket) return;
+
+        const isPendingReadOnly = state.role === "produksi" && ticket.status === "pending";
+        const modalTitleEl = document.getElementById("valModalTitle");
+        modalTitleEl.innerHTML = isPendingReadOnly
+          ? `<i data-lucide="file-text" class="lucide-icon-lg"></i> Detail Antrean Dokumen NG`
+          : `<i data-lucide="wrench" class="lucide-icon-lg"></i> Validasi Dokumen NG — Pair-to-Pair Review`;
+
+        document.getElementById("valTicketId").value = ticket.id;
+        document.getElementById("valModalTime").textContent = "Masuk: " + formatDateTime(ticket.createdAt);
+        document.getElementById("valModalCodes").innerHTML = `
+          <span class="code-pill">ASSY: ${escapeHtml(ticket.assyNo)}</span>
+          <span class="code-pill">CCT: ${escapeHtml(ticket.cctNo)}</span>
+          ${ticket.wpNo ? `<span class="code-pill wp-pill">WP: ${escapeHtml(ticket.wpNo)}</span>` : ""}
+        `;
+        document.getElementById("valModalProdPic").textContent = ticket.prodPic;
+        document.getElementById("valModalRawText").textContent = ticket.rawText;
+
+        const prodTagsEl = document.getElementById("valModalProdTags");
+        if (prodTagsEl) {
+          prodTagsEl.innerHTML = (ticket.tags && ticket.tags.length > 0 ? ticket.tags : [FALLBACK_TAG])
+            .map(tag => `<span class="tag-badge ${tag === FALLBACK_TAG ? "tag-fallback" : ""}">#${escapeHtml(tag)}</span>`)
+            .join("");
+        }
+
+        const photoBox = document.getElementById("valModalProdPhotoBox");
+        const photoImg = document.getElementById("valModalProdPhoto");
+        if (ticket.prodPhoto) {
+          photoImg.src = ticket.prodPhoto;
+          photoBox.classList.remove("hidden");
+        } else {
+          photoImg.src = "";
+          photoBox.classList.add("hidden");
+        }
+
+        // Atur tampilan sisi kanan modal sesuai peran aktif
+        const engFormEl = document.getElementById("engValidationForm");
+        const prodNoticeEl = document.getElementById("prodReadOnlyNotice");
+        if (isPendingReadOnly) {
+          engFormEl.classList.add("hidden");
+          prodNoticeEl.classList.remove("hidden");
+        } else {
+          engFormEl.classList.remove("hidden");
+          prodNoticeEl.classList.add("hidden");
+        }
+
+        // Isi form Engineering (mendukung validasi baru maupun edit validasi yang sudah ada)
+        document.getElementById("inputEngPic").value = ticket.engPic || state.lastEngPic || "";
+        document.getElementById("inputEngSolution").value = ticket.engSolution || "";
+        document.getElementById("inputCustomTag").value = "";
+
+        state.valModalTags = ticket.tags && ticket.tags.length > 0 ? [...ticket.tags] : extractTagsFromText(ticket.rawText);
+        renderValModalTags();
+
+        // Foto validasi Engineering
+        clearDraftPhoto("engineering");
+        if (ticket.engPhoto) {
+          state.engDraftPhoto = ticket.engPhoto;
+          const prev = document.getElementById("engPhotoPreviewContainer");
+          prev.classList.remove("hidden");
+          prev.innerHTML = `
+            <div class="img-preview-wrap">
+              <img src="${ticket.engPhoto}" alt="Preview Foto Engineering" />
+              <button type="button" class="btn-remove-img" id="btnRemoveEngPhoto" title="Hapus foto">&times;</button>
+            </div>
+          `;
+        }
+
+        document.getElementById("validationModal").classList.remove("hidden");
+        refreshIcons();
+        if (!isPendingReadOnly) {
+          setTimeout(() => {
+            if (!document.getElementById("inputEngPic").value) {
+              document.getElementById("inputEngPic").focus();
+            } else {
+              document.getElementById("inputEngSolution").focus();
+            }
+          }, 60);
+        }
+      }
+
+      function closeValidationModal() {
+        document.getElementById("validationModal").classList.add("hidden");
+        clearDraftPhoto("engineering");
+      }
+
+      function addTagToModal(rawTag) {
+        const clean = rawTag.trim();
+        if (!clean) return;
+        // Jika saat ini hanya berisi tag fallback, ganti otomatis dengan tag spesifik baru
+        if (state.valModalTags.length === 1 && state.valModalTags[0] === FALLBACK_TAG && clean !== FALLBACK_TAG) {
+          state.valModalTags = [];
+        }
+        if (!state.valModalTags.some(t => t.toLowerCase() === clean.toLowerCase())) {
+          state.valModalTags.push(clean);
+        }
+        renderValModalTags();
+      }
+
+      function handleEngValidationSubmit(e) {
+        e.preventDefault();
+        const ticketId = document.getElementById("valTicketId").value;
+        const engPic = document.getElementById("inputEngPic").value.trim();
+        const engSolution = document.getElementById("inputEngSolution").value.trim();
+
+        if (!engPic || !engSolution) {
+          showToast("PIC Validator dan Penjelasan/Solusi wajib diisi.", "warning");
+          return;
+        }
+
+        const idx = state.tickets.findIndex(t => t.id === ticketId);
+        if (idx === -1) return;
+
+        const finalTags = state.valModalTags.length > 0 ? [...state.valModalTags] : [FALLBACK_TAG];
+
+        // Atomic update: status berubah menjadi "solved" sehingga berpindah dari kiri ke kanan
+        state.tickets[idx] = {
+          ...state.tickets[idx],
+          status: "solved",
+          engPic,
+          engSolution,
+          tags: finalTags,
+          engPhoto: state.engDraftPhoto,
+          validatedAt: new Date().toISOString()
+        };
+
+        state.lastEngPic = engPic;
+        state.engPics = pushUniqueFront(state.engPics, engPic, 12);
+
+        saveTickets();
+        saveMetadata();
+        closeValidationModal();
+        renderAll();
+
+        showToast(`Validasi tersimpan! Tiket ${state.tickets[idx].assyNo} dipindahkan ke Problem Solved.`, "success");
+      }
+
+      /* ----------------------------------------------------------------------
+         12. BACKUP & RESTORE JSON
+         ---------------------------------------------------------------------- */
+      function exportBackupJson() {
+        const payload = {
+          app: "NG-Flow Dokumen Produksi-Engineering",
+          exportedAt: new Date().toISOString(),
+          tickets: state.tickets,
+          metadata: {
+            prodPics: state.prodPics,
+            engPics: state.engPics,
+            lastProdPic: state.lastProdPic,
+            lastEngPic: state.lastEngPic,
+            assyHistory: state.assyHistory,
+            cctHistory: state.cctHistory
+          }
+        };
+
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        const dateTag = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = `backup-dokumen-ng-${dateTag}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast("File backup JSON berhasil diunduh.", "success");
+      }
+
+      function importBackupJson(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function (e) {
+          try {
+            const parsed = JSON.parse(e.target.result);
+            if (!parsed || !Array.isArray(parsed.tickets)) {
+              throw new Error("Format file backup JSON tidak valid.");
+            }
+
+            state.tickets = parsed.tickets;
+            if (parsed.metadata) {
+              state.prodPics = parsed.metadata.prodPics || state.prodPics;
+              state.engPics = parsed.metadata.engPics || state.engPics;
+              state.lastProdPic = parsed.metadata.lastProdPic || state.lastProdPic;
+              state.lastEngPic = parsed.metadata.lastEngPic || state.lastEngPic;
+              state.assyHistory = parsed.metadata.assyHistory || state.assyHistory;
+              state.cctHistory = parsed.metadata.cctHistory || state.cctHistory;
+            }
+
+            saveTickets();
+            saveMetadata();
+            renderAll();
+            showToast(`Berhasil memulihkan ${state.tickets.length} tiket dari backup!`, "success");
+          } catch (err) {
+            showToast("Gagal restore JSON: " + err.message, "error");
+          }
+        };
+        reader.readAsText(file);
+      }
+
+      /* ----------------------------------------------------------------------
+         13. BINDING SELURUH EVENT LISTENER
+         ---------------------------------------------------------------------- */
+      function bindEvents() {
+        // Role Switcher
+        document.getElementById("btnRoleProduksi").addEventListener("click", () => setRole("produksi"));
+        document.getElementById("btnRoleEngineering").addEventListener("click", () => setRole("engineering"));
+
+        // View Navigation
+        document.getElementById("tabWorkspace").addEventListener("click", () => setView("workspace"));
+        document.getElementById("tabSolved").addEventListener("click", () => setView("solved"));
+
+        // Upload & Paste Foto Engineering
+        const engZone = document.getElementById("engPasteZone");
+        const engFileInput = document.getElementById("engPhotoFile");
+        engZone.addEventListener("click", () => engFileInput.click());
+        engFileInput.addEventListener("change", e => {
+          if (e.target.files && e.target.files[0]) {
+            handlePhotoInput(e.target.files[0], "engineering");
+          }
+        });
+
+        // Global Clipboard Paste Listener (mendukung paste screenshot langsung di modal validasi)
+        document.addEventListener("paste", e => {
+          const items = e.clipboardData && e.clipboardData.items;
+          if (!items) return;
+          for (let i = 0; i < items.length; i++) {
+            if (items[i].type.indexOf("image") !== -1) {
+              const file = items[i].getAsFile();
+              if (!file) continue;
+              const isModalOpen = !document.getElementById("validationModal").classList.contains("hidden");
+              if (isModalOpen) {
+                handlePhotoInput(file, "engineering");
+              }
+              break;
+            }
+          }
+        });
+
+        // Delegasi Klik Global untuk elemen dinamis (chips, hapus foto, buka modal validasi, zoom foto, filter grup)
+        document.addEventListener("click", e => {
+          const target = e.target;
+
+          // Fill PIC Engineering chip
+          const engPicChip = target.closest("[data-fill-eng-pic]");
+          if (engPicChip) {
+            document.getElementById("inputEngPic").value = engPicChip.getAttribute("data-fill-eng-pic");
+            return;
+          }
+
+          // Hapus draft foto
+          if (target.id === "btnRemoveEngPhoto") {
+            clearDraftPhoto("engineering");
+            return;
+          }
+
+          // Hapus tiket antrean
+          const delBtn = target.closest("[data-delete-id]");
+          if (delBtn) {
+            e.stopPropagation();
+            const id = delBtn.getAttribute("data-delete-id");
+            const tIdx = state.tickets.findIndex(t => t.id === id);
+            if (tIdx !== -1) {
+              const removed = state.tickets.splice(tIdx, 1)[0];
+              saveTickets();
+              renderAll();
+              showToast(`Tiket ${removed.assyNo} dihapus dari antrean.`, "warning");
+            }
+            return;
+          }
+
+          // Buka Modal Detail / Validasi Engineering saat kartu antrean atau tombol diklik
+          const valBtn = target.closest("[data-validate-id]");
+          if (valBtn) {
+            openValidationModal(valBtn.getAttribute("data-validate-id"));
+            return;
+          }
+
+          // Zoom Foto (Lightbox)
+          const zoomEl = target.closest("[data-zoom-src]");
+          if (zoomEl) {
+            openLightbox(
+              zoomEl.getAttribute("data-zoom-src"),
+              zoomEl.getAttribute("data-zoom-caption") || "Preview Foto"
+            );
+            return;
+          }
+
+          // Hapus tag di Modal Validasi
+          const remTagBtn = target.closest("[data-remove-tag-idx]");
+          if (remTagBtn) {
+            const idx = parseInt(remTagBtn.getAttribute("data-remove-tag-idx"), 10);
+            state.valModalTags.splice(idx, 1);
+            renderValModalTags();
+            return;
+          }
+
+          // Tambah preset tag di Modal Validasi
+          const presetTagBtn = target.closest("[data-add-preset-tag]");
+          if (presetTagBtn) {
+            addTagToModal(presetTagBtn.getAttribute("data-add-preset-tag"));
+            return;
+          }
+
+          // Filter grup di tab Problem Solved
+          const groupPill = target.closest("[data-group-filter]");
+          if (groupPill) {
+            state.activeGroupFilter = groupPill.getAttribute("data-group-filter");
+            renderSolvedView();
+            return;
+          }
+        });
+
+        // Klik foto di sisi kiri modal validasi untuk lightbox
+        document.getElementById("valModalProdPhoto").addEventListener("click", function () {
+          if (this.src) openLightbox(this.src, "Foto Bukti Produksi");
+        });
+
+        // Modal Validasi Controls
+        document.getElementById("btnCloseValModal").addEventListener("click", closeValidationModal);
+        document.getElementById("btnCancelValidation").addEventListener("click", closeValidationModal);
+        document.getElementById("btnCloseReadOnlyModal").addEventListener("click", closeValidationModal);
+        document.getElementById("validationModal").addEventListener("click", e => {
+          if (e.target.id === "validationModal") closeValidationModal();
+        });
+
+        document.getElementById("btnAddCustomTag").addEventListener("click", () => {
+          const inp = document.getElementById("inputCustomTag");
+          addTagToModal(inp.value);
+          inp.value = "";
+          inp.focus();
+        });
+
+        document.getElementById("inputCustomTag").addEventListener("keydown", e => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const inp = document.getElementById("inputCustomTag");
+            addTagToModal(inp.value);
+            inp.value = "";
+          }
+        });
+
+        document.getElementById("engValidationForm").addEventListener("submit", handleEngValidationSubmit);
+
+        // Lightbox Close
+        document.getElementById("imageLightbox").addEventListener("click", closeLightbox);
+
+        // Pencarian Global di Alur Dokumen (memfilter Antrean Kiri & Tervalidasi Kanan sekaligus)
+        const globalSearchInput = document.getElementById("globalWorkspaceSearchInput");
+        const clearGlobalSearchBtn = document.getElementById("btnClearGlobalSearch");
+
+        globalSearchInput.addEventListener("input", () => {
+          state.globalWorkspaceQuery = globalSearchInput.value;
+          clearGlobalSearchBtn.classList.toggle("hidden", !state.globalWorkspaceQuery);
+          renderAll();
+        });
+
+        clearGlobalSearchBtn.addEventListener("click", () => {
+          globalSearchInput.value = "";
+          state.globalWorkspaceQuery = "";
+          clearGlobalSearchBtn.classList.add("hidden");
+          renderAll();
+          globalSearchInput.focus();
+        });
+
+        // Pencarian di Tab Problem Solved
+        const searchInput = document.getElementById("solvedSearchInput");
+        const clearSearchBtn = document.getElementById("btnClearSearch");
+
+        searchInput.addEventListener("input", () => {
+          state.searchQuery = searchInput.value;
+          clearSearchBtn.classList.toggle("hidden", !state.searchQuery);
+          renderSolvedView();
+        });
+
+        clearSearchBtn.addEventListener("click", () => {
+          searchInput.value = "";
+          state.searchQuery = "";
+          clearSearchBtn.classList.add("hidden");
+          renderSolvedView();
+          searchInput.focus();
+        });
+
+        // Backup & Restore JSON
+        document.getElementById("btnExportJson").addEventListener("click", exportBackupJson);
+        const importInput = document.getElementById("importFileInput");
+        document.getElementById("btnImportJson").addEventListener("click", () => importInput.click());
+        importInput.addEventListener("change", e => {
+          if (e.target.files && e.target.files[0]) {
+            importBackupJson(e.target.files[0]);
+            e.target.value = "";
+          }
+        });
+      }
+
+      /* ----------------------------------------------------------------------
+         14. INISIALISASI APLIKASI
+         ---------------------------------------------------------------------- */
+      function init() {
+        loadState();
+        bindEvents();
+        setRole(state.role);
+        refreshIcons();
+      }
+
+      window.addEventListener("DOMContentLoaded", init);
+    })();
+  </script>
+</body>
+</html>
