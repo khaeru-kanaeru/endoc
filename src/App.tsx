@@ -92,6 +92,26 @@ function mergeBulletinItems(
     .slice(0, 20);
 }
 
+function getBasePath(): string {
+  const envBase = (import.meta.env.BASE_URL || '/').trim();
+  if (envBase && envBase !== '/' && envBase !== './' && envBase !== '.') {
+    const normalized = `/${envBase.replace(/^\/+|\/+$/g, '')}/`;
+    return normalized === '//' ? '/' : normalized;
+  }
+  if (typeof window !== 'undefined') {
+    const pathname = window.location.pathname || '/';
+    const portalMatch = pathname.match(/^(.*)\/(produksi|engineering)(?:\/.*)?$/);
+    if (portalMatch) {
+      const prefix = portalMatch[1] || '';
+      return prefix ? `${prefix}/` : '/';
+    }
+    if (pathname !== '/' && pathname !== '') {
+      return pathname.endsWith('/') ? pathname : `${pathname.replace(/\/[^/]*$/, '')}/`;
+    }
+  }
+  return '/';
+}
+
 function readPortalFromPath(pathname: string): Role | null {
   if (pathname.includes('/produksi')) return 'produksi';
   if (pathname.includes('/engineering')) return 'engineering';
@@ -99,7 +119,7 @@ function readPortalFromPath(pathname: string): Role | null {
 }
 
 function getPortalPath(role: Role): string {
-  const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+  const base = getBasePath().replace(/\/+$/, '');
   return `${base}/${role === 'engineering' ? 'engineering' : 'produksi'}`;
 }
 
@@ -260,14 +280,15 @@ export default function App() {
   }, []);
 
   const navigateTo = useCallback((nextPath: string, replace = false) => {
-    if (window.location.pathname !== nextPath) {
+    const safeTarget = nextPath === '/' ? getBasePath() : nextPath;
+    if (window.location.pathname !== safeTarget) {
       if (replace) {
-        window.history.replaceState(null, '', nextPath);
+        window.history.replaceState(null, '', safeTarget);
       } else {
-        window.history.pushState(null, '', nextPath);
+        window.history.pushState(null, '', safeTarget);
       }
     }
-    setRoutePortal(readPortalFromPath(nextPath));
+    setRoutePortal(readPortalFromPath(safeTarget));
   }, []);
 
   useEffect(() => {
@@ -1425,7 +1446,7 @@ export default function App() {
     }
   };
 
-  const handleSignOut = (targetPath = '/') => {
+  const handleSignOut = (targetPath?: string) => {
     setWorkspaceModalOpen(false);
     setGlobalSearchOpen(false);
     setEngValidationModalOpen(false);
@@ -1443,7 +1464,7 @@ export default function App() {
     setBulletinItems([]);
     setAuthError(null);
     saveStoredSession(null);
-    navigateTo(targetPath, true);
+    navigateTo(targetPath ?? getBasePath(), true);
     showToast('Sesi ditutup. Silakan masukkan kode akses 6 digit.', 'success');
   };
 
@@ -2008,7 +2029,7 @@ export default function App() {
           onLoadSampleData={handleLoadSampleData}
           onExportJson={handleExportJson}
           onImportJson={handleImportJson}
-          onSignOut={() => handleSignOut('/')}
+          onSignOut={() => handleSignOut()}
           onGlobalQueryChange={setGlobalWorkspaceQuery}
           onPriorityFilterChange={setPriorityFilter}
           onQueueStatusFilterChange={setQueueStatusFilter}
@@ -2084,7 +2105,7 @@ export default function App() {
           onLoadSampleData={handleLoadSampleData}
           onExportJson={handleExportJson}
           onImportJson={handleImportJson}
-          onSignOut={() => handleSignOut('/')}
+          onSignOut={() => handleSignOut()}
           onGlobalQueryChange={setGlobalWorkspaceQuery}
           onPriorityFilterChange={setPriorityFilter}
           onQueueStatusFilterChange={setQueueStatusFilter}
