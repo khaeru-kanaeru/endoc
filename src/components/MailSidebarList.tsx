@@ -6,6 +6,7 @@ import {
   PRIORITY_META,
   summarizeComplaintTitle,
 } from '../utils/ngflow';
+import { ValidationStampBadge } from './ValidationStampBadge';
 
 interface MailSidebarListProps {
   folder: MailFolder;
@@ -60,7 +61,7 @@ export function MailSidebarList({
             <p className="text-xs font-semibold text-slate-400">Folder Draf</p>
             <p className="text-sm font-bold text-slate-800">Belum Ada Draf Tersimpan</p>
             <p className="text-xs text-slate-500 max-w-[240px] leading-relaxed">
-              Pesan yang ditunda pengirimannya dari form Input NG akan tersimpan otomatis di sini.
+              Pesan yang ditunda pengirimannya dari form Report NG Document akan tersimpan otomatis di sini.
             </p>
           </div>
           {onStartCompose && (
@@ -70,7 +71,7 @@ export function MailSidebarList({
               className="px-3.5 py-2 text-xs font-bold text-white bg-orange-500/95 rounded-xl hover:bg-orange-600 shadow-xs shadow-orange-500/20 cursor-pointer inline-flex items-center gap-1.5 transition-all"
             >
               <Plus className="w-3.5 h-3.5" />
-              Buat Input NG
+              Buat Report NG Document
             </button>
           )}
         </div>
@@ -78,11 +79,7 @@ export function MailSidebarList({
     }
 
     return (
-      <div
-        className={`divide-y divide-white/75 ${
-          expanded ? 'flex-1 min-h-0 overflow-y-auto' : 'overflow-y-auto'
-        }`}
-      >
+      <div className="divide-y divide-white/75 flex-1 min-h-0 overflow-y-auto">
         {drafts.map((draft) => {
           const isSelected = selectedDraftId === draft.id;
           const draftTitle = summarizeComplaintTitle(draft.rawText, draft.tags[0] || 'Draf NG');
@@ -181,7 +178,7 @@ export function MailSidebarList({
             className="px-3.5 py-2 text-xs font-bold text-white bg-orange-500/95 rounded-xl hover:bg-orange-600 shadow-xs shadow-orange-500/20 cursor-pointer inline-flex items-center gap-1.5 transition-all"
           >
             <Plus className="w-3.5 h-3.5" />
-            Buat Input NG
+            Buat Report NG Document
           </button>
         )}
       </div>
@@ -200,9 +197,7 @@ export function MailSidebarList({
   }
 
   return (
-    <div
-      className={`flex flex-col min-h-0 overflow-hidden ${expanded ? 'flex-1' : ''}`}
-    >
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
       {/* Trash Empty Action Bar */}
       {isTrash && totalFolderCount > 0 && onEmptyTrash && (
         <div className="px-3.5 py-2 bg-rose-50/75 border-b border-rose-200/80 flex items-center justify-between gap-2 shrink-0">
@@ -220,11 +215,7 @@ export function MailSidebarList({
         </div>
       )}
 
-      <div
-        className={`divide-y divide-white/75 ${
-          expanded ? 'flex-1 min-h-0 overflow-y-auto' : 'overflow-y-auto'
-        }`}
-      >
+      <div className="divide-y divide-white/75 flex-1 min-h-0 overflow-y-auto">
         {!isTrash &&
           tickets.some((t) => (role === 'produksi' ? t.unreadForProd : t.unreadForEng)) && (
             <div
@@ -360,24 +351,6 @@ export function MailSidebarList({
                       {priorityLabel}
                     </span>
 
-                    {/* Status Full Badge (Perlu Info, Solved) */}
-                    {isNeedInfo && (
-                      <span
-                        title="Status: Perlu Info / Revisi"
-                        className="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[0.58rem] font-extrabold uppercase tracking-wide bg-amber-500 text-white shrink-0"
-                      >
-                        Perlu Info
-                      </span>
-                    )}
-                    {isSolved && (
-                      <span
-                        title="Status: Solved"
-                        className="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[0.58rem] font-extrabold uppercase tracking-wide bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300/80 shrink-0"
-                      >
-                        Solved
-                      </span>
-                    )}
-
                     {isUnread && (
                       <span
                         className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.58rem] font-sans font-extrabold tracking-wide uppercase text-white shrink-0 shadow-2xs ${
@@ -470,19 +443,30 @@ export function MailSidebarList({
                   </div>
                 </div>
 
-                {/* Row 2: Complete Bold One-Sentence Summary Title */}
-                <p
-                  title={ticket.rawText}
-                  className={`text-xs leading-snug break-words ${
-                    isUnread
-                      ? 'font-extrabold text-slate-950'
-                      : isInboxRead
-                        ? 'font-semibold text-slate-400'
-                        : 'font-bold text-slate-900'
-                  }`}
-                >
-                  {summaryTitle}
-                </p>
+                {/* Row 2: Complete Bold One-Sentence Summary Title (Left) + Stamp Badge right below Timestamp (Right) */}
+                <div className="flex items-start justify-between gap-2.5">
+                  <p
+                    title={ticket.rawText}
+                    className={`text-xs leading-snug break-words min-w-0 flex-1 ${
+                      isUnread
+                        ? 'font-extrabold text-slate-950'
+                        : isInboxRead
+                          ? 'font-semibold text-slate-400'
+                          : 'font-bold text-slate-900'
+                    }`}
+                  >
+                    {summaryTitle}
+                  </p>
+
+                  {(isSolved || isNeedInfo) && (
+                    <div className={`shrink-0 pt-0.5 ${isInboxRead ? 'opacity-80' : ''}`}>
+                      <ValidationStampBadge
+                        variant={isSolved ? 'solved' : 'need_info'}
+                        size="list"
+                      />
+                    </div>
+                  )}
+                </div>
 
                 {/* Row 3 (Expanded full-screen list): Full message on 1 line (cutoff cleanly without wrapping) */}
                 {expanded && (() => {

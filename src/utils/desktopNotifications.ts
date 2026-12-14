@@ -2,6 +2,8 @@ const NOTIF_ENABLED_STORAGE_KEY = 'ngflow_desktop_notif_enabled_v1';
 
 export type DesktopNotificationPermission = NotificationPermission | 'unsupported';
 
+let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
+
 export function isDesktopNotificationSupported(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window;
 }
@@ -29,9 +31,74 @@ export function saveDesktopNotificationEnabled(enabled: boolean): void {
   }
 }
 
+export function registerNotificationServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    return Promise.resolve(null);
+  }
+  if (!swRegistrationPromise) {
+    const base = import.meta.env.BASE_URL || '/';
+    const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+    const swUrl = `${normalizedBase}sw-notify.js`;
+    swRegistrationPromise = navigator.serviceWorker
+      .register(swUrl, { scope: normalizedBase })
+      .then(async (reg) => {
+        try {
+          await navigator.serviceWorker.ready;
+        } catch {
+          // ignore ready errors
+        }
+        return reg;
+      })
+      .catch(() => null);
+  }
+  return swRegistrationPromise;
+}
+
+export function watchDesktopNotificationPermission(
+  onChange: (permission: DesktopNotificationPermission) => void
+): () => void {
+  if (typeof window === 'undefined' || !isDesktopNotificationSupported()) {
+    return () => undefined;
+  }
+
+  let cancelled = false;
+  let permStatus: PermissionStatus | null = null;
+
+  const syncFromWindow = () => {
+    if (!cancelled) {
+      onChange(getDesktopNotificationPermission());
+    }
+  };
+
+  if ('permissions' in navigator && typeof navigator.permissions.query === 'function') {
+    navigator.permissions
+      .query({ name: 'notifications' as PermissionName })
+      .then((status) => {
+        if (cancelled) return;
+        permStatus = status;
+        status.onchange = syncFromWindow;
+      })
+      .catch(() => undefined);
+  }
+
+  const handleWindowSync = () => syncFromWindow();
+  window.addEventListener('focus', handleWindowSync);
+  document.addEventListener('visibilitychange', handleWindowSync);
+
+  return () => {
+    cancelled = true;
+    if (permStatus) {
+      permStatus.onchange = null;
+    }
+    window.removeEventListener('focus', handleWindowSync);
+    document.removeEventListener('visibilitychange', handleWindowSync);
+  };
+}
+
 export async function requestDesktopNotificationPermission(): Promise<DesktopNotificationPermission> {
   if (!isDesktopNotificationSupported()) return 'unsupported';
   try {
+    void registerNotificationServiceWorker();
     return await window.Notification.requestPermission();
   } catch {
     return window.Notification.permission;
@@ -45,6 +112,9 @@ export function playInboxChime(): void {
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => undefined);
+    }
     const now = ctx.currentTime;
 
     const osc1 = ctx.createOscillator();
@@ -70,20 +140,55 @@ export function playInboxChime(): void {
   }
 }
 
-export function sendDesktopNotification(options: {
+export async function sendDesktopNotification(options: {
   title: string;
   body: string;
   tag: string;
+  ticketId?: string;
+  requireInteraction?: boolean;
   onClick?: () => void;
-}): boolean {
+}): Promise<boolean> {
   if (!isDesktopNotificationSupported()) return false;
   if (window.Notification.permission !== 'granted') return false;
+
+  const isBackgroundOrUnfocused =
+    typeof document !== 'undefined' &&
+    (document.visibilityState !== 'visible' || !document.hasFocus());
+  const shouldPersist = Boolean(options.requireInteraction) || isBackgroundOrUnfocused;
+
+  // Prefer ServiceWorkerRegistration.showNotification so alerts deliver reliably when minimized or idle
+  try {
+    const reg =
+      (await registerNotificationServiceWorker()) ||
+      ('serviceWorker' in navigator
+        ? await navigator.serviceWorker.getRegistration().catch(() => null)
+        : null);
+
+    if (reg && typeof reg.showNotification === 'function') {
+      await reg.showNotification(options.title, {
+        body: options.body,
+        tag: options.tag,
+        renotify: true,
+        requireInteraction: shouldPersist,
+        silent: false,
+        data: {
+          ticketId: options.ticketId || '',
+          url: window.location.href,
+        },
+      } as NotificationOptions);
+      return true;
+    }
+  } catch {
+    // Fallback to window.Notification below
+  }
 
   try {
     const notif = new window.Notification(options.title, {
       body: options.body,
       tag: options.tag,
       renotify: true,
+      requireInteraction: shouldPersist,
+      silent: false,
     } as NotificationOptions);
 
     notif.onclick = () => {
@@ -96,9 +201,12 @@ export function sendDesktopNotification(options: {
       notif.close();
     };
 
-    window.setTimeout(() => {
-      notif.close();
-    }, 8000);
+    // Only auto-dismiss when user is actively looking at the window; keep OS alert visible when minimized/idle
+    if (!shouldPersist) {
+      window.setTimeout(() => {
+        notif.close();
+      }, 10000);
+    }
 
     return true;
   } catch {

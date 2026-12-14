@@ -36,6 +36,7 @@ import {
   generateEntityId,
   generateSixDigitPin,
   generateWorkspaceId,
+  groupMessagesIntoRounds,
   parseRevisionBody,
   REVISION_BODY_PREFIX,
   sanitizeId,
@@ -864,16 +865,28 @@ export async function submitProductionClarification(
     (ticket.attachmentCount || 0) + (newProdPhotoId ? 1 : 0)
   );
   const isReopenFromSolved = ticket.status === 'solved';
+  const roundsForLock = groupMessagesIntoRounds(ticket, payload.existingMessages || []);
+  const latestRoundForLock = roundsForLock[roundsForLock.length - 1] || null;
+  const isLockedAfterEngResponse =
+    isReopenFromSolved ||
+    ticket.status === 'need_info' ||
+    Boolean(latestRoundForLock && latestRoundForLock.engMessages.length > 0);
 
   const hasPersistedReport = (payload.existingMessages || []).some((m) => m.kind === 'report');
   const shouldBackfillLegacyReport = !hasPersistedReport && Boolean(ticket.rawText.trim());
   const addedMessageCount = shouldBackfillLegacyReport ? 2 : 1;
-  const markAsRevision = Boolean(payload.isRevision);
+  const markAsRevision = !isLockedAfterEngResponse && Boolean(payload.isRevision);
   const storedBody = (markAsRevision ? `${REVISION_BODY_PREFIX}${cleanReply}` : cleanReply).slice(
     0,
     3000
   );
-  const msgPhotoId = newProdPhotoId || (markAsRevision && hasProdPhoto ? prodPhotoId : '');
+  const effectiveHasProdPhoto = isLockedAfterEngResponse
+    ? ticket.hasProdPhoto || Boolean(newProdPhotoId)
+    : hasProdPhoto;
+  const effectiveProdPhotoId = isLockedAfterEngResponse
+    ? newProdPhotoId || ticket.prodPhotoId
+    : prodPhotoId;
+  const msgPhotoId = newProdPhotoId || (markAsRevision && effectiveHasProdPhoto ? effectiveProdPhotoId : '');
 
   try {
     const batch = writeBatch(db);
@@ -901,12 +914,14 @@ export async function submitProductionClarification(
     } else {
       batch.update(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id), {
         status: 'pending',
-        rawText: payload.rawText.trim().slice(0, 2000),
+        rawText: isLockedAfterEngResponse
+          ? ticket.rawText
+          : payload.rawText.trim().slice(0, 2000),
         revisionReply: cleanReply,
-        priority: payload.priority,
+        priority: isLockedAfterEngResponse ? ticket.priority : payload.priority,
         tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
-        hasProdPhoto,
-        prodPhotoId,
+        hasProdPhoto: effectiveHasProdPhoto,
+        prodPhotoId: effectiveProdPhotoId,
         lastSenderRole: 'produksi',
         lastSenderName: cleanSender,
         lastMessagePreview: makePreview(cleanReply || payload.rawText),

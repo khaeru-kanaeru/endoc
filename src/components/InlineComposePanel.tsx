@@ -115,6 +115,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     const wpInputRef = useRef<HTMLInputElement>(null);
     const prodPicInputRef = useRef<HTMLInputElement>(null);
     const tagSelectRef = useRef<HTMLSelectElement>(null);
+    const rawTextareaRef = useRef<HTMLTextAreaElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -349,7 +350,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
               </kbd>
             </button>
             <span className="text-sm sm:text-base font-extrabold text-orange-950">
-              {activeDraft ? 'Lanjutkan Draf Laporan NG' : 'Input Pesan NG Baru'}
+              {activeDraft ? 'Lanjutkan Draf Report NG Document' : 'Report NG Document Baru'}
             </span>
             <span className="text-xs font-medium text-orange-800/80 hidden sm:inline">
               · Assy, CCT, dan WP wajib diisi
@@ -378,9 +379,17 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           {/* Mandatory Subject Codes: ASSY, CCT, WP */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label htmlFor="inlineAssyNo" className="block text-xs font-bold text-slate-900 mb-1">
-                No. Assy <span className="text-red-600">*</span>
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="inlineAssyNo" className="text-xs font-bold text-slate-900">
+                  No. Assy <span className="text-red-600">*</span>
+                </label>
+                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
+                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                    Enter ↵
+                  </kbd>
+                  <span>Lanjut</span>
+                </span>
+              </div>
               <HistoryFilterInput
                 ref={assyInputRef}
                 id="inlineAssyNo"
@@ -395,9 +404,17 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
             </div>
 
             <div>
-              <label htmlFor="inlineCctNo" className="block text-xs font-bold text-slate-900 mb-1">
-                No. CCT <span className="text-red-600">*</span>
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="inlineCctNo" className="text-xs font-bold text-slate-900">
+                  No. CCT <span className="text-red-600">*</span>
+                </label>
+                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
+                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                    Enter ↵
+                  </kbd>
+                  <span>Lanjut</span>
+                </span>
+              </div>
               <HistoryFilterInput
                 ref={cctInputRef}
                 id="inlineCctNo"
@@ -412,9 +429,17 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
             </div>
 
             <div>
-              <label htmlFor="inlineWpNo" className="block text-xs font-bold text-slate-900 mb-1">
-                WP <span className="text-red-600">*</span>
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="inlineWpNo" className="text-xs font-bold text-slate-900">
+                  WP <span className="text-red-600">*</span>
+                </label>
+                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
+                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                    Enter ↵
+                  </kbd>
+                  <span>Lanjut</span>
+                </span>
+              </div>
               <HistoryFilterInput
                 ref={wpInputRef}
                 id="inlineWpNo"
@@ -463,12 +488,17 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           {/* Meta Row: PIC Pelapor, Tag Judul, Prioritas */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
-              <label
-                htmlFor="inlineProdPic"
-                className="block text-xs font-bold text-slate-900 mb-1"
-              >
-                PIC Pelapor <span className="text-red-600">*</span>
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="inlineProdPic" className="text-xs font-bold text-slate-900">
+                  PIC Pelapor <span className="text-red-600">*</span>
+                </label>
+                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
+                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                    Enter ↵
+                  </kbd>
+                  <span>Lanjut</span>
+                </span>
+              </div>
               <HistoryFilterInput
                 ref={prodPicInputRef}
                 id="inlineProdPic"
@@ -482,17 +512,28 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
             </div>
 
             <div>
-              <label
-                htmlFor="inlineTagSelect"
-                className="block text-xs font-bold text-slate-900 mb-1"
-              >
-                Tag Judul Masalah
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="inlineTagSelect" className="text-xs font-bold text-slate-900">
+                  Tag Judul Masalah
+                </label>
+                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
+                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                    Enter ↵
+                  </kbd>
+                  <span>Lanjut</span>
+                </span>
+              </div>
               <select
                 ref={tagSelectRef}
                 id="inlineTagSelect"
                 value={manualTag}
                 onChange={(e) => setManualTag(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    rawTextareaRef.current?.focus();
+                  }
+                }}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600"
               >
                 <option value="">Otomatis ({computedTags[0]})</option>
@@ -538,19 +579,34 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
 
           {/* Email Body: Isi Pesan NG */}
           <div className="flex-1 flex flex-col min-h-[150px]">
-            <div className="flex items-center justify-between gap-2 mb-1">
+            <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
               <label htmlFor="inlineRawText" className="text-xs font-bold text-slate-900">
                 Isi Pesan / Keluhan NG <span className="text-red-600">*</span>
               </label>
-              <span className="text-[0.72rem] font-semibold text-slate-500 truncate max-w-[300px]">
-                Tag: {computedTags.join(' · ')}
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="text-[0.72rem] font-semibold text-slate-500 truncate max-w-[260px]">
+                  Tag: {computedTags.join(' · ')}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400 shrink-0">
+                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                    Ctrl+Enter
+                  </kbd>
+                  <span>Kirim</span>
+                </span>
+              </div>
             </div>
             <textarea
+              ref={rawTextareaRef}
               id="inlineRawText"
               rows={6}
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
               maxLength={2000}
               required
               className="w-full flex-1 px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 leading-relaxed resize-y focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
@@ -686,7 +742,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                     Simpan Pesan ke Draf?
                   </h3>
                   <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    Anda sudah mengisi sebagian form Input NG namun belum mengirim atau menyimpannya.
+                    Anda sudah mengisi sebagian form Report NG Document namun belum mengirim atau menyimpannya.
                     Ingin menyimpan perubahan ini ke folder <strong>Draf</strong> terlebih dahulu?
                   </p>
                 </div>

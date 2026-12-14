@@ -529,7 +529,7 @@ export function EngineeringDashboardView({
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/80">
                 <div>
                   <h2 className="text-sm font-extrabold text-slate-900">
-                    Tren Harian: Input NG vs Tersolved
+                    Tren Harian: Report NG Document vs Tersolved
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Perbandingan volume laporan masuk harian terhadap jumlah solusi selesai.
@@ -538,7 +538,7 @@ export function EngineeringDashboardView({
                 <div className="flex items-center gap-3 text-[0.7rem] font-semibold shrink-0">
                   <span className="inline-flex items-center gap-1.5 text-slate-700">
                     <span className="w-2.5 h-2.5 rounded-[2px] bg-orange-500" />
-                    Input NG
+                    Report NG Document
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-slate-700">
                     <span className="w-2.5 h-2.5 rounded-[2px] bg-emerald-500" />
@@ -590,7 +590,7 @@ export function EngineeringDashboardView({
                     <Area
                       type="monotone"
                       dataKey="masuk"
-                      name="Input NG"
+                      name="Report NG Document"
                       stroke="#ea580c"
                       strokeWidth={2.5}
                       fill="url(#gradInputNg)"

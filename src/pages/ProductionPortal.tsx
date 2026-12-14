@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   BellOff,
@@ -9,7 +9,6 @@ import {
   Keyboard,
   LogOut,
   Mail,
-  Pencil,
   Plus,
   Search,
   Send,
@@ -23,6 +22,7 @@ import { InlineComposePanel, InlineComposePanelHandle } from '../components/Inli
 import { KebabMenu, KebabMenuGroup } from '../components/KebabMenu';
 import { MailSidebarList } from '../components/MailSidebarList';
 import { MailThreadView } from '../components/MailThreadView';
+import { ReportNgEdgeDock } from '../components/ReportNgEdgeDock';
 import {
   DateRangeFilter,
   DraftItem,
@@ -279,7 +279,41 @@ export function ProductionPortal(props: ProductionPortalProps) {
           ? trashTotalCount
           : drafts.length;
 
-  const hasOpenRightPane = composeOpen || Boolean(activeThreadTicket);
+  const [composeDrawerMounted, setComposeDrawerMounted] = useState(composeOpen);
+  const [composeDrawerVisible, setComposeDrawerVisible] = useState(composeOpen);
+  const drawerCloseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (drawerCloseTimerRef.current !== null) {
+      window.clearTimeout(drawerCloseTimerRef.current);
+      drawerCloseTimerRef.current = null;
+    }
+
+    if (composeOpen) {
+      setComposeDrawerMounted(true);
+      const raf = window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          setComposeDrawerVisible(true);
+        });
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+
+    setComposeDrawerVisible(false);
+    drawerCloseTimerRef.current = window.setTimeout(() => {
+      setComposeDrawerMounted(false);
+      drawerCloseTimerRef.current = null;
+    }, 320);
+
+    return () => {
+      if (drawerCloseTimerRef.current !== null) {
+        window.clearTimeout(drawerCloseTimerRef.current);
+        drawerCloseTimerRef.current = null;
+      }
+    };
+  }, [composeOpen]);
+
+  const hasOpenRightPane = Boolean(activeThreadTicket);
 
   const guardComposeThen = (action: () => void) => {
     if (composeOpen && composePanelRef.current) {
@@ -377,11 +411,11 @@ export function ProductionPortal(props: ProductionPortalProps) {
             <button
               type="button"
               onClick={() => onStartCompose(null)}
-              title="Buat Input NG Baru (Alt+Q)"
+              title="Buat Report NG Document Baru (Alt+Q)"
               className="h-9 px-3.5 text-xs font-bold text-white bg-orange-500/95 hover:bg-orange-600 rounded-xl shadow-xs shadow-orange-500/20 cursor-pointer inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span>Input NG</span>
+              <span>Report NG Document</span>
               <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[0.6rem] font-mono-tabular font-bold text-orange-50 bg-white/20 border border-white/25 rounded-md leading-none">
                 Alt+Q
               </kbd>
@@ -454,6 +488,31 @@ export function ProductionPortal(props: ProductionPortalProps) {
           </div>
         </div>
       )}
+
+      {notificationPermission !== 'unsupported' &&
+        (notificationPermission !== 'granted' || !desktopNotifEnabled) && (
+          <div className="bg-orange-50/90 backdrop-blur-md border-b border-orange-200/80 px-5 py-2">
+            <div className="max-w-[1480px] mx-auto text-xs font-semibold text-orange-950 flex items-center justify-between gap-3 flex-wrap">
+              <span className="inline-flex items-center gap-2">
+                <Bell className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                {notificationPermission === 'denied'
+                  ? 'Izin notifikasi desktop diblokir browser. Aktifkan izin Notifikasi di pengaturan situs browser agar balasan Engineering tetap masuk saat tab diminimize atau idle.'
+                  : notificationPermission === 'default'
+                    ? 'Aktifkan notifikasi desktop agar balasan dan solusi Engineering tetap muncul meski tab diminimize atau idle.'
+                    : 'Notifikasi desktop sedang dijeda untuk perangkat ini.'}
+              </span>
+              {notificationPermission !== 'denied' && (
+                <button
+                  type="button"
+                  onClick={onToggleDesktopNotification}
+                  className="px-3 py-1 text-xs font-bold text-white bg-orange-600 hover:bg-orange-700 rounded-lg cursor-pointer shrink-0 transition-colors"
+                >
+                  Aktifkan Notifikasi Desktop
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
       {/* LEVEL 2: FROSTED GLASS FOLDER RAIL & QUICK FILTER BAR */}
       <div className="glass-subbar">
@@ -585,25 +644,29 @@ export function ProductionPortal(props: ProductionPortalProps) {
             <button
               type="button"
               onClick={onSignOut}
-              title="Keluar Sesi"
-              className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white/80 border border-slate-200/90 rounded-xl hover:bg-white hover:text-red-700 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shadow-2xs transition-colors"
+              title="Keluar Portal Produksi"
+              className="px-3.5 py-1.5 text-xs font-bold text-white bg-red-600 border border-red-600 rounded-xl hover:bg-red-700 hover:border-red-700 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs shadow-red-600/20 transition-colors"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Keluar</span>
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>Keluar Portal</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* MAIN CONTENT AREA */}
-      <main className="max-w-[1480px] w-full mx-auto px-4 sm:px-5 py-4 flex-1 flex flex-col">
+      {/* MAIN CONTENT AREA (Extra right clearance only when docked edge card is shown) */}
+      <main
+        className={`max-w-[1480px] w-full mx-auto pl-4 sm:pl-5 py-4 flex-1 flex flex-col ${
+          !loading && !activeThreadTicket ? 'pr-16 sm:pr-[78px]' : 'pr-4 sm:pr-5'
+        }`}
+      >
         {loading ? (
           <div className="flex flex-col flex-1">
             <div className="h-[calc(100vh-142px)] min-h-[420px] glass-panel rounded-2xl animate-pulse" />
           </div>
         ) : (
           <div
-            className={`relative flex flex-col lg:flex-row lg:items-start flex-1 transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`relative flex flex-col lg:flex-row lg:items-stretch flex-1 transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               hasOpenRightPane ? 'gap-4 lg:gap-4' : 'gap-0 lg:gap-0'
             }`}
           >
@@ -611,7 +674,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
             <aside
               className={`glass-panel rounded-2xl overflow-hidden flex-col min-w-0 transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] ${
                 hasOpenRightPane
-                  ? 'hidden lg:flex w-full lg:w-[270px] xl:w-[295px] lg:shrink-0 lg:self-start lg:h-auto lg:max-h-[calc(100vh-142px)]'
+                  ? 'hidden lg:flex w-full lg:w-[270px] xl:w-[295px] lg:shrink-0 lg:h-[calc(100vh-142px)] min-h-[420px]'
                   : 'flex w-full h-[calc(100vh-142px)] min-h-[420px]'
               }`}
             >
@@ -720,7 +783,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
               />
             </aside>
 
-            {/* RIGHT PANE: SMOOTHLY REVEALED MESSAGE DISPLAY OR COMPOSER */}
+            {/* RIGHT PANE: SMOOTHLY REVEALED MESSAGE DISPLAY */}
             <section
               aria-hidden={!hasOpenRightPane}
               className={`rounded-2xl overflow-hidden flex-col min-w-0 transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -729,30 +792,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
                   : 'hidden lg:flex lg:flex-none lg:w-0 lg:h-[calc(100vh-142px)] opacity-0 translate-x-2 pointer-events-none border-0 bg-transparent shadow-none'
               }`}
             >
-              {composeOpen ? (
-                <InlineComposePanel
-                  ref={composePanelRef}
-                  activeDraft={activeDraft}
-                  draftsCount={drafts.length}
-                  existingTickets={existingTickets}
-                  assyHistory={assyHistory}
-                  cctHistory={cctHistory}
-                  wpHistory={wpHistory}
-                  prodPicHistory={prodPicHistory}
-                  defaultProdPic={defaultProdPic}
-                  submitting={submitting}
-                  onCancel={onCancelCompose}
-                  onOpenDraftsFolder={() => {
-                    onCancelCompose();
-                    onChangeFolder('drafts');
-                  }}
-                  onSaveDraft={onSaveDraft}
-                  onDeleteDraft={onDeleteDraft}
-                  onInspectDuplicate={(ticketId) => onOpenTicket(ticketId)}
-                  onSubmitTicket={onCreateTicket}
-                  onShowToast={onShowToast}
-                />
-              ) : activeThreadTicket ? (
+              {activeThreadTicket ? (
                 <MailThreadView
                   ticket={activeThreadTicket}
                   messages={activeThreadMessages}
@@ -775,20 +815,59 @@ export function ProductionPortal(props: ProductionPortalProps) {
         )}
       </main>
 
-      {/* FLOATING BOTTOM-RIGHT INPUT NG BUTTON (HIDDEN WHEN A MESSAGE OR COMPOSE IS OPEN) */}
-      {!loading && !hasOpenRightPane && (
-        <button
-          type="button"
-          onClick={() => onStartCompose(null)}
-          title="Buat Input NG Baru (Alt+Q)"
-          className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 px-4 py-3 text-xs sm:text-sm font-extrabold text-white bg-gradient-to-r from-orange-600 to-orange-500 hover:from-orange-700 hover:to-orange-600 rounded-2xl shadow-lg shadow-orange-500/30 border border-orange-300/40 cursor-pointer inline-flex items-center gap-2.5 transition-all hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap"
+      {/* FLOATING RIGHT-EDGE DOCKED REPORT NG DOCUMENT CARD (HIDDEN WHEN A MAIL THREAD IS OPEN) */}
+      {!loading && !composeOpen && !activeThreadTicket && (
+        <ReportNgEdgeDock onOpen={() => guardComposeThen(() => onStartCompose(null))} />
+      )}
+
+      {/* SMOOTH SLIDE-IN / SLIDE-OUT REPORT NG DOCUMENT MODAL DRAWER */}
+      {composeDrawerMounted && (
+        <div
+          className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            composeDrawerVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Buat Report NG Document Baru"
         >
-          <Pencil className="w-4 h-4 shrink-0" />
-          <span>Buat Input NG Baru</span>
-          <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[0.65rem] font-mono-tabular font-bold text-orange-50 bg-white/20 border border-white/30 rounded-md leading-none">
-            Alt+Q
-          </kbd>
-        </button>
+          {/* Dimmed Backdrop */}
+          <div
+            onClick={() => guardComposeThen(onCancelCompose)}
+            className="absolute inset-0 bg-slate-950/35 backdrop-blur-[2px]"
+          />
+
+          {/* Sliding Panel from Right to Left */}
+          <div
+            className={`relative w-full max-w-[920px] h-full p-2 sm:p-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+              composeDrawerVisible ? 'translate-x-0' : 'translate-x-full'
+            }`}
+          >
+            <div className="glass-panel rounded-2xl h-full overflow-hidden shadow-2xl border border-white/95 bg-white/90">
+              <InlineComposePanel
+                ref={composePanelRef}
+                activeDraft={activeDraft}
+                draftsCount={drafts.length}
+                existingTickets={existingTickets}
+                assyHistory={assyHistory}
+                cctHistory={cctHistory}
+                wpHistory={wpHistory}
+                prodPicHistory={prodPicHistory}
+                defaultProdPic={defaultProdPic}
+                submitting={submitting}
+                onCancel={onCancelCompose}
+                onOpenDraftsFolder={() => {
+                  onCancelCompose();
+                  onChangeFolder('drafts');
+                }}
+                onSaveDraft={onSaveDraft}
+                onDeleteDraft={onDeleteDraft}
+                onInspectDuplicate={(ticketId) => onOpenTicket(ticketId)}
+                onSubmitTicket={onCreateTicket}
+                onShowToast={onShowToast}
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

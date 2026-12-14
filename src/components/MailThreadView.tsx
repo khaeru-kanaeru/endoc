@@ -26,6 +26,7 @@ import {
 } from '../utils/ngflow';
 import { MailProgressStepper } from './MailProgressStepper';
 import { TicketStatusMarker } from './TicketStatusMarker';
+import { ValidationStampBadge } from './ValidationStampBadge';
 
 interface MailThreadViewProps {
   ticket: Ticket;
@@ -102,9 +103,12 @@ export function MailThreadView({
     return '';
   }, [latestProdMessage, ticket.hasProdPhoto, ticket.prodPhotoId]);
 
+  const isSolved = ticket.status === 'solved';
   const hasSentEngAnswerInLatestRound = Boolean(
     latestRound && latestRound.engMessages.length > 0
   );
+  const isProdInputLocked =
+    isSolved || ticket.status === 'need_info' || hasSentEngAnswerInLatestRound;
 
   useEffect(() => {
     setReplyText('');
@@ -117,10 +121,10 @@ export function MailThreadView({
   }, [ticket.id, defaultSenderName]);
 
   useEffect(() => {
-    if (ticket.status === 'solved') {
+    if (isProdInputLocked) {
       setEditingProdInput(false);
     }
-  }, [ticket.status]);
+  }, [isProdInputLocked]);
 
   // Lazy-load all photos referenced in any round
   useEffect(() => {
@@ -176,7 +180,7 @@ export function MailThreadView({
   ]);
 
   const handleStartEditProdInput = () => {
-    if (ticket.status === 'solved') return;
+    if (isProdInputLocked) return;
     setShowFollowUpComposer(false);
     setEditingProdInput(true);
     setReplyText(latestProdMessage ? latestProdMessage.body : ticket.rawText);
@@ -224,7 +228,7 @@ export function MailThreadView({
       new Set([...ticket.tags.filter((t) => t !== FALLBACK_TAG), ...extractTagsFromText(cleanBody)])
     ).slice(0, 10);
 
-    const isEditableRevision = !isSolved && editingProdInput;
+    const isEditableRevision = !isProdInputLocked && editingProdInput;
     const retainExistingPhoto =
       isEditableRevision && !photoPreview && keepExistingProdPhoto && Boolean(latestProdPhotoId);
     const shouldRemovePhoto =
@@ -235,12 +239,12 @@ export function MailThreadView({
       senderName: cleanSender,
       rawText: isEditableRevision ? cleanBody : ticket.rawText,
       revisionReply: cleanBody,
-      priority,
+      priority: isProdInputLocked && !isSolved ? ticket.priority : priority,
       tags: mergedTags.length > 0 ? mergedTags : [FALLBACK_TAG],
       newProdPhotoDataUrl: photoPreview,
       removeProdPhoto: shouldRemovePhoto,
       keepPhotoId: retainExistingPhoto ? latestProdPhotoId : undefined,
-      isRevision: isSolved ? false : isEditableRevision || (latestRound?.prodMessages.length || 0) >= 1,
+      isRevision: isEditableRevision,
     });
 
     setReplyText('');
@@ -251,7 +255,6 @@ export function MailThreadView({
   };
 
   const pMeta = PRIORITY_META[ticket.priority];
-  const isSolved = ticket.status === 'solved';
   const isTrashed = ticket.isDeleted;
   const summaryTitle = summarizeComplaintTitle(ticket.rawText, ticket.tags[0]);
   const nextRoundNumber = isSolved && !editingProdInput ? rounds.length + 1 : rounds.length;
@@ -334,7 +337,7 @@ export function MailThreadView({
             </button>
           )}
 
-          {!isTrashed && !isSolved && role === 'produksi' && (
+          {!isTrashed && !isProdInputLocked && role === 'produksi' && (
             <button
               type="button"
               onClick={handleStartEditProdInput}
@@ -399,7 +402,10 @@ export function MailThreadView({
           const isLatestRoundItem = roundIdx === rounds.length - 1;
           const firstProd = round.prodMessages[0];
           const lastEng = round.engMessages[round.engMessages.length - 1];
-          const hasProdRevisions = round.prodMessages.length > 1;
+          const hasProdRevisions = round.prodMessages.some((m) => Boolean(m.isRevision));
+          const hasProdMultipleMsgs = round.prodMessages.length > 1;
+          const canEditProdInRound =
+            !isTrashed && role === 'produksi' && isLatestRoundItem && !isProdInputLocked;
           const hasEngRevisions = round.engMessages.length > 1;
 
           return (
@@ -435,15 +441,17 @@ export function MailThreadView({
                       <span className="text-xs font-extrabold text-orange-950 truncate">
                         Produksi · Keluhan #{round.roundNumber}
                       </span>
-                      {hasProdRevisions && (
+                      {hasProdMultipleMsgs && (
                         <span className="px-2 py-0.5 text-[0.65rem] font-extrabold bg-orange-200/80 text-orange-950 rounded-md shrink-0">
-                          {round.prodMessages.length} Versi (Ada Revisi)
+                          {hasProdRevisions
+                            ? `${round.prodMessages.length} Versi (Ada Revisi)`
+                            : `${round.prodMessages.length} Pesan (Ada Klarifikasi)`}
                         </span>
                       )}
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {!isTrashed && role === 'produksi' && isLatestRoundItem && (
+                      {canEditProdInRound && (
                         <button
                           type="button"
                           onClick={handleStartEditProdInput}
@@ -466,19 +474,29 @@ export function MailThreadView({
                       const photoSrc =
                         msg.hasPhoto && msg.photoId ? photoCache[msg.photoId] : null;
                       const isLatestProdMsg = idx === round.prodMessages.length - 1;
-                      const revisionBadgeText = hasProdRevisions
-                        ? isLatestProdMsg
-                          ? 'Setelah Revisi'
-                          : round.prodMessages.length === 2
-                            ? 'Sebelum Revisi'
-                            : `Sebelum Revisi #${idx + 1}`
-                        : null;
+                      const revisionBadgeText = !hasProdMultipleMsgs
+                        ? null
+                        : !hasProdRevisions
+                          ? idx === 0
+                            ? 'Keluhan Awal'
+                            : 'Balasan / Klarifikasi'
+                          : msg.isRevision
+                            ? isLatestProdMsg
+                              ? 'Setelah Revisi'
+                              : 'Revisi Input'
+                            : idx === 0 && round.prodMessages[1]?.isRevision
+                              ? round.prodMessages.filter((m) => m.isRevision).length > 1
+                                ? 'Sebelum Revisi #1'
+                                : 'Sebelum Revisi'
+                              : idx === 0
+                                ? 'Keluhan Awal'
+                                : 'Balasan / Klarifikasi';
 
                       return (
                         <div
                           key={msg.id}
                           className={
-                            hasProdRevisions
+                            hasProdMultipleMsgs
                               ? isLatestProdMsg
                                 ? 'p-3.5 rounded-xl bg-white/95 border-2 border-orange-300/90 shadow-xs space-y-2.5'
                                 : 'p-3.5 rounded-xl bg-white/60 border border-orange-200/75 space-y-2 opacity-85'
@@ -672,9 +690,31 @@ export function MailThreadView({
                               </span>
                             </div>
 
-                            <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed break-words">
-                              {msg.body}
-                            </p>
+                            {(() => {
+                              const isLongEngBody =
+                                msg.body.length > 280 || msg.body.split('\n').length > 6;
+
+                              return (
+                                <div className="relative">
+                                  <p className="relative z-10 text-sm text-slate-900 whitespace-pre-wrap leading-relaxed break-words">
+                                    {msg.body}
+                                  </p>
+                                  <div
+                                    aria-hidden="true"
+                                    className={
+                                      isLongEngBody
+                                        ? 'pointer-events-none absolute inset-x-0 bottom-5 z-0 flex items-end justify-center px-4'
+                                        : 'pointer-events-none pt-6 pb-5 px-4 flex items-center justify-center'
+                                    }
+                                  >
+                                    <ValidationStampBadge
+                                      variant={isSolMsg ? 'solved' : 'need_info'}
+                                      size="stamp"
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })()}
 
                             {msg.hasPhoto &&
                               (photoSrc ? (
@@ -729,9 +769,9 @@ export function MailThreadView({
                     ? `Edit / Revisi Input Produksi · Masalah #${rounds.length} (Versi Sebelum & Setelah Revisi Akan Ditampilkan)`
                     : isSolved
                       ? `Kirim Balasan / Masalah #${nextRoundNumber} (Lanjutan dari Solusi #${rounds.length})`
-                      : ticket.status === 'need_info'
-                        ? `Balas Permintaan Info Engineering (Masalah #${rounds.length})`
-                        : `Revisi / Tambah Catatan untuk Masalah #${rounds.length}`}
+                      : ticket.status === 'need_info' || hasSentEngAnswerInLatestRound
+                        ? `Pesan Lanjutan · Balas Masalah / Isi Klarifikasi (Masalah #${rounds.length})`
+                        : `Tambah Catatan / Revisi untuk Masalah #${rounds.length}`}
                 </span>
                 <div className="flex items-center gap-2">
                   <label htmlFor="prodReplyPic" className="text-xs font-bold text-slate-700">
@@ -742,14 +782,35 @@ export function MailThreadView({
                     type="text"
                     value={senderName}
                     onChange={(e) => setSenderName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        replyTextareaRef.current?.focus();
+                      }
+                    }}
                     maxLength={80}
                     required
-                    className="w-40 px-2.5 py-1 text-xs font-semibold border border-white/90 rounded-lg bg-white/85 text-slate-900 focus:outline-none focus:bg-white focus:border-orange-500"
+                    className="w-36 sm:w-40 px-2.5 py-1 text-xs font-semibold border border-white/90 rounded-lg bg-white/85 text-slate-900 focus:outline-none focus:bg-white focus:border-orange-500"
                   />
+                  <span className="hidden sm:inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-500">
+                    <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-600 bg-white/90 border border-orange-200/80 rounded leading-none">
+                      Enter ↵
+                    </kbd>
+                    <span>Lanjut</span>
+                  </span>
                 </div>
               </div>
 
               <div className="p-4 space-y-3">
+                {!isSolved && (ticket.status === 'need_info' || hasSentEngAnswerInLatestRound) && (
+                  <div className="px-3 py-2 rounded-xl bg-amber-50/80 border border-amber-200/80 text-xs font-medium text-amber-950 flex items-center gap-2">
+                    <MessageSquareWarning className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                    <span>
+                      Input keluhan awal tidak dapat diedit karena sudah direspons Engineering. Kirim pesan lanjutan di bawah untuk balas masalah atau isi klarifikasi.
+                    </span>
+                  </div>
+                )}
+
                 {editingProdInput && latestProdMessage && (
                   <div className="p-3 bg-orange-50/60 border border-orange-200/80 rounded-xl text-xs space-y-1">
                     <div className="font-extrabold text-orange-900 inline-flex items-center gap-1">
@@ -762,15 +823,34 @@ export function MailThreadView({
                   </div>
                 )}
 
-                <textarea
-                  ref={replyTextareaRef}
-                  rows={3}
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  maxLength={1500}
-                  required
-                  className="w-full px-3 py-2 text-sm border border-slate-200/90 rounded-xl bg-white/85 text-slate-900 leading-relaxed focus:outline-none focus:bg-white focus:border-orange-500"
-                />
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[0.68rem] font-bold text-slate-700">
+                      Isi Pesan / Klarifikasi <span className="text-red-600">*</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
+                      <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                        Ctrl+Enter
+                      </kbd>
+                      <span>Kirim</span>
+                    </span>
+                  </div>
+                  <textarea
+                    ref={replyTextareaRef}
+                    rows={3}
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                        e.preventDefault();
+                        e.currentTarget.form?.requestSubmit();
+                      }
+                    }}
+                    maxLength={1500}
+                    required
+                    className="w-full px-3 py-2 text-sm border border-slate-200/90 rounded-xl bg-white/85 text-slate-900 leading-relaxed focus:outline-none focus:bg-white focus:border-orange-500"
+                  />
+                </div>
 
                 {effectiveProdComposerPhotoSrc && (
                   <div className="relative inline-block border border-slate-300 rounded-xl overflow-hidden bg-slate-950">
@@ -815,26 +895,28 @@ export function MailThreadView({
                       className="hidden"
                     />
 
-                    <div className="flex items-center gap-0.5 p-0.5 bg-white/70 border border-slate-200/80 rounded-xl">
-                      {(['critical', 'high', 'normal'] as TicketPriority[]).map((p) => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => setPriority(p)}
-                          className={`px-2 py-1 text-[0.7rem] font-bold rounded-lg cursor-pointer ${
-                            priority === p
-                              ? p === 'critical'
-                                ? 'bg-red-600 text-white'
-                                : p === 'high'
-                                  ? 'bg-amber-600 text-white'
-                                  : 'bg-slate-900 text-white'
-                              : 'text-slate-600 hover:bg-white'
-                          }`}
-                        >
-                          {PRIORITY_META[p].shortLabel}
-                        </button>
-                      ))}
-                    </div>
+                    {(!isProdInputLocked || isSolved) && (
+                      <div className="flex items-center gap-0.5 p-0.5 bg-white/70 border border-slate-200/80 rounded-xl">
+                        {(['critical', 'high', 'normal'] as TicketPriority[]).map((p) => (
+                          <button
+                            key={p}
+                            type="button"
+                            onClick={() => setPriority(p)}
+                            className={`px-2 py-1 text-[0.7rem] font-bold rounded-lg cursor-pointer ${
+                              priority === p
+                                ? p === 'critical'
+                                  ? 'bg-red-600 text-white'
+                                  : p === 'high'
+                                    ? 'bg-amber-600 text-white'
+                                    : 'bg-slate-900 text-white'
+                                : 'text-slate-600 hover:bg-white'
+                            }`}
+                          >
+                            {PRIORITY_META[p].shortLabel}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -866,7 +948,9 @@ export function MailThreadView({
                             ? 'Simpan Revisi Input'
                             : isSolved
                               ? `Kirim Masalah #${nextRoundNumber}`
-                              : 'Kirim Balasan / Revisi'}
+                              : ticket.status === 'need_info' || hasSentEngAnswerInLatestRound
+                                ? 'Kirim Balasan / Klarifikasi'
+                                : 'Kirim Catatan / Revisi'}
                       </span>
                     </button>
                   </div>

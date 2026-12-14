@@ -300,7 +300,7 @@ export function PortalGate({
                   </div>
 
                   {/* Functional Utility Row */}
-                  <div className="flex items-center justify-between gap-3 pt-0.5">
+                  <div className="flex items-center justify-between gap-3 pt-0.5 flex-wrap">
                     <button
                       type="button"
                       onClick={() => setMasked((prev) => !prev)}
@@ -319,21 +319,34 @@ export function PortalGate({
                       )}
                     </button>
 
-                    {filledCount > 0 ? (
-                      <button
-                        type="button"
-                        onClick={handleClearDigits}
-                        disabled={busy}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer py-1 disabled:opacity-40"
+                    <div className="flex items-center gap-3">
+                      {filledCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={handleClearDigits}
+                          disabled={busy}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer py-1 disabled:opacity-40"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Hapus Kode</span>
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-400">
+                          Mendukung tempel (Ctrl+V)
+                        </span>
+                      )}
+
+                      <span
+                        className={`inline-flex items-center gap-1 text-[0.68rem] font-medium transition-colors ${
+                          isComplete ? 'text-slate-700 font-semibold' : 'text-slate-400'
+                        }`}
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Hapus Kode</span>
-                      </button>
-                    ) : (
-                      <span className="text-xs text-slate-400">
-                        Mendukung tempel (Ctrl+V)
+                        <kbd className="px-1.5 py-0.5 font-mono-tabular font-semibold text-slate-600 bg-slate-100 border border-slate-200 rounded leading-none">
+                          Enter ↵
+                        </kbd>
+                        <span>Masuk</span>
                       </span>
-                    )}
+                    </div>
                   </div>
                 </div>
 

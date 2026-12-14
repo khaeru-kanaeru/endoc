@@ -26,6 +26,7 @@ import {
   PRIORITY_META,
   TAG_RULES,
 } from '../utils/ngflow';
+import { ValidationStampBadge } from './ValidationStampBadge';
 
 interface EngineeringValidationModalProps {
   open: boolean;
@@ -672,25 +673,50 @@ export function EngineeringValidationModal({
                             : `Solusi Teknis & Validasi #${activeRound.roundNumber}`}{' '}
                         <span className="text-red-600">*</span>
                       </label>
-                      <span
-                        className={`text-xs font-bold ${
-                          isNeedInfoAction ? 'text-amber-700' : 'text-emerald-700'
-                        }`}
-                      >
-                        {isNeedInfoAction ? 'Permintaan Info' : 'Solusi Final (Solved)'}
-                      </span>
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className={`text-xs font-bold ${
+                            isNeedInfoAction ? 'text-amber-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {isNeedInfoAction ? 'Permintaan Info' : 'Solusi Final (Solved)'}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
+                          <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                            Ctrl+Enter
+                          </kbd>
+                          <span>Lanjut</span>
+                        </span>
+                      </div>
                     </div>
 
-                    <textarea
-                      ref={bodyTextareaRef}
-                      id="modalEngBody"
-                      rows={8}
-                      value={body}
-                      onChange={(e) => setBody(e.target.value)}
-                      maxLength={isNeedInfoAction ? 1000 : 2900}
-                      required
-                      className="w-full flex-1 min-h-[180px] px-4 py-3 text-sm sm:text-[0.95rem] border border-slate-300/90 rounded-xl bg-white/95 text-slate-900 leading-relaxed resize-y focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
-                    />
+                    <div className="relative overflow-hidden flex-1 flex flex-col rounded-xl border border-slate-300/90 bg-white/95 transition-colors focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/15">
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-6 z-0 flex items-end justify-center px-6"
+                      >
+                        <ValidationStampBadge
+                          variant={isNeedInfoAction ? 'need_info' : 'solved'}
+                          size="stamp"
+                        />
+                      </div>
+                      <textarea
+                        ref={bodyTextareaRef}
+                        id="modalEngBody"
+                        rows={8}
+                        value={body}
+                        onChange={(e) => setBody(e.target.value)}
+                        onKeyDown={(e) => {
+                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                            e.preventDefault();
+                            e.currentTarget.form?.requestSubmit();
+                          }
+                        }}
+                        maxLength={isNeedInfoAction ? 1000 : 2900}
+                        required
+                        className="relative z-10 w-full flex-1 min-h-[250px] px-4 py-3 text-sm sm:text-[0.95rem] border-0 bg-transparent text-slate-900 leading-relaxed resize-y focus:outline-none"
+                      />
+                    </div>
 
                     {/* Category Tags Selector */}
                     {actionMode === 'solution' ? (
@@ -742,7 +768,7 @@ export function EngineeringValidationModal({
                                 </span>
                               ))}
                             </div>
-                            <div className="flex gap-1.5">
+                            <div className="flex gap-1.5 items-center">
                               <input
                                 type="text"
                                 value={customTag}
@@ -763,9 +789,12 @@ export function EngineeringValidationModal({
                                   addTag(customTag);
                                   setCustomTag('');
                                 }}
-                                className="px-2.5 py-1 text-xs font-semibold bg-slate-100 border border-slate-300 rounded-lg cursor-pointer"
+                                className="px-2.5 py-1 text-xs font-semibold bg-slate-100 border border-slate-300 rounded-lg cursor-pointer inline-flex items-center gap-1"
                               >
-                                + Tambah
+                                <span>+ Tambah</span>
+                                <kbd className="px-1 py-0.5 text-[0.6rem] font-mono-tabular text-slate-500 bg-white border border-slate-200 rounded leading-none">
+                                  Enter ↵
+                                </kbd>
                               </button>
                             </div>
                           </div>
@@ -965,12 +994,20 @@ export function EngineeringValidationModal({
               </div>
 
               <div>
-                <label
-                  htmlFor="confirmEngPicInput"
-                  className="block text-xs font-extrabold text-slate-900 mb-1.5"
-                >
-                  Nama PIC Engineering <span className="text-red-600">*</span>
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label
+                    htmlFor="confirmEngPicInput"
+                    className="text-xs font-extrabold text-slate-900"
+                  >
+                    Nama PIC Engineering <span className="text-red-600">*</span>
+                  </label>
+                  <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
+                    <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                      Enter ↵
+                    </kbd>
+                    <span>Kirim</span>
+                  </span>
+                </div>
                 <input
                   ref={picConfirmInputRef}
                   id="confirmEngPicInput"

@@ -166,6 +166,23 @@
   }
 }
 
+@keyframes dockPeekLeft {
+  0%,
+  64%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  74% {
+    transform: translate3d(-14px, 0, 0);
+  }
+  82% {
+    transform: translate3d(-6px, 0, 0);
+  }
+  90% {
+    transform: translate3d(-12px, 0, 0);
+  }
+}
+
 .animate-modal-enter {
   animation: modalEnter 0.14s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -174,9 +191,20 @@
   animation: toastEnter 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.animate-dock-peek {
+  animation: dockPeekLeft 5.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.dock-peek-wrap:hover .animate-dock-peek,
+.animate-dock-peek:hover,
+.animate-dock-peek.is-dragging {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-modal-enter,
-  .animate-toast-enter {
+  .animate-toast-enter,
+  .animate-dock-peek {
     animation: none;
   }
 }

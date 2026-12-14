@@ -65,9 +65,11 @@ import {
   getDesktopNotificationPermission,
   loadDesktopNotificationEnabled,
   playInboxChime,
+  registerNotificationServiceWorker,
   requestDesktopNotificationPermission,
   saveDesktopNotificationEnabled,
   sendDesktopNotification,
+  watchDesktopNotificationPermission,
 } from './utils/desktopNotifications';
 
 const SESSION_STORAGE_KEY = 'ngflow_manual_code_session_v2';
@@ -253,6 +255,7 @@ export default function App() {
   const prevInboxStateRef = useRef<
     Map<string, { lastMessageAtMs: number; unread: boolean; status: Ticket['status'] }>
   >(new Map());
+  const notifiedMessageKeysRef = useRef<Set<string>>(new Set());
   const pendingBulletinRef = useRef<IdleBulletinItem[]>([]);
   const isAwayRef = useRef(false);
   const isIdleRef = useRef(false);
@@ -402,6 +405,7 @@ export default function App() {
     readReceiptInFlight.current.clear();
     inboxBaselineSeededRef.current = false;
     prevInboxStateRef.current.clear();
+    notifiedMessageKeysRef.current.clear();
     pendingBulletinRef.current = [];
     setBulletinItems([]);
 
@@ -600,6 +604,65 @@ export default function App() {
     };
   }, [session, workspace]);
 
+  // Register notification Service Worker, keep browser permission synced, and open clicked OS notifications
+  useEffect(() => {
+    void registerNotificationServiceWorker();
+    const unwatch = watchDesktopNotificationPermission((perm) => {
+      setNotificationPermission(perm);
+    });
+
+    const handleSwMessage = (event: MessageEvent) => {
+      const payload = event.data as { type?: string; ticketId?: string } | null;
+      if (payload?.type === 'NGFLOW_OPEN_TICKET' && payload.ticketId) {
+        setActiveView('mail');
+        setActiveFolder('inbox');
+        setComposeOpen(false);
+        setActiveDraft(null);
+        setActiveThreadId(payload.ticketId);
+      }
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+
+    return () => {
+      unwatch();
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
+    };
+  }, []);
+
+  // Proactively request notification permission on first user interaction if still 'default' while logged in
+  useEffect(() => {
+    if (!session || !workspace || !desktopNotifEnabled) return;
+    if (getDesktopNotificationPermission() !== 'default') return;
+
+    let triggered = false;
+    const handleFirstGesture = () => {
+      if (triggered) return;
+      triggered = true;
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
+      if (getDesktopNotificationPermission() !== 'default') return;
+      void requestDesktopNotificationPermission().then((nextPerm) => {
+        setNotificationPermission(nextPerm);
+        if (nextPerm === 'granted') {
+          saveDesktopNotificationEnabled(true);
+        }
+      });
+    };
+
+    window.addEventListener('pointerdown', handleFirstGesture, { once: true, passive: true });
+    window.addEventListener('keydown', handleFirstGesture, { once: true, passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
+    };
+  }, [session, workspace, desktopNotifEnabled]);
+
   // Real-time Desktop Notifications & Idle/Away Mading Bulletin when new Inbox messages arrive
   useEffect(() => {
     if (!workspaceId || !sessionCode || !ticketsLoaded) return;
@@ -728,9 +791,34 @@ export default function App() {
 
     if (!desktopNotifEnabled) return;
 
+    const unsentNotifs = newlyArrived.filter((t) => {
+      const key = `${role}:${t.id}:${t.lastMessageAtMs}`;
+      if (notifiedMessageKeysRef.current.has(key)) return false;
+      notifiedMessageKeysRef.current.add(key);
+      return true;
+    });
+
+    if (unsentNotifs.length === 0) return;
+
     playInboxChime();
 
-    newlyArrived.slice(0, 3).forEach((t) => {
+    const livePermission = getDesktopNotificationPermission();
+    if (livePermission !== notificationPermission) {
+      setNotificationPermission(livePermission);
+    }
+
+    const openThisMessage = (ticketId: string) => {
+      setActiveView('mail');
+      setActiveFolder('inbox');
+      setComposeOpen(false);
+      setActiveDraft(null);
+      setActiveThreadId(ticketId);
+    };
+
+    const individualItems = unsentNotifs.slice(0, 5);
+    const overflowCount = unsentNotifs.length - individualItems.length;
+
+    individualItems.forEach((t) => {
       const primaryTag = t.tags[0] || FALLBACK_TAG;
       let title = '';
       let body = '';
@@ -752,31 +840,42 @@ export default function App() {
         }`;
       }
 
-      const openThisMessage = () => {
-        setActiveView('mail');
-        setActiveFolder('inbox');
-        setComposeOpen(false);
-        setActiveDraft(null);
-        setActiveThreadId(t.id);
-      };
-
-      const dispatched =
-        notificationPermission === 'granted' &&
-        sendDesktopNotification({
+      if (livePermission === 'granted') {
+        void sendDesktopNotification({
           title,
           body,
           tag: `ngflow-${role}-${t.id}-${t.lastMessageAtMs}`,
-          onClick: openThisMessage,
+          ticketId: t.id,
+          requireInteraction: currentlyHiddenOrIdle || t.priority === 'critical',
+          onClick: () => openThisMessage(t.id),
+        }).then((dispatched) => {
+          if (!dispatched) {
+            showToast(`${title} — ${body.slice(0, 90)}`, 'success', {
+              actionLabel: 'Buka',
+              durationMs: 6000,
+              onAction: () => openThisMessage(t.id),
+            });
+          }
         });
-
-      if (!dispatched) {
+      } else {
         showToast(`${title} — ${body.slice(0, 90)}`, 'success', {
           actionLabel: 'Buka',
           durationMs: 6000,
-          onAction: openThisMessage,
+          onAction: () => openThisMessage(t.id),
         });
       }
     });
+
+    if (overflowCount > 0 && livePermission === 'granted') {
+      void sendDesktopNotification({
+        title: `ENDOC · +${overflowCount} Pesan Baru Lainnya`,
+        body: `Ada ${unsentNotifs.length} pesan baru menunggu di Kotak Masuk ${
+          role === 'engineering' ? 'Engineering' : 'Produksi'
+        }.`,
+        tag: `ngflow-${role}-overflow-${Date.now()}`,
+        requireInteraction: true,
+      });
+    }
   }, [
     tickets,
     ticketsLoaded,
@@ -1435,6 +1534,14 @@ export default function App() {
       setActiveThreadId(null);
       setComposeOpen(false);
       navigateTo(getPortalPath(result.session.role), true);
+      if (desktopNotifEnabled && getDesktopNotificationPermission() === 'default') {
+        void requestDesktopNotificationPermission().then((nextPerm) => {
+          setNotificationPermission(nextPerm);
+          if (nextPerm === 'granted') {
+            saveDesktopNotificationEnabled(true);
+          }
+        });
+      }
       showToast(
         `Masuk ke Portal ${result.session.role === 'engineering' ? 'Engineering' : 'Produksi'}.`,
         'success'
@@ -1596,9 +1703,12 @@ export default function App() {
   }) => {
     if (!session || !workspace || !activeThreadTicket || role !== 'produksi') return;
     const wasSolved = activeThreadTicket.status === 'solved';
-    if (wasSolved && payload.isRevision) {
+    const wasNeedInfo = activeThreadTicket.status === 'need_info';
+    if ((wasSolved || wasNeedInfo) && payload.isRevision) {
       showToast(
-        'Masalah sudah berstatus Solved. Gunakan Balas Masalah lanjutan untuk mengirim kendala baru.',
+        wasSolved
+          ? 'Masalah sudah berstatus Solved. Gunakan Balas Masalah lanjutan untuk mengirim kendala baru.'
+          : 'Keluhan awal tidak dapat diedit setelah Engineering meminta info. Kirim pesan lanjutan / klarifikasi.',
         'warning'
       );
       return;
@@ -1624,7 +1734,7 @@ export default function App() {
           ? 'Revisi input Produksi tersimpan (Sebelum & Setelah Revisi tercatat).'
           : wasSolved
             ? 'Masalah lanjutan terkirim ke Kotak Masuk Engineering sebagai pasangan baru.'
-            : 'Balasan terkirim ke Kotak Masuk Engineering.',
+            : 'Balasan klarifikasi terkirim ke Kotak Masuk Engineering.',
         'success'
       );
     } catch {

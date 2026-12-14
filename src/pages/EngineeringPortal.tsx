@@ -345,11 +345,11 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
             <button
               type="button"
               onClick={onSignOut}
-              title="Keluar Sesi"
-              className="h-9 px-3.5 text-xs font-bold text-slate-700 bg-white/80 hover:bg-white hover:text-red-700 border border-white/90 rounded-xl shadow-2xs cursor-pointer inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0"
+              title="Keluar Portal Engineering"
+              className="h-9 px-3.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 border border-red-600 hover:border-red-700 rounded-xl shadow-xs shadow-red-600/20 cursor-pointer inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
-              <span>Keluar</span>
+              <span>Keluar Portal</span>
             </button>
 
             {notificationPermission !== 'unsupported' && (
@@ -419,6 +419,31 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
           </div>
         </div>
       )}
+
+      {notificationPermission !== 'unsupported' &&
+        (notificationPermission !== 'granted' || !desktopNotifEnabled) && (
+          <div className="bg-sky-50/90 backdrop-blur-md border-b border-blue-200/80 px-5 py-2">
+            <div className="max-w-[1480px] mx-auto text-xs font-semibold text-blue-950 flex items-center justify-between gap-3 flex-wrap">
+              <span className="inline-flex items-center gap-2">
+                <Bell className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                {notificationPermission === 'denied'
+                  ? 'Izin notifikasi desktop diblokir browser. Aktifkan izin Notifikasi di pengaturan situs browser agar laporan Produksi tetap masuk saat tab diminimize atau idle.'
+                  : notificationPermission === 'default'
+                    ? 'Aktifkan notifikasi desktop agar laporan & balasan NG dari Produksi tetap muncul meski tab diminimize atau idle.'
+                    : 'Notifikasi desktop sedang dijeda untuk perangkat ini.'}
+              </span>
+              {notificationPermission !== 'denied' && (
+                <button
+                  type="button"
+                  onClick={onToggleDesktopNotification}
+                  className="px-3 py-1 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer shrink-0 transition-colors"
+                >
+                  Aktifkan Notifikasi Desktop
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
       {/* LEVEL 2: FROSTED GLASS FOLDER RAIL & QUICK FILTER BAR */}
       {activeView === 'mail' && (
@@ -550,7 +575,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
           </div>
         ) : activeView === 'mail' ? (
           <div
-            className={`relative flex flex-col lg:flex-row lg:items-start flex-1 transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`relative flex flex-col lg:flex-row lg:items-stretch flex-1 transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               hasOpenRightPane ? 'gap-4 lg:gap-4' : 'gap-0 lg:gap-0'
             }`}
           >
@@ -558,7 +583,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
             <aside
               className={`glass-panel rounded-2xl overflow-hidden flex-col min-w-0 transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] ${
                 hasOpenRightPane
-                  ? 'hidden lg:flex w-full lg:w-[270px] xl:w-[295px] lg:shrink-0 lg:self-start lg:h-auto lg:max-h-[calc(100vh-142px)]'
+                  ? 'hidden lg:flex w-full lg:w-[270px] xl:w-[295px] lg:shrink-0 lg:h-[calc(100vh-142px)] min-h-[420px]'
                   : 'flex w-full h-[calc(100vh-142px)] min-h-[420px]'
               }`}
             >

@@ -93,6 +93,25 @@ export const HistoryFilterInput = forwardRef<HTMLInputElement, HistoryFilterInpu
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Enter') {
+        if (shouldShowDropdown && safeHighlightedIndex >= 0 && filteredOptions[safeHighlightedIndex]) {
+          e.preventDefault();
+          e.stopPropagation();
+          selectOption(filteredOptions[safeHighlightedIndex]);
+          return;
+        }
+        if (onAfterSelect) {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen(false);
+          setHighlightedIndex(0);
+          window.setTimeout(() => {
+            onAfterSelect();
+          }, 0);
+          return;
+        }
+      }
+
       if (!shouldShowDropdown) return;
 
       if (e.key === 'ArrowDown') {
@@ -108,13 +127,6 @@ export const HistoryFilterInput = forwardRef<HTMLInputElement, HistoryFilterInpu
         setHighlightedIndex((prev) =>
           prev <= 0 ? filteredOptions.length - 1 : prev - 1
         );
-        return;
-      }
-
-      if (e.key === 'Enter' && safeHighlightedIndex >= 0 && filteredOptions[safeHighlightedIndex]) {
-        e.preventDefault();
-        e.stopPropagation();
-        selectOption(filteredOptions[safeHighlightedIndex]);
         return;
       }
 
