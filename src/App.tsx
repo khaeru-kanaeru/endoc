@@ -1883,11 +1883,16 @@ export default function App() {
   // Boot loading state
   if (!sessionReady) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl shadow-xs p-6 space-y-3">
-          <div className="h-5 w-32 bg-slate-200 rounded-lg animate-pulse" />
-          <div className="h-12 w-full bg-slate-100 rounded-lg animate-pulse" />
-          <div className="h-10 w-full bg-slate-200 rounded-lg animate-pulse" />
+      <div className="min-h-screen app-canvas flex items-center justify-center p-6">
+        <div className="w-full max-w-[440px] glass-panel rounded-2xl p-8 space-y-5">
+          <div className="h-4 w-28 bg-slate-200/80 rounded-lg animate-pulse" />
+          <div className="h-7 w-52 bg-slate-200/80 rounded-lg animate-pulse" />
+          <div className="grid grid-cols-6 gap-2">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div key={idx} className="h-14 bg-white/75 border border-slate-200/80 rounded-xl animate-pulse" />
+            ))}
+          </div>
+          <div className="h-12 w-full bg-slate-200/80 rounded-xl animate-pulse" />
         </div>
       </div>
     );
