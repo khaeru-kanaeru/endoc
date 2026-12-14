@@ -541,7 +541,6 @@ export function ValidationModal({
                     onChange={(e) => setClarifyReply(e.target.value)}
                     maxLength={1500}
                     required
-                    placeholder="Jawab pertanyaan Engineering secara spesifik..."
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
                   />
                 </div>
@@ -691,7 +690,6 @@ export function ValidationModal({
                     onChange={(e) => setRevisionNote(e.target.value)}
                     maxLength={1000}
                     required
-                    placeholder="mis. Mohon lampirkan foto jarak taping dengan penggaris dan nomor lot material terminal..."
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-600/20"
                   />
                 </div>
@@ -710,7 +708,6 @@ export function ValidationModal({
                     value={engPic}
                     onChange={(e) => setEngPic(e.target.value)}
                     maxLength={80}
-                    placeholder="Nama engineer"
                     required
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-amber-600"
                   />
@@ -778,7 +775,6 @@ export function ValidationModal({
                     value={engSolution}
                     onChange={(e) => setEngSolution(e.target.value)}
                     maxLength={3000}
-                    placeholder="Tulis akar masalah, standar referensi / ECN, atau tindakan perbaikan..."
                     required
                     className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 resize-y leading-relaxed focus:outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-700/20"
                   />
@@ -861,7 +857,6 @@ export function ValidationModal({
                       value={engPic}
                       onChange={(e) => setEngPic(e.target.value)}
                       maxLength={80}
-                      placeholder="Nama engineer"
                       required
                       className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-blue-700"
                     />
@@ -939,7 +934,6 @@ export function ValidationModal({
                             setCustomTag('');
                           }
                         }}
-                        placeholder="Tambah tag kustom..."
                         className="flex-1 px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:border-blue-700"
                       />
                       <button

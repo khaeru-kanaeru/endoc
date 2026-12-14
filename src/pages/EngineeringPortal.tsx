@@ -220,7 +220,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
         ? outboxTotalCount
         : trashTotalCount;
 
-  const mobileShowingRightPane = Boolean(activeThreadTicket);
+  const hasOpenRightPane = Boolean(activeThreadTicket);
 
   const handleFolderTabClick = (folder: MailFolder) => {
     onChangeFolder(folder);
@@ -545,20 +545,31 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
       {/* MAIN CONTENT AREA */}
       <main className="max-w-[1480px] w-full mx-auto px-4 sm:px-5 py-4 flex-1 flex flex-col">
         {loading ? (
-          <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] xl:grid-cols-[295px_minmax(0,1fr)] gap-4 flex-1">
-            <div className="h-[580px] glass-panel rounded-2xl animate-pulse" />
-            <div className="h-[580px] glass-panel rounded-2xl animate-pulse" />
+          <div className="flex flex-col flex-1">
+            <div className="h-[calc(100vh-142px)] min-h-[420px] glass-panel rounded-2xl animate-pulse" />
           </div>
         ) : activeView === 'mail' ? (
-          <div className="relative grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] xl:grid-cols-[295px_minmax(0,1fr)] items-start gap-4 flex-1">
-            {/* LEFT PANE: SEARCH FILTER + TAG FILTER + MESSAGE LIST (DYNAMIC HEIGHT BY ITEM COUNT) */}
+          <div
+            className={`relative flex flex-col lg:flex-row lg:items-start flex-1 transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              hasOpenRightPane ? 'gap-4 lg:gap-4' : 'gap-0 lg:gap-0'
+            }`}
+          >
+            {/* LEFT PANE: FULL-SCREEN SCROLLABLE LIST WHEN IDLE, SMOOTHLY SHRINKS TO SLIM SIDEBAR WHEN OPENED */}
             <aside
-              className={`glass-panel rounded-2xl overflow-hidden flex-col min-w-0 w-full self-start h-auto max-h-[calc(100vh-142px)] ${
-                mobileShowingRightPane ? 'hidden lg:flex' : 'flex'
+              className={`glass-panel rounded-2xl overflow-hidden flex-col min-w-0 transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] ${
+                hasOpenRightPane
+                  ? 'hidden lg:flex w-full lg:w-[270px] xl:w-[295px] lg:shrink-0 lg:self-start lg:h-auto lg:max-h-[calc(100vh-142px)]'
+                  : 'flex w-full h-[calc(100vh-142px)] min-h-[420px]'
               }`}
             >
-              <div className="px-3 py-2 bg-white/65 border-b border-white/80 space-y-2 shrink-0">
-                <div className="relative w-full">
+              <div
+                className={`bg-white/65 border-b border-white/80 shrink-0 ${
+                  hasOpenRightPane
+                    ? 'px-3 py-2 space-y-2'
+                    : 'px-4 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2.5'
+                }`}
+              >
+                <div className={hasOpenRightPane ? 'relative w-full' : 'relative flex-1 min-w-0'}>
                   <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
                     <Search className="w-3.5 h-3.5" />
                   </span>
@@ -585,7 +596,11 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                 </div>
 
                 {availableFolderTags.length > 0 && (
-                  <div className="flex items-center justify-between gap-2">
+                  <div
+                    className={`flex items-center justify-between gap-2 ${
+                      hasOpenRightPane ? '' : 'sm:w-72 shrink-0'
+                    }`}
+                  >
                     <label
                       htmlFor="engFolderTagFilter"
                       className="text-xs font-semibold text-slate-500 whitespace-nowrap"
@@ -629,6 +644,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                 totalFolderCount={folderTotal}
                 selectedTicketId={activeThreadTicket?.id || null}
                 selectedDraftId={null}
+                expanded={!hasOpenRightPane}
                 submitting={submitting}
                 onSelectTicket={handleSelectTicketFromList}
                 onSelectDraft={() => {}}
@@ -640,10 +656,13 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
               />
             </aside>
 
-            {/* RIGHT PANE (2/3 RATIO): MESSAGE DISPLAY / PASTEL GLASS DRAFTING GRID EMPTY STATE */}
+            {/* RIGHT PANE: SMOOTHLY REVEALED MESSAGE DISPLAY */}
             <section
-              className={`glass-panel rounded-2xl overflow-hidden flex-col min-w-0 w-full min-h-[600px] lg:h-[calc(100vh-142px)] ${
-                mobileShowingRightPane ? 'flex' : 'hidden lg:flex'
+              aria-hidden={!hasOpenRightPane}
+              className={`rounded-2xl overflow-hidden flex-col min-w-0 transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                hasOpenRightPane
+                  ? 'glass-panel flex w-full lg:flex-1 min-h-[600px] lg:h-[calc(100vh-142px)] opacity-100 translate-x-0'
+                  : 'hidden lg:flex lg:flex-none lg:w-0 lg:h-[calc(100vh-142px)] opacity-0 translate-x-2 pointer-events-none border-0 bg-transparent shadow-none'
               }`}
             >
               {activeThreadTicket ? (
@@ -663,42 +682,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                   onRequestDeleteTicket={onRequestDeleteTicket}
                   onShowToast={onShowToast}
                 />
-              ) : (
-                <div className="flex-1 flex flex-col items-center justify-center p-10 text-center card-backdrop-blue">
-                  <div className="max-w-md w-full space-y-4">
-                    <div className="text-xs font-bold text-blue-700">
-                      Dokumen Validasi Teknis · Engineering
-                    </div>
-                    <div className="space-y-1.5">
-                      <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
-                        Pilih Pesan NG untuk Tinjauan &amp; Validasi
-                      </h2>
-                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                        Pilih salah satu laporan di panel kiri untuk melihat keluhan Produksi dan
-                        mengirimkan solusi teknis secara side-by-side.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2.5 flex-wrap justify-center pt-2">
-                      <button
-                        type="button"
-                        onClick={() => onChangeView('dashboard')}
-                        className="px-4 py-2 text-xs sm:text-sm font-bold text-white bg-blue-600/95 rounded-xl hover:bg-blue-700 shadow-xs shadow-blue-500/20 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
-                      >
-                        <BarChart3 className="w-4 h-4" />
-                        Buka Dashboard Analitik
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenGlobalSearch('')}
-                        className="px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-700 bg-white/85 border border-white/95 rounded-xl hover:bg-white shadow-2xs cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
-                      >
-                        <Search className="w-3.5 h-3.5 text-blue-600" />
-                        Cari Riwayat &amp; Solusi (Ctrl+K)
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
+              ) : null}
             </section>
           </div>
         ) : (

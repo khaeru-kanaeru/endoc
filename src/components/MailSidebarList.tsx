@@ -16,6 +16,7 @@ interface MailSidebarListProps {
   totalFolderCount: number;
   selectedTicketId: string | null;
   selectedDraftId: string | null;
+  expanded?: boolean;
   submitting?: boolean;
   onSelectTicket: (ticketId: string) => void;
   onSelectDraft: (draft: DraftItem) => void;
@@ -36,6 +37,7 @@ export function MailSidebarList({
   totalFolderCount,
   selectedTicketId,
   selectedDraftId,
+  expanded = false,
   submitting = false,
   onSelectTicket,
   onSelectDraft,
@@ -76,7 +78,11 @@ export function MailSidebarList({
     }
 
     return (
-      <div className="overflow-y-auto divide-y divide-white/75">
+      <div
+        className={`divide-y divide-white/75 ${
+          expanded ? 'flex-1 min-h-0 overflow-y-auto' : 'overflow-y-auto'
+        }`}
+      >
         {drafts.map((draft) => {
           const isSelected = selectedDraftId === draft.id;
           const draftTitle = summarizeComplaintTitle(draft.rawText, draft.tags[0] || 'Draf NG');
@@ -85,7 +91,7 @@ export function MailSidebarList({
             <div
               key={draft.id}
               onClick={() => onSelectDraft(draft)}
-              className={`px-3.5 py-3 cursor-pointer transition-all space-y-1.5 ${
+              className={`${expanded ? 'px-4 sm:px-5 py-3.5' : 'px-3.5 py-3'} cursor-pointer transition-all space-y-1.5 ${
                 isSelected
                   ? 'bg-amber-100/70 ring-1 ring-inset ring-amber-300/80'
                   : 'bg-white/50 hover:bg-white/85'
@@ -126,6 +132,16 @@ export function MailSidebarList({
               >
                 {draftTitle}
               </p>
+
+              {/* Row 3 (Expanded full-screen list): Full draft text in 1 line */}
+              {expanded && draft.rawText.trim() && (
+                <p
+                  title={draft.rawText}
+                  className="text-xs text-slate-600 truncate leading-relaxed"
+                >
+                  {draft.rawText.replace(/\s+/g, ' ').trim()}
+                </p>
+              )}
             </div>
           );
         })}
@@ -184,7 +200,9 @@ export function MailSidebarList({
   }
 
   return (
-    <div className="flex flex-col min-h-0 overflow-hidden">
+    <div
+      className={`flex flex-col min-h-0 overflow-hidden ${expanded ? 'flex-1' : ''}`}
+    >
       {/* Trash Empty Action Bar */}
       {isTrash && totalFolderCount > 0 && onEmptyTrash && (
         <div className="px-3.5 py-2 bg-rose-50/75 border-b border-rose-200/80 flex items-center justify-between gap-2 shrink-0">
@@ -202,7 +220,11 @@ export function MailSidebarList({
         </div>
       )}
 
-      <div className="overflow-y-auto divide-y divide-white/75">
+      <div
+        className={`divide-y divide-white/75 ${
+          expanded ? 'flex-1 min-h-0 overflow-y-auto' : 'overflow-y-auto'
+        }`}
+      >
         {!isTrash &&
           tickets.some((t) => (role === 'produksi' ? t.unreadForProd : t.unreadForEng)) && (
             <div
@@ -272,41 +294,38 @@ export function MailSidebarList({
                 ? 'BALASAN BARU'
                 : 'PESAN BARU';
 
-          const unreadAccentBorder = isUnread
-            ? role === 'engineering'
-              ? 'border-l-4 border-l-blue-600'
-              : isSolved
-                ? 'border-l-4 border-l-emerald-600'
-                : 'border-l-4 border-l-orange-500'
-            : '';
+          const isInboxRead = isInbox && !isUnread;
+          const isInboxUnread = isInbox && isUnread;
 
-          // Unsolved tickets get a distinct pastel glass backdrop tint and automatically stay on top
+          // Kotak Masuk: Unread = green backdrop; Read = faded backdrop + faded text
           const rowSurfaceClass = isTrash
             ? isSelected
               ? 'bg-rose-100/75 ring-1 ring-inset ring-rose-300/80'
               : 'bg-white/45 hover:bg-white/80'
-            : !isSolved
-              ? isSelected
-                ? isCritical
-                  ? 'bg-rose-100/85 ring-1 ring-inset ring-rose-300/90'
-                  : isNeedInfo
-                    ? 'bg-amber-100/85 ring-1 ring-inset ring-amber-300/90'
-                    : 'bg-orange-100/85 ring-1 ring-inset ring-orange-300/90'
-                : isUnread
-                  ? role === 'engineering'
-                    ? 'bg-sky-100/80 hover:bg-sky-100/95 ring-1 ring-inset ring-blue-300/80'
-                    : 'bg-orange-100/80 hover:bg-orange-100/95 ring-1 ring-inset ring-orange-300/80'
+            : isInbox
+              ? isInboxUnread
+                ? isSelected
+                  ? 'bg-emerald-200/85 ring-1 ring-inset ring-emerald-400/90'
+                  : 'bg-emerald-100/85 hover:bg-emerald-200/70 ring-1 ring-inset ring-emerald-300/85'
+                : isSelected
+                  ? 'bg-slate-200/60 ring-1 ring-inset ring-slate-300/80'
+                  : 'bg-slate-100/40 hover:bg-slate-100/70'
+              : !isSolved
+                ? isSelected
+                  ? isCritical
+                    ? 'bg-rose-100/85 ring-1 ring-inset ring-rose-300/90'
+                    : isNeedInfo
+                      ? 'bg-amber-100/85 ring-1 ring-inset ring-amber-300/90'
+                      : 'bg-orange-100/85 ring-1 ring-inset ring-orange-300/90'
                   : isCritical
                     ? 'bg-rose-50/70 hover:bg-rose-100/75'
                     : isNeedInfo
                       ? 'bg-amber-50/70 hover:bg-amber-100/75'
                       : 'bg-orange-50/65 hover:bg-orange-100/70'
-              : isSelected
-                ? role === 'engineering'
-                  ? 'bg-sky-100/70 ring-1 ring-inset ring-blue-300/80'
-                  : 'bg-orange-50/85 ring-1 ring-inset ring-orange-200/80'
-                : isUnread
-                  ? 'bg-emerald-50/90 hover:bg-emerald-100/80 ring-1 ring-inset ring-emerald-300/80'
+                : isSelected
+                  ? role === 'engineering'
+                    ? 'bg-sky-100/70 ring-1 ring-inset ring-blue-300/80'
+                    : 'bg-orange-50/85 ring-1 ring-inset ring-orange-200/80'
                   : 'bg-white/45 hover:bg-white/80';
 
           return (
@@ -324,11 +343,15 @@ export function MailSidebarList({
               )}
               <article
                 onClick={() => onSelectTicket(ticket.id)}
-                className={`group px-3.5 py-3 cursor-pointer transition-all space-y-1.5 ${unreadAccentBorder} ${rowSurfaceClass}`}
+                className={`group ${expanded ? 'px-4 sm:px-5 py-3.5' : 'px-3.5 py-3'} cursor-pointer transition-all space-y-1.5 ${rowSurfaceClass}`}
               >
                 {/* Row 1: Priority/Status Full Badges (Left) aligned horizontally with Date & Time (Right) */}
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                  <div
+                    className={`flex items-center gap-1.5 min-w-0 flex-wrap transition-opacity ${
+                      isInboxRead ? 'opacity-55' : ''
+                    }`}
+                  >
                     {/* Priority Full Badge (Kritis, Tinggi, Normal) */}
                     <span
                       title={`Prioritas: ${pMeta.fullLabel}`}
@@ -383,7 +406,11 @@ export function MailSidebarList({
                           : ticket.lastMessageAtMs
                       )}
                       className={`font-mono-tabular text-[0.65rem] whitespace-nowrap ${
-                        isUnread ? 'font-extrabold text-slate-900' : 'text-slate-400'
+                        isUnread
+                          ? 'font-extrabold text-emerald-950'
+                          : isInboxRead
+                            ? 'text-slate-400/75'
+                            : 'text-slate-400'
                       }`}
                     >
                       {formatPhaseDateTime(
@@ -447,11 +474,53 @@ export function MailSidebarList({
                 <p
                   title={ticket.rawText}
                   className={`text-xs leading-snug break-words ${
-                    isUnread ? 'font-extrabold text-slate-950' : 'font-bold text-slate-900'
+                    isUnread
+                      ? 'font-extrabold text-slate-950'
+                      : isInboxRead
+                        ? 'font-semibold text-slate-400'
+                        : 'font-bold text-slate-900'
                   }`}
                 >
                   {summaryTitle}
                 </p>
+
+                {/* Row 3 (Expanded full-screen list): Full message on 1 line (cutoff cleanly without wrapping) */}
+                {expanded && (() => {
+                  const fullMessageText = (
+                    role === 'produksi' && isInbox
+                      ? (ticket.status === 'solved'
+                          ? ticket.engSolution
+                          : ticket.status === 'need_info'
+                            ? ticket.revisionNote
+                            : '') || ticket.rawText
+                      : role === 'engineering' &&
+                          isInbox &&
+                          ticket.messageCount > 1 &&
+                          ticket.lastSenderRole === 'produksi' &&
+                          ticket.revisionReply.trim()
+                        ? ticket.revisionReply
+                        : ticket.rawText
+                  )
+                    .replace(/\s+/g, ' ')
+                    .trim();
+
+                  if (!fullMessageText) return null;
+
+                  return (
+                    <p
+                      title={fullMessageText}
+                      className={`text-xs truncate leading-relaxed ${
+                        isUnread
+                          ? 'font-medium text-slate-800'
+                          : isInboxRead
+                            ? 'text-slate-400/80'
+                            : 'text-slate-600'
+                      }`}
+                    >
+                      {fullMessageText}
+                    </p>
+                  );
+                })()}
               </article>
             </div>
           );

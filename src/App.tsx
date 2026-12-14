@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, LogOut } from 'lucide-react';
 import { ConfirmDeleteModal, DeleteConfirmRequest } from './components/ConfirmDeleteModal';
 import { EngineeringValidationModal } from './components/EngineeringValidationModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { IdleBulletinCard, IdleBulletinItem } from './components/IdleBulletinCard';
 import { InlineComposePanelHandle } from './components/InlineComposePanel';
 import { Lightbox } from './components/Lightbox';
 import { PortalGate } from './components/PortalGate';
@@ -57,6 +58,7 @@ import {
   matchesSmartQuery,
   PRIORITY_ORDER,
   saveWorkspaceDrafts,
+  summarizeComplaintTitle,
 } from './utils/ngflow';
 import {
   DesktopNotificationPermission,
@@ -70,6 +72,25 @@ import {
 
 const SESSION_STORAGE_KEY = 'ngflow_manual_code_session_v2';
 const CLIENT_ID_STORAGE_KEY = 'ngflow_client_id_v1';
+const IDLE_THRESHOLD_MS = 30_000;
+const RETURN_CATCHUP_WINDOW_MS = 1_500;
+
+function mergeBulletinItems(
+  existing: IdleBulletinItem[],
+  incoming: IdleBulletinItem[]
+): IdleBulletinItem[] {
+  const byId = new Map<string, IdleBulletinItem>();
+  existing.forEach((item) => byId.set(item.ticketId, item));
+  incoming.forEach((item) => {
+    const prev = byId.get(item.ticketId);
+    if (!prev || item.arrivedAtMs >= prev.arrivedAtMs) {
+      byId.set(item.ticketId, item);
+    }
+  });
+  return Array.from(byId.values())
+    .sort((a, b) => b.arrivedAtMs - a.arrivedAtMs)
+    .slice(0, 20);
+}
 
 function readPortalFromPath(pathname: string): Role | null {
   if (pathname.includes('/produksi')) return 'produksi';
@@ -200,6 +221,7 @@ export default function App() {
   const [desktopNotifEnabled, setDesktopNotifEnabled] = useState<boolean>(() =>
     loadDesktopNotificationEnabled()
   );
+  const [bulletinItems, setBulletinItems] = useState<IdleBulletinItem[]>([]);
 
   // Refs
   const importFileRef = useRef<HTMLInputElement>(null);
@@ -211,6 +233,11 @@ export default function App() {
   const prevInboxStateRef = useRef<
     Map<string, { lastMessageAtMs: number; unread: boolean; status: Ticket['status'] }>
   >(new Map());
+  const pendingBulletinRef = useRef<IdleBulletinItem[]>([]);
+  const isAwayRef = useRef(false);
+  const isIdleRef = useRef(false);
+  const lastReturnedAtMsRef = useRef(0);
+  const idleTimerRef = useRef<number | null>(null);
 
   const role: Role = session?.role || 'produksi';
   const sessionCode = session?.code || '';
@@ -354,6 +381,8 @@ export default function App() {
     readReceiptInFlight.current.clear();
     inboxBaselineSeededRef.current = false;
     prevInboxStateRef.current.clear();
+    pendingBulletinRef.current = [];
+    setBulletinItems([]);
 
     const unsubTickets = subscribeWorkspaceTickets(
       workspaceId,
@@ -445,11 +474,117 @@ export default function App() {
       });
   }, [workspaceId, sessionCode, role, activeThreadTicket, composeOpen]);
 
-  // Real-time Desktop Notifications when a new Inbox message arrives for Produksi or Engineering
+  // Track idle & tab/window leave state so new incoming mail is surfaced on a floating Mading card upon return
+  useEffect(() => {
+    if (!session || !workspace) {
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+      isAwayRef.current = false;
+      isIdleRef.current = false;
+      pendingBulletinRef.current = [];
+      setBulletinItems([]);
+      return;
+    }
+
+    const flushPendingBulletin = () => {
+      if (pendingBulletinRef.current.length === 0) return;
+      const queued = pendingBulletinRef.current;
+      pendingBulletinRef.current = [];
+      setBulletinItems((prev) => mergeBulletinItems(prev, queued));
+    };
+
+    const scheduleIdleTimer = () => {
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current);
+      }
+      idleTimerRef.current = window.setTimeout(() => {
+        isIdleRef.current = true;
+      }, IDLE_THRESHOLD_MS);
+    };
+
+    const markUserReturned = () => {
+      const wasAwayOrIdle = isAwayRef.current || isIdleRef.current;
+      isAwayRef.current = false;
+      isIdleRef.current = false;
+      if (wasAwayOrIdle) {
+        lastReturnedAtMsRef.current = Date.now();
+        flushPendingBulletin();
+      }
+      scheduleIdleTimer();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        markUserReturned();
+      } else {
+        isAwayRef.current = true;
+        if (idleTimerRef.current !== null) {
+          window.clearTimeout(idleTimerRef.current);
+          idleTimerRef.current = null;
+        }
+      }
+    };
+
+    const handleWindowBlur = () => {
+      isAwayRef.current = true;
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+    };
+
+    const handleWindowFocus = () => {
+      if (document.visibilityState === 'visible') {
+        markUserReturned();
+      }
+    };
+
+    const handleActivity = () => {
+      if (document.visibilityState !== 'visible') return;
+      markUserReturned();
+    };
+
+    isAwayRef.current = document.visibilityState !== 'visible' || !document.hasFocus();
+    isIdleRef.current = false;
+    if (!isAwayRef.current) {
+      scheduleIdleTimer();
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
+    window.addEventListener('mousemove', handleActivity, { passive: true });
+    window.addEventListener('mousedown', handleActivity, { passive: true });
+    window.addEventListener('keydown', handleActivity, { passive: true });
+    window.addEventListener('touchstart', handleActivity, { passive: true });
+    window.addEventListener('scroll', handleActivity, { passive: true });
+    window.addEventListener('wheel', handleActivity, { passive: true });
+
+    return () => {
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
+      window.removeEventListener('mousemove', handleActivity);
+      window.removeEventListener('mousedown', handleActivity);
+      window.removeEventListener('keydown', handleActivity);
+      window.removeEventListener('touchstart', handleActivity);
+      window.removeEventListener('scroll', handleActivity);
+      window.removeEventListener('wheel', handleActivity);
+    };
+  }, [session, workspace]);
+
+  // Real-time Desktop Notifications & Idle/Away Mading Bulletin when new Inbox messages arrive
   useEffect(() => {
     if (!workspaceId || !sessionCode || !ticketsLoaded) return;
 
     const activeList = tickets.filter((t) => !t.isDeleted);
+    const activeTicketMap = new Map(activeList.map((t) => [t.id, t]));
     const nextSnapshotMap = new Map<
       string,
       { lastMessageAtMs: number; unread: boolean; status: Ticket['status'] }
@@ -462,6 +597,26 @@ export default function App() {
         unread: isUnreadForMe,
         status: t.status,
       });
+    });
+
+    // Keep pending & visible bulletin items synced (remove items that were read or deleted)
+    const isStillUnreadForMe = (ticketId: string) => {
+      const t = activeTicketMap.get(ticketId);
+      if (!t) return false;
+      return role === 'engineering'
+        ? t.unreadForEng && t.lastSenderRole === 'produksi'
+        : t.unreadForProd && t.lastSenderRole === 'engineering';
+    };
+
+    if (pendingBulletinRef.current.length > 0) {
+      pendingBulletinRef.current = pendingBulletinRef.current.filter((item) =>
+        isStillUnreadForMe(item.ticketId)
+      );
+    }
+    setBulletinItems((prev) => {
+      if (prev.length === 0) return prev;
+      const filtered = prev.filter((item) => isStillUnreadForMe(item.ticketId));
+      return filtered.length === prev.length ? prev : filtered;
     });
 
     if (!inboxBaselineSeededRef.current) {
@@ -489,6 +644,7 @@ export default function App() {
         typeof document !== 'undefined' &&
         document.visibilityState === 'visible' &&
         document.hasFocus() &&
+        !isIdleRef.current &&
         activeThreadId === t.id &&
         !composeOpen;
 
@@ -499,7 +655,57 @@ export default function App() {
 
     prevInboxStateRef.current = nextSnapshotMap;
 
-    if (newlyArrived.length === 0 || !desktopNotifEnabled) return;
+    if (newlyArrived.length === 0) return;
+
+    // Surface incoming messages that arrived while screen was idle or away
+    const currentlyHiddenOrIdle =
+      isAwayRef.current ||
+      isIdleRef.current ||
+      (typeof document !== 'undefined' &&
+        (document.visibilityState !== 'visible' || !document.hasFocus()));
+    const withinReturnCatchup =
+      Date.now() - lastReturnedAtMsRef.current < RETURN_CATCHUP_WINDOW_MS;
+
+    if (currentlyHiddenOrIdle || withinReturnCatchup) {
+      const incomingItems: IdleBulletinItem[] = newlyArrived.map((t) => {
+        const senderRole: Role =
+          t.lastSenderRole || (role === 'engineering' ? 'produksi' : 'engineering');
+        const senderName =
+          t.lastSenderName ||
+          (senderRole === 'produksi' ? t.prodPic : t.engPic || 'Engineering');
+        const snippet = (
+          t.lastMessagePreview ||
+          (senderRole === 'engineering'
+            ? t.engSolution || t.revisionNote || t.rawText
+            : t.rawText) ||
+          'Pesan baru masuk.'
+        ).trim();
+
+        return {
+          ticketId: t.id,
+          senderName,
+          senderRole,
+          snippet,
+          summaryTitle: summarizeComplaintTitle(t.rawText, t.tags[0]),
+          priority: t.priority,
+          status: t.status,
+          assyNo: t.assyNo,
+          cctNo: t.cctNo,
+          arrivedAtMs: t.lastMessageAtMs,
+        };
+      });
+
+      if (currentlyHiddenOrIdle) {
+        pendingBulletinRef.current = mergeBulletinItems(
+          pendingBulletinRef.current,
+          incomingItems
+        );
+      } else {
+        setBulletinItems((prev) => mergeBulletinItems(prev, incomingItems));
+      }
+    }
+
+    if (!desktopNotifEnabled) return;
 
     playInboxChime();
 
@@ -631,6 +837,8 @@ export default function App() {
 
     readReceiptInFlight.current.clear();
     inboxBaselineSeededRef.current = false;
+    pendingBulletinRef.current = [];
+    setBulletinItems([]);
     setSession(switchedSession);
     saveStoredSession(switchedSession);
     setActiveView('mail');
@@ -658,6 +866,25 @@ export default function App() {
       ) {
         e.preventDefault();
         handleQuickSwitchRoleDemo();
+        return;
+      }
+
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.key.toLowerCase() === 'q' || e.code === 'KeyQ')
+      ) {
+        if (session && workspace && role === 'produksi') {
+          e.preventDefault();
+          setGlobalSearchOpen(false);
+          setShortcutsModalOpen(false);
+          setWorkspaceModalOpen(false);
+          setDeleteConfirmRequest(null);
+          setActiveView('mail');
+          setActiveDraft(null);
+          setComposeOpen(true);
+        }
         return;
       }
 
@@ -777,9 +1004,10 @@ export default function App() {
   ]);
 
   // Derived autocomplete histories
-  const { assyHistory, cctHistory, prodPicHistory, engPicHistory } = useMemo(() => {
+  const { assyHistory, cctHistory, wpHistory, prodPicHistory, engPicHistory } = useMemo(() => {
     const assySet = new Set<string>();
     const cctSet = new Set<string>();
+    const wpSet = new Set<string>();
     const prodSet = new Set<string>();
     const engSet = new Set<string>();
 
@@ -787,6 +1015,7 @@ export default function App() {
     for (const t of sortedByRecent) {
       if (t.assyNo) assySet.add(t.assyNo);
       if (t.cctNo) cctSet.add(t.cctNo);
+      if (t.wpNo) wpSet.add(t.wpNo);
       if (t.prodPic) prodSet.add(t.prodPic);
       if (t.engPic) engSet.add(t.engPic);
     }
@@ -794,6 +1023,7 @@ export default function App() {
     return {
       assyHistory: Array.from(assySet),
       cctHistory: Array.from(cctSet),
+      wpHistory: Array.from(wpSet),
       prodPicHistory: Array.from(prodSet),
       engPicHistory: Array.from(engSet),
     };
@@ -1209,6 +1439,8 @@ export default function App() {
     setMembers([]);
     setTickets([]);
     setTicketsLoaded(false);
+    pendingBulletinRef.current = [];
+    setBulletinItems([]);
     setAuthError(null);
     saveStoredSession(null);
     navigateTo(targetPath, true);
@@ -1219,9 +1451,15 @@ export default function App() {
     if (!session || !workspace) return;
     setMutating(true);
     try {
-      await loadSampleTicketsInFirestore(workspace.id, session.sessionId, session.code);
+      const count = await loadSampleTicketsInFirestore(
+        workspace.id,
+        session.sessionId,
+        session.code,
+        workspace.prodCode,
+        workspace.engCode
+      );
       setWorkspaceModalOpen(false);
-      showToast('2 pesan contoh berhasil ditambahkan.', 'success');
+      showToast(`${count} pesan contoh berhasil ditambahkan & disinkronkan ke Firebase.`, 'success');
     } catch {
       showToast('Gagal menambahkan data contoh.', 'error');
     } finally {
@@ -1286,6 +1524,10 @@ export default function App() {
     isRevision?: boolean;
   }) => {
     if (!session || !workspace || !activeThreadTicket || role !== 'engineering') return;
+    if (activeThreadTicket.status === 'solved') {
+      showToast('Masalah sudah berstatus Solved dan tidak dapat direvisi lagi.', 'warning');
+      return;
+    }
     setMutating(true);
     try {
       const { newPhotoId } = await requestTicketRevision(
@@ -1333,6 +1575,13 @@ export default function App() {
   }) => {
     if (!session || !workspace || !activeThreadTicket || role !== 'produksi') return;
     const wasSolved = activeThreadTicket.status === 'solved';
+    if (wasSolved && payload.isRevision) {
+      showToast(
+        'Masalah sudah berstatus Solved. Gunakan Balas Masalah lanjutan untuk mengirim kendala baru.',
+        'warning'
+      );
+      return;
+    }
     setMutating(true);
     try {
       const { newProdPhotoId } = await submitProductionClarification(
@@ -1375,6 +1624,10 @@ export default function App() {
     isRevision?: boolean;
   }) => {
     if (!session || !workspace || !activeThreadTicket || role !== 'engineering') return;
+    if (activeThreadTicket.status === 'solved') {
+      showToast('Masalah sudah berstatus Solved dan tidak dapat diedit atau direvisi lagi.', 'warning');
+      return;
+    }
     setMutating(true);
     try {
       const { newEngPhotoId } = await validateAndSolveTicket(
@@ -1790,6 +2043,7 @@ export default function App() {
           activeDraft={activeDraft}
           assyHistory={assyHistory}
           cctHistory={cctHistory}
+          wpHistory={wpHistory}
           prodPicHistory={prodPicHistory}
           defaultProdPic={defaultProdPic}
           submitting={mutating}
@@ -1883,6 +2137,20 @@ export default function App() {
       />
 
       <Lightbox lightbox={lightbox} onClose={() => setLightbox(null)} />
+
+      <IdleBulletinCard
+        items={bulletinItems}
+        role={role}
+        onOpenTicket={(ticketId) => {
+          pendingBulletinRef.current = [];
+          setBulletinItems([]);
+          handleOpenTicket(ticketId);
+        }}
+        onDismiss={() => {
+          pendingBulletinRef.current = [];
+          setBulletinItems([]);
+        }}
+      />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </>

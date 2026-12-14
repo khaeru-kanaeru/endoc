@@ -1,6 +1,7 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Camera,
   ExternalLink,
   FileEdit,
@@ -8,7 +9,6 @@ import {
   Save,
   Send,
   Trash2,
-  X,
 } from 'lucide-react';
 import { DraftItem, Ticket, TicketPriority, ToastType } from '../types/ngflow';
 import {
@@ -19,6 +19,7 @@ import {
   PRIORITY_META,
   TAG_RULES,
 } from '../utils/ngflow';
+import { HistoryFilterInput } from './HistoryFilterInput';
 import { TicketStatusMarker } from './TicketStatusMarker';
 
 export interface InlineComposePanelHandle {
@@ -32,6 +33,7 @@ interface InlineComposePanelProps {
   existingTickets: Ticket[];
   assyHistory: string[];
   cctHistory: string[];
+  wpHistory: string[];
   prodPicHistory: string[];
   defaultProdPic: string;
   submitting: boolean;
@@ -79,7 +81,8 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       existingTickets,
       assyHistory,
       cctHistory,
-      prodPicHistory: _prodPicHistory,
+      wpHistory,
+      prodPicHistory,
       defaultProdPic,
       submitting,
       onCancel,
@@ -108,6 +111,10 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     const pendingAfterCloseRef = useRef<(() => void) | null>(null);
 
     const assyInputRef = useRef<HTMLInputElement>(null);
+    const cctInputRef = useRef<HTMLInputElement>(null);
+    const wpInputRef = useRef<HTMLInputElement>(null);
+    const prodPicInputRef = useRef<HTMLInputElement>(null);
+    const tagSelectRef = useRef<HTMLSelectElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -296,7 +303,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       const cleanText = rawText.trim();
 
       if (!cleanAssy || !cleanCct || !cleanWp) {
-        onShowToast('No. Assy, No. CCT, dan Work Point (WP) wajib diisi.', 'warning');
+        onShowToast('No. Assy, No. CCT, dan WP wajib diisi.', 'warning');
         return;
       }
       if (!cleanPic || !cleanText) {
@@ -322,8 +329,25 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     return (
       <div className="h-full flex flex-col bg-transparent border-t-2 border-t-orange-400 relative">
         {/* Inline Composer Header */}
-        <div className="px-5 py-3.5 bg-orange-50/55 backdrop-blur-md border-b border-orange-200/60 flex items-center justify-between gap-3 flex-wrap shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 bg-orange-50/55 backdrop-blur-md border-b border-orange-200/60 flex items-center justify-between gap-3 flex-wrap shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => requestClose(onCancel)}
+              disabled={submitting}
+              title="Kembali ke daftar pesan (Esc)"
+              aria-label="Kembali ke daftar pesan (Esc)"
+              className="h-9 px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-white/85 border border-slate-200/90 rounded-xl hover:bg-white hover:text-slate-900 cursor-pointer shrink-0 shadow-2xs transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Kembali</span>
+              <kbd
+                aria-hidden="true"
+                className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-bold text-slate-500 bg-slate-100/90 border border-slate-200/90 rounded-md leading-none select-none"
+              >
+                Esc
+              </kbd>
+            </button>
             <span className="text-sm sm:text-base font-extrabold text-orange-950">
               {activeDraft ? 'Lanjutkan Draf Laporan NG' : 'Input Pesan NG Baru'}
             </span>
@@ -342,15 +366,6 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
               <span>Draf ({draftsCount})</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => requestClose(onCancel)}
-              disabled={submitting}
-              title="Tutup Form Input (Esc)"
-              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-white/80 rounded-xl cursor-pointer transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
         </div>
 
@@ -366,60 +381,50 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
               <label htmlFor="inlineAssyNo" className="block text-xs font-bold text-slate-900 mb-1">
                 No. Assy <span className="text-red-600">*</span>
               </label>
-              <input
+              <HistoryFilterInput
                 ref={assyInputRef}
                 id="inlineAssyNo"
-                type="text"
-                list="inlineAssyHistoryList"
                 value={assyNo}
-                onChange={(e) => setAssyNo(e.target.value)}
-                placeholder="82111-0K240"
+                onChange={setAssyNo}
+                options={assyHistory}
                 maxLength={60}
                 required
-                className="w-full px-3 py-2 font-mono-tabular text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
+                mono
+                onAfterSelect={() => cctInputRef.current?.focus()}
               />
-              <datalist id="inlineAssyHistoryList">
-                {assyHistory.slice(0, 20).map((item) => (
-                  <option key={item} value={item} />
-                ))}
-              </datalist>
             </div>
 
             <div>
               <label htmlFor="inlineCctNo" className="block text-xs font-bold text-slate-900 mb-1">
                 No. CCT <span className="text-red-600">*</span>
               </label>
-              <input
+              <HistoryFilterInput
+                ref={cctInputRef}
                 id="inlineCctNo"
-                type="text"
-                list="inlineCctHistoryList"
                 value={cctNo}
-                onChange={(e) => setCctNo(e.target.value)}
-                placeholder="CCT-102B"
+                onChange={setCctNo}
+                options={cctHistory}
                 maxLength={60}
                 required
-                className="w-full px-3 py-2 font-mono-tabular text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
+                mono
+                onAfterSelect={() => wpInputRef.current?.focus()}
               />
-              <datalist id="inlineCctHistoryList">
-                {cctHistory.slice(0, 20).map((item) => (
-                  <option key={item} value={item} />
-                ))}
-              </datalist>
             </div>
 
             <div>
               <label htmlFor="inlineWpNo" className="block text-xs font-bold text-slate-900 mb-1">
-                Work Point (WP) <span className="text-red-600">*</span>
+                WP <span className="text-red-600">*</span>
               </label>
-              <input
+              <HistoryFilterInput
+                ref={wpInputRef}
                 id="inlineWpNo"
-                type="text"
                 value={wpNo}
-                onChange={(e) => setWpNo(e.target.value)}
-                placeholder="WP-04"
+                onChange={setWpNo}
+                options={wpHistory}
                 maxLength={40}
                 required
-                className="w-full px-3 py-2 font-mono-tabular text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
+                mono
+                onAfterSelect={() => prodPicInputRef.current?.focus()}
               />
             </div>
           </div>
@@ -464,14 +469,15 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
               >
                 PIC Pelapor <span className="text-red-600">*</span>
               </label>
-              <input
+              <HistoryFilterInput
+                ref={prodPicInputRef}
                 id="inlineProdPic"
-                type="text"
                 value={prodPic}
-                onChange={(e) => setProdPic(e.target.value)}
+                onChange={setProdPic}
+                options={defaultProdPic ? [defaultProdPic, ...prodPicHistory] : prodPicHistory}
                 maxLength={80}
                 required
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
+                onAfterSelect={() => tagSelectRef.current?.focus()}
               />
             </div>
 
@@ -483,6 +489,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                 Tag Judul Masalah
               </label>
               <select
+                ref={tagSelectRef}
                 id="inlineTagSelect"
                 value={manualTag}
                 onChange={(e) => setManualTag(e.target.value)}
@@ -545,7 +552,6 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
               maxLength={2000}
-              placeholder="Tulis detail temuan NG, deviasi dimensi/material, atau kondisi di line produksi..."
               required
               className="w-full flex-1 px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 leading-relaxed resize-y focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
             />

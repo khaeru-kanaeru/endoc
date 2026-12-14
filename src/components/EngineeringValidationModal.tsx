@@ -1,10 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
-  ArrowLeft,
   Camera,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Cpu,
@@ -14,7 +11,6 @@ import {
   Maximize2,
   MessageSquareWarning,
   Paperclip,
-  Pencil,
   Send,
   Tag,
   Trash2,
@@ -78,7 +74,7 @@ export function EngineeringValidationModal({
   onSendEngReplyNeedInfo,
   onShowToast,
 }: EngineeringValidationModalProps) {
-  const [step, setStep] = useState<'draft' | 'confirm_fullscreen'>('draft');
+  const [picConfirmOpen, setPicConfirmOpen] = useState(false);
   const [actionMode, setActionMode] = useState<'solution' | 'need_info'>('solution');
   const [engPic, setEngPic] = useState(defaultEngPic);
   const [body, setBody] = useState('');
@@ -121,7 +117,7 @@ export function EngineeringValidationModal({
   // Initialize modal state when opened
   useEffect(() => {
     if (!open || !ticket) return;
-    setStep('draft');
+    setPicConfirmOpen(false);
     const latestEng =
       activeRound && activeRound.engMessages.length > 0
         ? activeRound.engMessages[activeRound.engMessages.length - 1]
@@ -149,17 +145,36 @@ export function EngineeringValidationModal({
     setPhotoPreview(null);
     setKeepExistingPhoto(true);
     setShowEarlierRounds(false);
+
+    const focusTimer = window.setTimeout(() => {
+      bodyTextareaRef.current?.focus();
+    }, 60);
+    return () => window.clearTimeout(focusTimer);
   }, [open, ticket?.id]);
 
-  // Focus & select PIC input when entering Step 2 (full-screen confirmation)
+  // Focus & select PIC input when the separate floating PIC confirmation modal opens
   useEffect(() => {
-    if (!open || step !== 'confirm_fullscreen') return;
+    if (!open || !picConfirmOpen) return;
     const timer = window.setTimeout(() => {
       picConfirmInputRef.current?.focus();
       picConfirmInputRef.current?.select();
     }, 60);
     return () => window.clearTimeout(timer);
-  }, [open, step]);
+  }, [open, picConfirmOpen]);
+
+  // Allow Escape to close the floating PIC confirmation modal without closing everything behind it
+  useEffect(() => {
+    if (!open || !picConfirmOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPicConfirmOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc, true);
+    return () => window.removeEventListener('keydown', handleEsc, true);
+  }, [open, picConfirmOpen, submitting]);
 
   // Ensure incoming round photos (both Prod and Eng) are loaded
   useEffect(() => {
@@ -207,9 +222,9 @@ export function EngineeringValidationModal({
 
   const allPresetTags = useMemo(() => [...TAG_RULES.map((r) => r.tag), FALLBACK_TAG], []);
 
-  if (!open || !ticket || !activeRound) return null;
+  if (!open || !ticket || !activeRound || ticket.status === 'solved') return null;
 
-  const isSolved = ticket.status === 'solved';
+  const isSolved = false;
   const pMeta = PRIORITY_META[ticket.priority];
   const primaryTag = tags[0] || FALLBACK_TAG;
 
@@ -274,8 +289,8 @@ export function EngineeringValidationModal({
     }
   };
 
-  // Step 1 -> Step 2 (Open Full-Screen Side-by-Side Comparison & PIC Confirmation Modal)
-  const handleProceedToConfirm = (e: React.FormEvent) => {
+  // Validate body and open separate floating PIC confirmation modal
+  const handleOpenPicConfirm = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanBody = body.trim();
     if (!cleanBody) {
@@ -283,10 +298,10 @@ export function EngineeringValidationModal({
       bodyTextareaRef.current?.focus();
       return;
     }
-    setStep('confirm_fullscreen');
+    setPicConfirmOpen(true);
   };
 
-  // Step 2 -> Final Submit to Firestore after PIC input & full-screen comparison
+  // Floating Confirmation Modal -> Final Submit to Firestore after PIC input
   const handleFinalConfirmSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanPic = engPic.trim();
@@ -298,7 +313,8 @@ export function EngineeringValidationModal({
     }
     if (!cleanBody) {
       onShowToast('Isi pesan/solusi tidak boleh kosong.', 'error');
-      setStep('draft');
+      setPicConfirmOpen(false);
+      bodyTextareaRef.current?.focus();
       return;
     }
 
@@ -325,23 +341,19 @@ export function EngineeringValidationModal({
         isRevision: isRevisingSentEngAnswer,
       });
     }
+    setPicConfirmOpen(false);
     onClose();
   };
 
-  // ===========================================================================
-  // STEP 2: FULL-SCREEN RE-CONFIRMATION & SIDE-BY-SIDE COMPARISON MODAL
-  //         (ROW-SYNCHRONIZED 2-COLUMN GRID + HIGHLIGHTED PIC INPUT)
-  // ===========================================================================
-  if (step === 'confirm_fullscreen') {
-    const isNeedInfoAction = actionMode === 'need_info' && !isSolved;
-    const isPicFilled = Boolean(engPic.trim());
+  const isNeedInfoAction = actionMode === 'need_info' && !isSolved;
 
-    return (
+  return (
+    <>
       <div
         className="fixed inset-0 bg-slate-900/65 backdrop-blur-md z-120 flex flex-col p-2 sm:p-4 lg:p-5 overflow-hidden"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="engFullscreenConfirmTitle"
+        aria-labelledby="engValidationComparisonTitle"
       >
         <div className="w-full h-full max-w-[1680px] mx-auto glass-panel rounded-2xl overflow-hidden shadow-2xl animate-modal-enter flex flex-col border border-white/90">
           {/* Top Full-Screen Header Bar */}
@@ -349,11 +361,13 @@ export function EngineeringValidationModal({
             <div className="flex items-center gap-2.5 flex-wrap min-w-0">
               <span className="px-2.5 py-1 text-xs font-extrabold text-blue-900 bg-white/90 border border-blue-200/90 rounded-lg inline-flex items-center gap-1.5 shadow-2xs">
                 <Maximize2 className="w-3.5 h-3.5 text-blue-600" />
-                Konfirmasi Ulang & Komparasi Layar Penuh
+                {isRevisingSentEngAnswer
+                  ? 'Edit & Komparasi Layar Penuh'
+                  : 'Validasi & Komparasi Layar Penuh'}
               </span>
 
               <h2
-                id="engFullscreenConfirmTitle"
+                id="engValidationComparisonTitle"
                 className="font-mono-tabular text-sm sm:text-base font-extrabold text-slate-900"
               >
                 {ticket.assyNo} · {ticket.cctNo}
@@ -381,30 +395,21 @@ export function EngineeringValidationModal({
               </span>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => setStep('draft')}
-                className="px-3.5 py-1.5 text-xs font-bold text-slate-800 bg-white/90 border border-slate-300/90 rounded-xl hover:bg-white cursor-pointer inline-flex items-center gap-1.5 shadow-2xs transition-colors"
-              >
-                <Pencil className="w-3.5 h-3.5 text-blue-600" />
-                <span>Kembali & Edit Jawaban</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={onClose}
-                aria-label="Tutup konfirmasi"
-                className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-white/80 rounded-xl cursor-pointer transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                setPicConfirmOpen(false);
+                onClose();
+              }}
+              aria-label="Tutup modal validasi"
+              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-white/80 rounded-xl cursor-pointer transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          {/* ROW 1: SYNCHRONIZED 2-COLUMN HEADERS (100% FLUSH HEIGHT) */}
+          {/* SYNCHRONIZED 2-COLUMN HEADERS */}
           <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 shrink-0">
             {/* Left Header: Produksi */}
             <div className="px-5 h-11 bg-orange-50/85 border-t-2 border-t-orange-400 border-b border-b-orange-200/80 flex items-center justify-between gap-2">
@@ -421,32 +426,55 @@ export function EngineeringValidationModal({
               </span>
             </div>
 
-            {/* Right Header: Engineering */}
+            {/* Right Header: Engineering + Mode Switcher */}
             <div className="px-5 h-11 bg-sky-50/85 border-t-2 border-t-blue-500 border-b border-b-blue-200/80 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Cpu className="w-4 h-4 text-blue-700 shrink-0" />
                 <span className="text-xs sm:text-sm font-extrabold text-blue-950 truncate">
-                  Kolom Engineering · Preview Jawaban & Lampiran #{activeRound.roundNumber}
+                  Kolom Engineering · Edit Jawaban & Lampiran #{activeRound.roundNumber}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setStep('draft')}
-                className="px-2.5 py-1 text-xs font-bold text-blue-800 bg-white/95 border border-blue-200 rounded-lg hover:bg-white cursor-pointer inline-flex items-center gap-1 shrink-0"
-              >
-                <Pencil className="w-3 h-3" />
-                Edit Jawaban
-              </button>
+
+              {!isSolved && (
+                <div className="flex items-center gap-1 p-0.5 bg-white/90 border border-blue-200 rounded-xl shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleModeSwitch('solution')}
+                    className={`px-2.5 py-1 text-[0.7rem] font-bold rounded-lg cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                      actionMode === 'solution'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Check className="w-3 h-3" />
+                    Solusi & Solve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleModeSwitch('need_info')}
+                    className={`px-2.5 py-1 text-[0.7rem] font-bold rounded-lg cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                      actionMode === 'need_info'
+                        ? 'bg-amber-600 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <MessageSquareWarning className="w-3 h-3" />
+                    Minta Info
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* SCROLLABLE SYNCHRONIZED COMPARISON BODY (ROW 2: TEXT CARDS + ROW 3: IMAGE FRAMES) */}
-          <div className="flex-1 overflow-y-auto flex flex-col bg-white/40">
-            {/* ROW 2: SIDE-BY-SIDE MESSAGE CARDS (EQUAL HEIGHT, SEJAJAR KIRI & KANAN) */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 border-b border-slate-200/80 items-stretch shrink-0">
-              {/* Left Cell: Production Message Card(s) */}
-              <div className="p-4 sm:p-5 bg-orange-50/25 flex flex-col">
-                <div className="flex-1 flex flex-col gap-3">
+          {/* UNIFIED SIDE-BY-SIDE COMPARISON & EDITING BODY */}
+          <form
+            onSubmit={handleOpenPicConfirm}
+            className="flex-1 flex flex-col min-h-0 overflow-hidden"
+          >
+            <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 bg-white/55 items-stretch">
+              {/* LEFT COLUMN: KELUHAN PRODUKSI + COMPACT ATTACHMENT */}
+              <div className="p-5 sm:p-6 bg-orange-50/15 flex flex-col justify-between gap-5">
+                <div className="space-y-4">
                   {activeRound.prodMessages.map((msg, idx) => {
                     const hasMultipleProd = activeRound.prodMessages.length > 1;
                     const isLatestProd = idx === activeRound.prodMessages.length - 1;
@@ -461,60 +489,147 @@ export function EngineeringValidationModal({
                     return (
                       <div
                         key={msg.id}
-                        className={`rounded-2xl p-4 flex flex-col justify-between gap-2.5 transition-all ${
-                          isLatestProd ? 'flex-1' : ''
-                        } ${
-                          hasMultipleProd && !isLatestProd
-                            ? 'bg-white/65 border border-orange-200/75 opacity-85'
-                            : 'bg-white/95 border-2 border-orange-300/90 shadow-xs'
-                        }`}
+                        className={`space-y-2 ${
+                          idx > 0 ? 'pt-4 border-t border-orange-200/60' : ''
+                        } ${hasMultipleProd && !isLatestProd ? 'opacity-70' : ''}`}
                       >
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span
-                                className={`px-2 py-0.5 text-[0.7rem] font-extrabold rounded-md ${
-                                  hasMultipleProd
-                                    ? isLatestProd
-                                      ? 'bg-orange-600 text-white'
-                                      : 'bg-slate-200 text-slate-700'
-                                    : 'bg-orange-100 text-orange-900'
-                                }`}
-                              >
-                                {revisionLabel}
-                              </span>
-                              <span className="font-bold text-slate-900">{msg.senderName}</span>
-                            </div>
-                            <span className="font-mono-tabular text-[0.7rem] text-slate-500">
-                              {formatDateTime(msg.sentAtMs)}
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`px-2 py-0.5 text-[0.7rem] font-extrabold rounded-md ${
+                                hasMultipleProd
+                                  ? isLatestProd
+                                    ? 'bg-orange-600 text-white'
+                                    : 'bg-slate-200 text-slate-700'
+                                  : 'bg-orange-100 text-orange-900'
+                              }`}
+                            >
+                              {revisionLabel}
                             </span>
+                            <span className="font-bold text-slate-900">{msg.senderName}</span>
                           </div>
-
-                          <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed break-words">
-                            {msg.body}
-                          </p>
-                        </div>
-
-                        <div className="pt-2 border-t border-orange-100/90 flex items-center justify-between gap-2 text-[0.7rem] text-slate-500">
-                          <span>
-                            Assy: <strong className="text-slate-700">{ticket.assyNo}</strong> · CCT:{' '}
-                            <strong className="text-slate-700">{ticket.cctNo}</strong>
-                          </span>
-                          <span className={`font-bold ${pMeta.textClass}`}>
-                            Prioritas: {pMeta.shortLabel}
+                          <span className="font-mono-tabular text-[0.7rem] text-slate-500">
+                            {formatDateTime(msg.sentAtMs)}
                           </span>
                         </div>
+
+                        <p className="text-sm sm:text-[0.95rem] text-slate-900 whitespace-pre-wrap leading-relaxed break-words">
+                          {msg.body}
+                        </p>
                       </div>
                     );
                   })}
+
+                  {/* Collapsible Earlier Solved Rounds Reference */}
+                  {earlierRounds.length > 0 && (
+                    <div className="pt-3 border-t border-orange-200/50">
+                      <button
+                        type="button"
+                        onClick={() => setShowEarlierRounds((v) => !v)}
+                        className="text-xs font-bold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {showEarlierRounds ? (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        )}
+                        <span>Riwayat {earlierRounds.length} Masalah Sebelumnya</span>
+                      </button>
+
+                      {showEarlierRounds && (
+                        <div className="mt-2.5 space-y-2.5">
+                          {earlierRounds.map((er) => (
+                            <div
+                              key={er.roundNumber}
+                              className="pt-2 border-t border-slate-200/70 text-xs space-y-1"
+                            >
+                              <div className="font-bold text-slate-700">
+                                Masalah #{er.roundNumber} (Solved)
+                              </div>
+                              {er.prodMessages[0] && (
+                                <p className="text-slate-600 line-clamp-2">
+                                  <strong className="text-orange-800">Produksi:</strong>{' '}
+                                  {er.prodMessages[0].body}
+                                </p>
+                              )}
+                              {er.solutionMessage && (
+                                <p className="text-slate-600 line-clamp-2">
+                                  <strong className="text-blue-800">Solusi #{er.roundNumber}:</strong>{' '}
+                                  {er.solutionMessage.body}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Compact Production Attachment Preview */}
+                <div className="pt-3 border-t border-orange-200/50 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+                    <span className="font-bold text-orange-950 inline-flex items-center gap-1.5">
+                      <Paperclip className="w-3.5 h-3.5 text-orange-600" />
+                      Lampiran Produksi
+                    </span>
+                    <span className="text-[0.7rem] text-slate-500">
+                      Assy <strong className="text-slate-700">{ticket.assyNo}</strong> · CCT{' '}
+                      <strong className="text-slate-700">{ticket.cctNo}</strong>
+                    </span>
+                  </div>
+
+                  {latestProdPhotoMsg?.hasPhoto ? (
+                    latestProdPhotoSrc ? (
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={latestProdPhotoSrc}
+                          referrerPolicy="no-referrer"
+                          alt={`Lampiran Produksi ${ticket.assyNo}`}
+                          onClick={() =>
+                            onZoomImage(
+                              latestProdPhotoSrc,
+                              `Lampiran Produksi #${activeRound.roundNumber} (${ticket.assyNo})`
+                            )
+                          }
+                          className="block max-h-[96px] max-w-[160px] object-contain rounded-lg bg-slate-950 cursor-zoom-in shrink-0"
+                        />
+                        <div className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onZoomImage(
+                                latestProdPhotoSrc,
+                                `Lampiran Produksi #${activeRound.roundNumber} (${ticket.assyNo})`
+                              )
+                            }
+                            className="text-xs font-bold text-orange-800 hover:underline cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Klik gambar untuk perbesar
+                          </button>
+                          <p className="text-[0.7rem] text-slate-500">
+                            Lampiran tetap ringkas agar fokus teks keluhan tetap jelas.
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">Memuat gambar lampiran Produksi...</p>
+                    )
+                  ) : (
+                    <p className="text-xs text-slate-400">
+                      Tidak ada foto lampiran Produksi pada putaran ini.
+                    </p>
+                  )}
                 </div>
               </div>
 
-              {/* Right Cell: Engineering Draft / Revision Preview Card(s) */}
-              <div className="p-4 sm:p-5 bg-sky-50/25 flex flex-col">
-                <div className="flex-1 flex flex-col gap-3">
+              {/* RIGHT COLUMN: DIRECT ENGINEERING EDITOR + COMPACT ATTACHMENT */}
+              <div className="p-5 sm:p-6 bg-sky-50/15 flex flex-col justify-between gap-4">
+                <div className="flex-1 flex flex-col gap-4">
+                  {/* Previous Sent Engineering Answer Reference (when revising) */}
                   {latestEngMsgInRound && (
-                    <div className="rounded-2xl p-4 bg-white/65 border border-blue-200/75 space-y-2 opacity-85">
+                    <div className="pb-4 border-b border-blue-200/60 space-y-1.5 opacity-75">
                       <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="px-2 py-0.5 text-[0.7rem] font-extrabold rounded-md bg-slate-200 text-slate-700 inline-flex items-center gap-1">
@@ -541,279 +656,231 @@ export function EngineeringValidationModal({
                     </div>
                   )}
 
-                  {/* Drafted Answer about to be sent (Setelah Revisi or Jawaban Baru) */}
-                  <div className="flex-1 rounded-2xl p-4 bg-white/95 border-2 border-blue-400/90 shadow-xs flex flex-col justify-between gap-2.5">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="px-2.5 py-0.5 text-[0.7rem] font-extrabold rounded-md bg-blue-600 text-white">
-                            {isRevisingSentEngAnswer
-                              ? 'Setelah Revisi (Akan Dikirim)'
-                              : 'Preview Jawaban Baru (Akan Dikirim)'}
-                          </span>
-                          <span
-                            className={`font-bold ${
-                              isPicFilled ? 'text-blue-900' : 'text-amber-700'
-                            }`}
-                          >
-                            {isPicFilled
-                              ? `PIC: ${engPic.trim()}`
-                              : '⚠ Isi PIC di kotak bawah sebelum kirim'}
-                          </span>
-                        </div>
-                        <span
-                          className={`font-bold ${
-                            isNeedInfoAction ? 'text-amber-700' : 'text-emerald-700'
-                          }`}
-                        >
-                          {isNeedInfoAction ? 'Permintaan Info' : 'Solusi Final (Solved)'}
-                        </span>
-                      </div>
-
-                      <p className="text-sm text-slate-900 whitespace-pre-wrap leading-relaxed break-words">
-                        {body.trim()}
-                      </p>
+                  {/* Direct Answer Textarea */}
+                  <div className="flex-1 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <label
+                        htmlFor="modalEngBody"
+                        className="text-xs font-extrabold text-slate-900"
+                      >
+                        {isNeedInfoAction
+                          ? isRevisingSentEngAnswer
+                            ? 'Revisi Pesan Permintaan Info'
+                            : 'Pesan Permintaan Info ke Produksi'
+                          : isRevisingSentEngAnswer
+                            ? `Revisi Solusi Teknis & Validasi #${activeRound.roundNumber}`
+                            : `Solusi Teknis & Validasi #${activeRound.roundNumber}`}{' '}
+                        <span className="text-red-600">*</span>
+                      </label>
+                      <span
+                        className={`text-xs font-bold ${
+                          isNeedInfoAction ? 'text-amber-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {isNeedInfoAction ? 'Permintaan Info' : 'Solusi Final (Solved)'}
+                      </span>
                     </div>
 
-                    {!isNeedInfoAction ? (
-                      <div className="pt-2 border-t border-slate-100 flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[0.7rem] font-bold text-slate-500">Kategori:</span>
-                        {tags.map((t, idx) => (
-                          <span
-                            key={`${t}-${idx}`}
-                            className="px-2 py-0.5 text-[0.7rem] font-bold bg-sky-50 text-blue-900 border border-blue-200/80 rounded-md"
-                          >
-                            {t}
+                    <textarea
+                      ref={bodyTextareaRef}
+                      id="modalEngBody"
+                      rows={8}
+                      value={body}
+                      onChange={(e) => setBody(e.target.value)}
+                      maxLength={isNeedInfoAction ? 1000 : 2900}
+                      required
+                      className="w-full flex-1 min-h-[180px] px-4 py-3 text-sm sm:text-[0.95rem] border border-slate-300/90 rounded-xl bg-white/95 text-slate-900 leading-relaxed resize-y focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                    />
+
+                    {/* Category Tags Selector */}
+                    {actionMode === 'solution' ? (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[0.72rem] font-bold text-slate-600">
+                            Kategori Solusi:
                           </span>
-                        ))}
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              aria-label="Kategori Tag"
+                              value={allPresetTags.includes(primaryTag) ? primaryTag : FALLBACK_TAG}
+                              onChange={(e) => handlePrimaryTagChange(e.target.value)}
+                              className="px-2.5 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-800 cursor-pointer"
+                            >
+                              {allPresetTags.map((t) => (
+                                <option key={t} value={t}>
+                                  {t}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => setShowTagEditor((v) => !v)}
+                              className="px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <Tag className="w-3.5 h-3.5" />
+                              <span>({tags.length})</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {showTagEditor && (
+                          <div className="p-3 bg-white/90 border border-slate-200 rounded-xl space-y-2">
+                            <div className="flex flex-wrap gap-1.5">
+                              {tags.map((t, idx) => (
+                                <span
+                                  key={`${t}-${idx}`}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-md text-blue-800"
+                                >
+                                  {t}
+                                  <button
+                                    type="button"
+                                    onClick={() => removeTagAt(idx)}
+                                    className="text-slate-400 hover:text-red-600 cursor-pointer font-bold"
+                                  >
+                                    &times;
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                            <div className="flex gap-1.5">
+                              <input
+                                type="text"
+                                value={customTag}
+                                onChange={(e) => setCustomTag(e.target.value)}
+                                maxLength={60}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    addTag(customTag);
+                                    setCustomTag('');
+                                  }
+                                }}
+                                className="flex-1 px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  addTag(customTag);
+                                  setCustomTag('');
+                                }}
+                                className="px-2.5 py-1 text-xs font-semibold bg-slate-100 border border-slate-300 rounded-lg cursor-pointer"
+                              >
+                                + Tambah
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ) : (
-                      <div className="pt-2 border-t border-slate-100 text-[0.7rem] text-amber-800 font-semibold">
+                      <p className="text-[0.72rem] text-amber-800 font-semibold">
                         Status pesan akan berubah menjadi Perlu Info di Kotak Masuk Produksi.
-                      </div>
+                      </p>
                     )}
                   </div>
                 </div>
-              </div>
-            </div>
 
-            {/* ROW 3: SIDE-BY-SIDE ATTACHMENT IMAGE COMPARISON (100% SEJAJAR KIRI & KANAN) */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 flex-1 items-stretch">
-              {/* Left Image Cell: Lampiran Produksi */}
-              <div className="p-4 sm:p-5 bg-orange-50/15 flex flex-col">
-                <div className="h-7 mb-2.5 flex items-center justify-between gap-2 text-xs shrink-0">
-                  <span className="font-extrabold text-orange-950 inline-flex items-center gap-1.5">
-                    <Paperclip className="w-3.5 h-3.5 text-orange-600" />
-                    Gambar Lampiran Produksi
-                  </span>
-                  {latestProdPhotoSrc && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onZoomImage(
-                          latestProdPhotoSrc,
-                          `Lampiran Produksi #${activeRound.roundNumber} (${ticket.assyNo})`
-                        )
-                      }
-                      className="text-xs font-bold text-orange-800 hover:underline cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Perbesar Gambar
-                    </button>
-                  )}
-                </div>
-
-                {latestProdPhotoMsg?.hasPhoto ? (
-                  latestProdPhotoSrc ? (
-                    <div
-                      onClick={() =>
-                        onZoomImage(
-                          latestProdPhotoSrc,
-                          `Lampiran Produksi #${activeRound.roundNumber} (${ticket.assyNo})`
-                        )
-                      }
-                      className="flex-1 h-[320px] lg:h-[360px] w-full rounded-2xl bg-slate-950/95 border-2 border-white/90 shadow-sm p-2.5 flex items-center justify-center cursor-zoom-in overflow-hidden"
-                    >
-                      <img
-                        src={latestProdPhotoSrc}
-                        referrerPolicy="no-referrer"
-                        alt={`Lampiran Produksi ${ticket.assyNo}`}
-                        className="max-h-full max-w-full object-contain rounded-lg"
-                      />
-                    </div>
-                  ) : (
-                    <div className="flex-1 h-[320px] lg:h-[360px] w-full rounded-2xl bg-white/60 border border-dashed border-orange-300 flex items-center justify-center text-xs text-slate-500">
-                      Memuat gambar lampiran Produksi...
-                    </div>
-                  )
-                ) : (
-                  <div className="flex-1 h-[320px] lg:h-[360px] w-full rounded-2xl bg-white/65 border-2 border-dashed border-orange-200/90 flex flex-col items-center justify-center p-6 text-center">
-                    <p className="text-xs font-bold text-slate-700">
-                      Tidak Ada Foto Lampiran Produksi
-                    </p>
-                    <p className="text-[0.72rem] text-slate-500 mt-1">
-                      Produksi tidak melampirkan foto pada putaran masalah ini.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Right Image Cell: Lampiran Engineering */}
-              <div className="p-4 sm:p-5 bg-sky-50/15 flex flex-col">
-                <div className="h-7 mb-2.5 flex items-center justify-between gap-2 text-xs shrink-0">
-                  <span className="font-extrabold text-blue-950 inline-flex items-center gap-1.5">
-                    <Paperclip className="w-3.5 h-3.5 text-blue-600" />
-                    Gambar Lampiran Engineering
-                  </span>
-                  <div className="flex items-center gap-3">
-                    {effectiveEngPhotoSrc && (
+                {/* Compact Engineering Attachment Preview */}
+                <div className="pt-3 border-t border-blue-200/50 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-blue-950 inline-flex items-center gap-1.5">
+                      <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                      Lampiran Engineering
+                    </span>
+                    <div className="flex items-center gap-3">
                       <button
                         type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="text-xs font-bold text-slate-700 hover:text-blue-700 cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        {effectiveEngPhotoSrc ? 'Ganti Foto' : 'Tambah Foto (Ctrl+V)'}
+                      </button>
+                      {effectiveEngPhotoSrc && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPhotoPreview(null);
+                            setKeepExistingPhoto(false);
+                          }}
+                          className="text-xs font-bold text-red-600 hover:underline cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {effectiveEngPhotoSrc ? (
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={effectiveEngPhotoSrc}
+                        referrerPolicy="no-referrer"
+                        alt={`Preview Lampiran Engineering ${ticket.assyNo}`}
                         onClick={() =>
                           onZoomImage(
                             effectiveEngPhotoSrc,
                             `Preview Lampiran Engineering #${activeRound.roundNumber} (${ticket.assyNo})`
                           )
                         }
-                        className="text-xs font-bold text-blue-800 hover:underline cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        Perbesar Gambar
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="text-xs font-bold text-slate-700 hover:text-blue-700 cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      {effectiveEngPhotoSrc ? 'Ganti Foto' : 'Tambah Foto'}
-                    </button>
-                  </div>
-                </div>
-
-                {effectiveEngPhotoSrc ? (
-                  <div
-                    onClick={() =>
-                      onZoomImage(
-                        effectiveEngPhotoSrc,
-                        `Preview Lampiran Engineering #${activeRound.roundNumber} (${ticket.assyNo})`
-                      )
-                    }
-                    className="flex-1 h-[320px] lg:h-[360px] w-full rounded-2xl bg-slate-950/95 border-2 border-white/90 shadow-sm p-2.5 flex items-center justify-center cursor-zoom-in overflow-hidden"
-                  >
-                    <img
-                      src={effectiveEngPhotoSrc}
-                      referrerPolicy="no-referrer"
-                      alt={`Preview Lampiran Engineering ${ticket.assyNo}`}
-                      className="max-h-full max-w-full object-contain rounded-lg"
-                    />
-                  </div>
-                ) : (
-                  <div className="flex-1 h-[320px] lg:h-[360px] w-full rounded-2xl bg-white/65 border-2 border-dashed border-blue-200/90 flex flex-col items-center justify-center p-6 text-center">
-                    <p className="text-xs font-bold text-slate-700">
-                      Tidak Ada Foto Lampiran Engineering
-                    </p>
-                    <p className="text-[0.72rem] text-slate-500 mt-1">
-                      Anda dapat menempel gambar (Ctrl+V) atau klik tombol Tambah Foto jika ingin
-                      menyertakan gambar.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* hidden file input so user can also swap photo directly from comparison screen */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleFileChange}
-            className="hidden"
-          />
-
-          {/* Bottom Confirmation Bar — PROMINENTLY HIGHLIGHTED PIC INPUT BOX */}
-          <form
-            onSubmit={handleFinalConfirmSubmit}
-            className="px-5 py-3.5 bg-white/95 backdrop-blur-md border-t-2 border-slate-200/90 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 shrink-0"
-          >
-            {/* HIGHLIGHTED PIC CALLOUT CONTAINER */}
-            <div
-              className={`flex flex-col sm:flex-row items-stretch sm:items-center gap-3 px-4 py-2.5 rounded-2xl border-2 transition-all flex-1 max-w-3xl ${
-                isPicFilled
-                  ? 'bg-gradient-to-r from-blue-50 via-sky-50 to-indigo-50/90 border-blue-500 ring-4 ring-blue-500/15 shadow-xs'
-                  : 'bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50/90 border-amber-500 ring-4 ring-amber-400/25 shadow-sm'
-              }`}
-            >
-              <div className="flex items-center gap-2 shrink-0">
-                <span
-                  className={`px-2 py-0.5 text-[0.68rem] font-extrabold uppercase tracking-wider rounded-md inline-flex items-center gap-1 ${
-                    isPicFilled
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-amber-600 text-white animate-pulse'
-                  }`}
-                >
-                  {isPicFilled ? (
-                    <>
-                      <UserCheck className="w-3.5 h-3.5" />
-                      PIC Terisi
-                    </>
+                        className="block max-h-[96px] max-w-[160px] object-contain rounded-lg bg-slate-950 cursor-zoom-in shrink-0"
+                      />
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onZoomImage(
+                              effectiveEngPhotoSrc,
+                              `Preview Lampiran Engineering #${activeRound.roundNumber} (${ticket.assyNo})`
+                            )
+                          }
+                          className="text-xs font-bold text-blue-800 hover:underline cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Klik gambar untuk perbesar
+                        </button>
+                        <p className="text-[0.7rem] text-slate-500">
+                          {photoPreview
+                            ? 'Foto lampiran baru siap dikirim.'
+                            : 'Foto lampiran tersimpan.'}
+                        </p>
+                      </div>
+                    </div>
                   ) : (
-                    <>
-                      <AlertCircle className="w-3.5 h-3.5" />
-                      Wajib Isi PIC
-                    </>
+                    <p className="text-xs text-slate-400">
+                      Tidak ada foto lampiran Engineering (opsional — tempel Ctrl+V atau klik Tambah Foto).
+                    </p>
                   )}
-                </span>
-
-                <label
-                  htmlFor="confirmEngPicInput"
-                  className="text-xs sm:text-sm font-extrabold text-slate-900 whitespace-nowrap"
-                >
-                  Nama PIC Engineering <span className="text-red-600">*</span>
-                </label>
-              </div>
-
-              <div className="flex-1 min-w-[220px]">
-                <input
-                  ref={picConfirmInputRef}
-                  id="confirmEngPicInput"
-                  type="text"
-                  list="engPicConfirmHistoryList"
-                  value={engPic}
-                  onChange={(e) => setEngPic(e.target.value)}
-                  maxLength={80}
-                  required
-                  placeholder="Ketik nama PIC Engineer di sini sebelum kirim..."
-                  className={`w-full px-3.5 py-2 text-sm font-extrabold rounded-xl bg-white text-slate-900 transition-all focus:outline-none ${
-                    isPicFilled
-                      ? 'border-2 border-blue-600 ring-2 ring-blue-500/20 focus:ring-4 focus:ring-blue-500/25'
-                      : 'border-2 border-amber-500 ring-2 ring-amber-400/30 placeholder:text-amber-800/70 focus:border-amber-600 focus:ring-4 focus:ring-amber-500/30'
-                  }`}
-                />
-                <datalist id="engPicConfirmHistoryList">
-                  {engPicHistory.map((item) => (
-                    <option key={item} value={item} />
-                  ))}
-                </datalist>
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 flex-wrap shrink-0">
+            {/* hidden file input for Engineering photo */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+
+            {/* Clean Bottom Action Bar */}
+            <div className="px-5 py-3.5 bg-white/95 backdrop-blur-md border-t border-slate-200/90 flex items-center justify-between gap-3 flex-wrap shrink-0">
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => setStep('draft')}
-                className="px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-100 cursor-pointer inline-flex items-center gap-1.5 transition-colors"
+                onClick={() => {
+                  setPicConfirmOpen(false);
+                  onClose();
+                }}
+                className="px-4 py-2 text-xs sm:text-sm font-bold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-100 cursor-pointer transition-colors"
               >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Edit Jawaban</span>
+                Batal
               </button>
 
               <button
                 type="submit"
-                disabled={submitting || !engPic.trim() || !body.trim()}
+                disabled={submitting || !body.trim()}
                 className={`px-5 py-2.5 text-xs sm:text-sm font-extrabold text-white rounded-xl cursor-pointer inline-flex items-center gap-2 disabled:opacity-50 shadow-sm transition-all whitespace-nowrap ${
                   isNeedInfoAction
                     ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-500/20'
@@ -825,458 +892,130 @@ export function EngineeringValidationModal({
                   {submitting
                     ? 'Mengirim ke Produksi...'
                     : isNeedInfoAction
-                      ? 'Konfirmasi & Kirim Permintaan Info'
+                      ? 'Kirim Permintaan Info'
                       : isRevisingSentEngAnswer
-                        ? 'Konfirmasi & Kirim Revisi Jawaban'
-                        : `Konfirmasi & Kirim Solusi #${activeRound.roundNumber}`}
+                        ? 'Kirim Revisi Jawaban'
+                        : `Kirim Solusi #${activeRound.roundNumber}`}
                 </span>
               </button>
             </div>
           </form>
         </div>
       </div>
-    );
-  }
 
-  // ===========================================================================
-  // STEP 1: INITIAL DRAFTING / VALIDATION MODAL (NO PIC FIELD HERE, ALIGNED HEADERS)
-  // ===========================================================================
-  return (
-    <div
-      className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-110 flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="engValidationModalTitle"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !submitting) onClose();
-      }}
-    >
-      <div className="glass-panel border border-white/90 rounded-2xl max-w-5xl w-full overflow-hidden shadow-2xl animate-modal-enter my-auto flex flex-col max-h-[92vh]">
-        {/* Modal Top Bar */}
-        <div className="px-5 py-3.5 glass-header-eng border-b border-blue-200/75 flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-            <h2
-              id="engValidationModalTitle"
-              className="text-sm sm:text-base font-extrabold text-slate-900"
-            >
-              {isRevisingSentEngAnswer
-                ? `Edit / Revisi Jawaban Engineering · Masalah #${activeRound.roundNumber}`
-                : `Input Validasi Engineering · Masalah #${activeRound.roundNumber}`}
-            </h2>
-            <span className="font-mono-tabular text-xs font-bold text-slate-700">
-              {ticket.assyNo} · {ticket.cctNo}
-              {ticket.wpNo ? ` · WP ${ticket.wpNo}` : ''}
-            </span>
-            <span className={`font-mono-tabular text-xs font-bold ${pMeta.textClass}`}>
-              {pMeta.shortLabel}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            aria-label="Tutup modal validasi"
-            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-white/80 rounded-xl cursor-pointer transition-colors shrink-0"
+      {/* SEPARATE FLOATING CONFIRMATION MODAL FOR PIC ENGINEERING INPUT */}
+      {picConfirmOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-130 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="picConfirmModalTitle"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submitting) {
+              setPicConfirmOpen(false);
+            }
+          }}
+        >
+          <form
+            onSubmit={handleFinalConfirmSubmit}
+            className="glass-panel border border-white/95 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl animate-modal-enter"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* SYNCHRONIZED 2-COLUMN HEADER ROW */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 shrink-0">
-          <div className="px-5 h-11 bg-orange-50/80 border-b-2 border-orange-400 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Factory className="w-4 h-4 text-orange-700 shrink-0" />
-              <span className="text-xs font-extrabold text-orange-950 truncate">
-                Pesan Masuk Produksi · Keluhan #{activeRound.roundNumber}
-              </span>
-            </div>
-            <span className="font-mono-tabular text-[0.7rem] font-semibold text-orange-800 shrink-0">
-              {activeRound.prodMessages[0]
-                ? formatDateTime(activeRound.prodMessages[0].sentAtMs)
-                : formatDateTime(ticket.reportedAtMs)}
-            </span>
-          </div>
-
-          <div className="px-5 h-11 bg-sky-50/80 border-b-2 border-blue-500 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Cpu className="w-4 h-4 text-blue-700 shrink-0" />
-              <span className="text-xs font-extrabold text-blue-950 truncate">
-                {isRevisingSentEngAnswer
-                  ? 'Form Revisi Jawaban Engineering'
-                  : 'Form Solusi & Validasi Engineering'}
-              </span>
-            </div>
-
-            {!isSolved && (
-              <div className="flex items-center gap-1 p-0.5 bg-white/90 border border-blue-200 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => handleModeSwitch('solution')}
-                  className={`px-2.5 py-1 text-[0.7rem] font-bold rounded-lg cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
-                    actionMode === 'solution'
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+            <div className="px-5 py-3.5 glass-header-eng border-b border-blue-200/80 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <UserCheck className="w-4 h-4 text-blue-700 shrink-0" />
+                <h3
+                  id="picConfirmModalTitle"
+                  className="text-sm font-extrabold text-slate-900 truncate"
                 >
-                  <Check className="w-3 h-3" />
-                  Solusi & Solve
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleModeSwitch('need_info')}
-                  className={`px-2.5 py-1 text-[0.7rem] font-bold rounded-lg cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
-                    actionMode === 'need_info'
-                      ? 'bg-amber-600 text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <MessageSquareWarning className="w-3 h-3" />
-                  Minta Info
-                </button>
+                  Konfirmasi PIC Engineering
+                </h3>
               </div>
-            )}
-          </div>
-        </div>
-
-        {/* SIDE-BY-SIDE BODY: LEFT (INCOMING PRODUKSI) vs RIGHT (OUTGOING ENGINEERING FORM) */}
-        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 bg-white/50 items-stretch">
-          {/* LEFT PANE: PESAN MASUK PRODUKSI */}
-          <div className="p-5 space-y-4 flex flex-col bg-orange-50/20">
-            {activeRound.prodMessages.map((msg, idx) => {
-              const photoSrc = msg.hasPhoto && msg.photoId ? photoCache[msg.photoId] : null;
-              const hasMultiProd = activeRound.prodMessages.length > 1;
-              const isLatestProd = idx === activeRound.prodMessages.length - 1;
-
-              return (
-                <div
-                  key={msg.id}
-                  className={
-                    idx > 0 ? 'pt-3.5 border-t border-orange-200/60 space-y-2' : 'space-y-2'
-                  }
-                >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-bold text-slate-900 inline-flex items-center gap-1.5 flex-wrap">
-                      {hasMultiProd && (
-                        <span
-                          className={`px-1.5 py-0.5 text-[0.65rem] font-extrabold rounded-md ${
-                            isLatestProd
-                              ? 'bg-orange-600 text-white'
-                              : 'bg-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {isLatestProd ? 'Setelah Revisi' : 'Sebelum Revisi'}
-                        </span>
-                      )}
-                      <span>{msg.senderName}</span>
-                    </span>
-                    <span className="font-mono-tabular text-[0.7rem] text-slate-400">
-                      {formatDateTime(msg.sentAtMs)}
-                    </span>
-                  </div>
-
-                  <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed break-words">
-                    {msg.body}
-                  </p>
-
-                  {msg.hasPhoto &&
-                    (photoSrc ? (
-                      <div className="space-y-1">
-                        <img
-                          src={photoSrc}
-                          referrerPolicy="no-referrer"
-                          alt={`Lampiran Produksi ${ticket.assyNo}`}
-                          onClick={() =>
-                            onZoomImage(
-                              photoSrc,
-                              `Lampiran Produksi #${activeRound.roundNumber} (${ticket.assyNo})`
-                            )
-                          }
-                          className="max-w-full max-h-[220px] object-contain rounded-xl border border-slate-200 cursor-zoom-in bg-slate-950"
-                        />
-                        <div className="inline-flex items-center gap-1 text-[0.7rem] font-semibold text-slate-500">
-                          <Paperclip className="w-3 h-3" />
-                          Lampiran Produksi (klik untuk perbesar)
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="text-xs text-slate-400">Memuat lampiran foto...</div>
-                    ))}
-                </div>
-              );
-            })}
-
-            {/* Collapsible Earlier Solved Rounds Reference */}
-            {earlierRounds.length > 0 && (
-              <div className="pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShowEarlierRounds((v) => !v)}
-                  className="text-xs font-bold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  {showEarlierRounds ? (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  )}
-                  <span>Riwayat {earlierRounds.length} Masalah Sebelumnya</span>
-                </button>
-
-                {showEarlierRounds && (
-                  <div className="mt-2.5 space-y-2.5">
-                    {earlierRounds.map((er) => (
-                      <div
-                        key={er.roundNumber}
-                        className="p-3 bg-white/80 border border-slate-200 rounded-xl text-xs space-y-1.5"
-                      >
-                        <div className="font-bold text-slate-700">
-                          Masalah #{er.roundNumber} (Solved)
-                        </div>
-                        {er.prodMessages[0] && (
-                          <p className="text-slate-600 line-clamp-2">
-                            <strong className="text-orange-800">Produksi:</strong>{' '}
-                            {er.prodMessages[0].body}
-                          </p>
-                        )}
-                        {er.solutionMessage && (
-                          <p className="text-slate-600 line-clamp-2">
-                            <strong className="text-blue-800">Solusi #{er.roundNumber}:</strong>{' '}
-                            {er.solutionMessage.body}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* RIGHT PANE: FORM VALIDASI / REVISI JAWABAN ENGINEERING (PIC DEFERRED TO STEP 2) */}
-          <form onSubmit={handleProceedToConfirm} className="p-5 space-y-4 flex flex-col bg-sky-50/20">
-            {/* Show previous sent answer reference if editing an already-sent answer */}
-            {latestEngMsgInRound && (
-              <div className="p-3 bg-white/75 border border-blue-200/80 rounded-xl space-y-1 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-extrabold text-blue-900 inline-flex items-center gap-1">
-                    <History className="w-3.5 h-3.5 text-blue-600" />
-                    Jawaban Sebelum Revisi ({latestEngMsgInRound.senderName})
-                  </span>
-                  <span className="font-mono-tabular text-[0.68rem] text-slate-400">
-                    {formatDateTime(latestEngMsgInRound.sentAtMs)}
-                  </span>
-                </div>
-                <p className="text-slate-600 line-clamp-2 whitespace-pre-wrap">
-                  {latestEngMsgInRound.body}
-                </p>
-              </div>
-            )}
-
-            {/* Solution / Reply Message Body */}
-            <div className="flex-1 flex flex-col">
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label
-                  htmlFor="modalEngBody"
-                  className="block text-xs font-extrabold text-slate-900"
-                >
-                  {actionMode === 'need_info' && !isSolved
-                    ? isRevisingSentEngAnswer
-                      ? 'Revisi Pesan Permintaan Info'
-                      : 'Pesan Permintaan Info ke Produksi'
-                    : isRevisingSentEngAnswer
-                      ? `Revisi Solusi Teknis & Validasi #${activeRound.roundNumber}`
-                      : `Solusi Teknis & Validasi #${activeRound.roundNumber}`}{' '}
-                  <span className="text-red-600">*</span>
-                </label>
-                <span className="text-[0.68rem] font-semibold text-blue-700">
-                  Nama PIC diisi pada layar konfirmasi berikutnya
-                </span>
-              </div>
-
-              <textarea
-                ref={bodyTextareaRef}
-                id="modalEngBody"
-                rows={7}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                maxLength={actionMode === 'need_info' && !isSolved ? 1000 : 2900}
-                required
-                placeholder={
-                  actionMode === 'need_info' && !isSolved
-                    ? 'Tuliskan informasi tambahan, pengukuran, atau foto yang dibutuhkan dari Produksi...'
-                    : 'Tuliskan solusi teknis, nomor ECN / standar drawing, serta instruksi perbaikan...'
-                }
-                className="w-full flex-1 px-3.5 py-2.5 text-sm border border-slate-300/90 rounded-xl bg-white/95 text-slate-900 leading-relaxed resize-y focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
-              />
-            </div>
-
-            {/* Attachment Photo & Tags */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-100 cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  <Camera className="w-3.5 h-3.5 text-slate-500" />
-                  <span>
-                    {effectiveEngPhotoSrc ? 'Ganti Foto Lampiran (Ctrl+V)' : 'Lampiran Foto (Ctrl+V)'}
-                  </span>
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-
-                {actionMode === 'solution' && (
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      aria-label="Kategori Tag"
-                      value={allPresetTags.includes(primaryTag) ? primaryTag : FALLBACK_TAG}
-                      onChange={(e) => handlePrimaryTagChange(e.target.value)}
-                      className="px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-xl bg-white text-slate-800 cursor-pointer"
-                    >
-                      {allPresetTags.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => setShowTagEditor((v) => !v)}
-                      className="px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 rounded-xl cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <Tag className="w-3.5 h-3.5" />
-                      <span>({tags.length})</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {effectiveEngPhotoSrc && (
-                <div className="flex items-center gap-3 p-2.5 bg-white/90 border border-slate-200 rounded-xl">
-                  <img
-                    src={effectiveEngPhotoSrc}
-                    alt="Preview Lampiran Engineering"
-                    referrerPolicy="no-referrer"
-                    onClick={() =>
-                      onZoomImage(
-                        effectiveEngPhotoSrc,
-                        `Preview Lampiran Engineering (${ticket.assyNo})`
-                      )
-                    }
-                    className="block max-h-[96px] max-w-[160px] object-contain rounded-lg bg-slate-950 cursor-zoom-in"
-                  />
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <p className="text-xs font-bold text-slate-800">
-                      {photoPreview ? 'Foto Lampiran Baru Siap Dikirim' : 'Foto Lampiran Tersimpan'}
-                    </p>
-                    <p className="text-[0.7rem] text-slate-500">
-                      Akan ditampilkan berdampingan dalam layar penuh pada langkah konfirmasi.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPhotoPreview(null);
-                      setKeepExistingPhoto(false);
-                    }}
-                    className="px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 rounded-lg cursor-pointer inline-flex items-center gap-1"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Hapus
-                  </button>
-                </div>
-              )}
-
-              {actionMode === 'solution' && showTagEditor && (
-                <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {tags.map((t, idx) => (
-                      <span
-                        key={`${t}-${idx}`}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-md text-blue-800"
-                      >
-                        {t}
-                        <button
-                          type="button"
-                          onClick={() => removeTagAt(idx)}
-                          className="text-slate-400 hover:text-red-600 cursor-pointer font-bold"
-                        >
-                          &times;
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={customTag}
-                      onChange={(e) => setCustomTag(e.target.value)}
-                      maxLength={60}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          addTag(customTag);
-                          setCustomTag('');
-                        }
-                      }}
-                      placeholder="Tambah tag kustom..."
-                      className="flex-1 px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        addTag(customTag);
-                        setCustomTag('');
-                      }}
-                      className="px-2.5 py-1 text-xs font-semibold bg-slate-100 border border-slate-300 rounded-lg cursor-pointer"
-                    >
-                      + Tambah
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer Buttons: Left-Right Justified (Batal on Left, Kirim & Review on Right) */}
-            <div className="pt-3.5 mt-auto border-t border-slate-200/80 flex items-center justify-between gap-3 w-full">
               <button
                 type="button"
-                onClick={onClose}
                 disabled={submitting}
-                className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-100 cursor-pointer shrink-0"
+                onClick={() => setPicConfirmOpen(false)}
+                aria-label="Tutup konfirmasi PIC"
+                className="p-1 text-slate-500 hover:text-slate-900 hover:bg-white/80 rounded-lg cursor-pointer transition-colors"
               >
-                Batal
+                <X className="w-4 h-4" />
               </button>
+            </div>
 
-              <button
-                type="submit"
-                disabled={submitting || !body.trim()}
-                className={`px-4 py-2 text-xs sm:text-sm font-bold text-white rounded-xl cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors whitespace-nowrap shadow-xs shrink-0 ${
-                  actionMode === 'need_info' && !isSolved
-                    ? 'bg-amber-600 hover:bg-amber-700'
-                    : 'bg-blue-600 hover:bg-blue-700'
-                }`}
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-                <span>
-                  {actionMode === 'need_info' && !isSolved
-                    ? 'Kirim Permintaan Info & Review'
-                    : isRevisingSentEngAnswer
-                      ? 'Simpan Revisi & Review Layar Penuh'
-                      : `Kirim Solusi #${activeRound.roundNumber} & Review`}
-                </span>
-              </button>
+            <div className="p-5 space-y-4 bg-white/85">
+              <div className="text-xs text-slate-600 space-y-1">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-mono-tabular font-bold text-slate-800">
+                    {ticket.assyNo} · {ticket.cctNo}
+                  </span>
+                  <span
+                    className={`font-bold ${
+                      isNeedInfoAction ? 'text-amber-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    {isNeedInfoAction
+                      ? 'Permintaan Info'
+                      : isRevisingSentEngAnswer
+                        ? `Revisi Solusi #${activeRound.roundNumber}`
+                        : `Solusi Final #${activeRound.roundNumber}`}
+                  </span>
+                </div>
+                <p className="text-slate-500">
+                  Masukkan nama PIC Engineering penanggung jawab sebelum mengirim ke Produksi.
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="confirmEngPicInput"
+                  className="block text-xs font-extrabold text-slate-900 mb-1.5"
+                >
+                  Nama PIC Engineering <span className="text-red-600">*</span>
+                </label>
+                <input
+                  ref={picConfirmInputRef}
+                  id="confirmEngPicInput"
+                  type="text"
+                  list="engPicConfirmHistoryList"
+                  value={engPic}
+                  onChange={(e) => setEngPic(e.target.value)}
+                  maxLength={80}
+                  required
+                  className="w-full px-3.5 py-2.5 text-sm font-bold border border-blue-400 rounded-xl bg-white text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+                />
+                <datalist id="engPicConfirmHistoryList">
+                  {engPicHistory.map((item) => (
+                    <option key={item} value={item} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="pt-2 flex items-center justify-between gap-2.5">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setPicConfirmOpen(false)}
+                  className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={submitting || !engPic.trim() || !body.trim()}
+                  className={`px-4 py-2 text-xs sm:text-sm font-extrabold text-white rounded-xl cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50 shadow-sm transition-colors ${
+                    isNeedInfoAction
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{submitting ? 'Mengirim...' : 'Konfirmasi & Kirim'}</span>
+                </button>
+              </div>
             </div>
           </form>
         </div>
-      </div>
-    </div>
+      )}
+    </>
   );
 }

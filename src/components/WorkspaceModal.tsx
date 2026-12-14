@@ -183,7 +183,7 @@ export function WorkspaceModal({
             <div>
               <div className="text-sm font-bold text-slate-900">Data Contoh Firebase</div>
               <div className="text-xs text-slate-500">
-                Tambahkan 2 tiket contoh ke database Firebase Firestore ruang kerja ini.
+                Tambahkan 8 pesan contoh ke database Firebase Firestore ruang kerja ini.
               </div>
             </div>
             <button

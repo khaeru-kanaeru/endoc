@@ -15,7 +15,10 @@ export function ShortcutsModal({ open, role, onClose }: ShortcutsModalProps) {
     { key: 'Ctrl + K', desc: 'Buka pencarian global semua pesan, Assy, terminal & solusi lama' },
     { key: '/', desc: 'Fokus langsung ke kolom filter folder aktif' },
     ...(role === 'produksi'
-      ? [{ key: 'N', desc: 'Buka form Lapor NG baru (saat tidak mengetik)' }]
+      ? [
+          { key: 'Alt + Q', desc: 'Buka form Buat Input NG Baru (kapan saja)' },
+          { key: 'N', desc: 'Buka form Lapor NG baru (saat tidak mengetik)' },
+        ]
       : []),
     { key: 'Esc', desc: 'Tutup pesan yang sedang dibuka, modal, atau preview foto' },
     {

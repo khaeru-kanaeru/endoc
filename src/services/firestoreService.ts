@@ -714,6 +714,9 @@ export async function requestTicketRevision(
     existingMessages?: ThreadMessage[];
   }
 ): Promise<{ newPhotoId: string | null }> {
+  if (ticket.status === 'solved') {
+    throw new Error('Masalah yang sudah berstatus Solved tidak dapat direvisi lagi.');
+  }
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
   const messageId = generateEntityId('MSG');
   const now = Date.now();
@@ -824,6 +827,9 @@ export async function submitProductionClarification(
     existingMessages?: ThreadMessage[];
   }
 ): Promise<{ newProdPhotoId: string | null }> {
+  if (ticket.status === 'solved' && payload.isRevision) {
+    throw new Error('Masalah yang sudah berstatus Solved tidak dapat diedit revisi.');
+  }
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
   const messageId = generateEntityId('MSG');
   const now = Date.now();
@@ -973,6 +979,9 @@ export async function validateAndSolveTicket(
     existingMessages?: ThreadMessage[];
   }
 ): Promise<{ newEngPhotoId: string | null }> {
+  if (ticket.status === 'solved') {
+    throw new Error('Masalah yang sudah berstatus Solved tidak dapat direvisi lagi.');
+  }
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
   const messageId = generateEntityId('MSG');
   const now = Date.now();
@@ -1008,7 +1017,6 @@ export async function validateAndSolveTicket(
     Boolean(ticket.engSolution.trim()) && !hasPersistedEngSolution;
   const markAsRevision =
     Boolean(payload.isRevision) ||
-    ticket.status === 'solved' ||
     hasPersistedEngSolution ||
     shouldBackfillLegacySolution;
   const storedBody = (
@@ -1016,10 +1024,7 @@ export async function validateAndSolveTicket(
   ).slice(0, 3000);
   const addedMessageCount = shouldBackfillLegacySolution ? 2 : 1;
 
-  const nextSolveCount =
-    ticket.status === 'solved'
-      ? Math.max(1, ticket.solveCount || 1)
-      : Math.min(100, (ticket.solveCount || 0) + 1);
+  const nextSolveCount = Math.min(100, (ticket.solveCount || 0) + 1);
   const nextAttachmentCount = Math.min(
     200,
     (ticket.attachmentCount || 0) + (newEngPhotoId ? 1 : 0)
@@ -1049,15 +1054,11 @@ export async function validateAndSolveTicket(
 
   try {
     const batch = writeBatch(db);
-    if (ticket.status === 'solved') {
-      batch.update(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id), baseFields);
-    } else {
-      batch.update(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id), {
-        status: 'solved',
-        engViewedAtMs: ticket.engViewedAtMs || now,
-        ...baseFields,
-      });
-    }
+    batch.update(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id), {
+      status: 'solved',
+      engViewedAtMs: ticket.engViewedAtMs || now,
+      ...baseFields,
+    });
 
     if (shouldBackfillLegacySolution) {
       const legacySolId = generateEntityId('MSG');
@@ -1150,15 +1151,17 @@ export async function deleteTicketInFirestore(
 export async function emptyTrashInFirestore(
   workspaceId: string,
   ticketIds: string[]
-): Promise<void> {
-  if (ticketIds.length === 0) return;
+): Promise<number> {
+  const targets = ticketIds.slice(0, 100);
+  if (targets.length === 0) return 0;
   const path = `workspaces/${workspaceId}/tickets`;
   try {
     const batch = writeBatch(db);
-    for (const id of ticketIds.slice(0, 100)) {
+    for (const id of targets) {
       batch.delete(doc(db, 'workspaces', workspaceId, 'tickets', id));
     }
     await batch.commit();
+    return targets.length;
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1222,62 +1225,130 @@ export async function restoreDeletedTicketInFirestore(
 export async function loadSampleTicketsInFirestore(
   workspaceId: string,
   sessionId: string,
-  actorCode: string
-): Promise<void> {
+  actorCode: string,
+  workspaceProdCode?: string,
+  workspaceEngCode?: string
+): Promise<number> {
   const now = Date.now();
-  const sample1Id = generateEntityId('NG');
-  const sample2Id = generateEntityId('NG');
-  const raw1 =
-    'Posisi taping cabang bergeser 15mm dari titik standar dan panjang kabel sub-assy kependekan sekitar 10mm.';
-  const sol2 =
-    'Sesuai ECN #402 revisi terbaru, terminal 90980-11245 diganti ke 90980-11249 (gold plated). Instruksi kerja di jig Line B sudah diperbarui.';
+  let prodCode = workspaceProdCode || '';
+  let engCode = workspaceEngCode || '';
 
-  try {
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'workspaces', workspaceId, 'tickets', sample1Id), {
-      id: sample1Id,
-      workspaceId,
+  if (!prodCode || !engCode) {
+    try {
+      const wsSnap = await getDoc(doc(db, 'workspaces', workspaceId));
+      if (wsSnap.exists()) {
+        const wsData = wsSnap.data();
+        prodCode = String(wsData.prodCode || prodCode || actorCode);
+        engCode = String(wsData.engCode || engCode || actorCode);
+      }
+    } catch {
+      // fallback to actorCode
+    }
+  }
+  prodCode = prodCode || actorCode;
+  engCode = engCode || actorCode;
+
+  interface SampleSeed {
+    assyNo: string;
+    cctNo: string;
+    wpNo: string;
+    priority: TicketPriority;
+    prodPic: string;
+    rawText: string;
+    tags: string[];
+    status: TicketStatus;
+    reportedAgoMin: number;
+    revisionNote?: string;
+    revisionRequestedBy?: string;
+    revisionAgoMin?: number;
+    engPic?: string;
+    engSolution?: string;
+    validatedAgoMin?: number;
+    unreadForProd: boolean;
+    unreadForEng: boolean;
+    prodReceived?: boolean;
+  }
+
+  const seeds: SampleSeed[] = [
+    {
       assyNo: '82111-0K240',
       cctNo: 'CCT-102B',
       wpNo: 'WP-04',
       priority: 'critical',
       prodPic: 'Rina (Line A)',
-      rawText: raw1,
-      hasProdPhoto: false,
-      prodPhotoId: '',
+      rawText:
+        'Posisi taping cabang bergeser 15mm dari titik standar dan panjang kabel sub-assy kependekan sekitar 10mm.',
+      tags: ['Dimensi / Panjang Kabel', 'Posisi Taping / Clamp'],
       status: 'pending',
-      tags: extractTagsFromText(raw1),
-      revisionNote: '',
-      revisionReply: '',
-      revisionRequestedBy: '',
-      revisionRequestedAt: null,
-      engPic: '',
-      engSolution: '',
-      hasEngPhoto: false,
-      engPhotoId: '',
-      reportedAtMs: now - 85 * 60 * 1000,
-      engViewedAtMs: null,
-      validatedAtMs: null,
-      validatedAt: null,
-      prodReceivedAtMs: null,
-      lastSenderRole: 'produksi',
-      lastSenderName: 'Rina (Line A)',
-      lastMessagePreview: makePreview(raw1),
-      lastMessageAtMs: now - 85 * 60 * 1000,
-      messageCount: 1,
-      solveCount: 0,
-      attachmentCount: 0,
+      reportedAgoMin: 25,
       unreadForProd: false,
       unreadForEng: true,
-      actorCode,
-      createdByUid: sessionId,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    batch.set(doc(db, 'workspaces', workspaceId, 'tickets', sample2Id), {
-      id: sample2Id,
-      workspaceId,
+    },
+    {
+      assyNo: '82121-0K510',
+      cctNo: 'CCT-208D',
+      wpNo: 'WP-07',
+      priority: 'high',
+      prodPic: 'Dedi Kurniawan',
+      rawText:
+        'Terminal pin nomor 6 tidak mengunci sempurna di housing konektor 12-pin, klip pengunci patah saat insert.',
+      tags: ['Konektor / Housing', 'Kerusakan Fisik / Cacat'],
+      status: 'pending',
+      reportedAgoMin: 55,
+      unreadForProd: false,
+      unreadForEng: true,
+    },
+    {
+      assyNo: '82132-0D410',
+      cctNo: 'CCT-019C',
+      wpNo: 'WP-02',
+      priority: 'normal',
+      prodPic: 'Sari Wulandari',
+      rawText:
+        'Label marker barcode pada cabang C3 hasil cetak buram dan posisi tempel miring 5mm dari titik jig.',
+      tags: ['Label / Marking', 'Posisi Taping / Clamp'],
+      status: 'pending',
+      reportedAgoMin: 110,
+      unreadForProd: false,
+      unreadForEng: true,
+    },
+    {
+      assyNo: '82141-0K910',
+      cctNo: 'CCT-311A',
+      wpNo: 'WP-09',
+      priority: 'critical',
+      prodPic: 'Agus Pratama',
+      rawText:
+        'Ketegangan grommet karet di titik splice utama terlalu longgar dan mudah bergeser saat uji tarik ringan.',
+      tags: ['Splice / Joint', 'Kekuatan Tarik / Crimp'],
+      status: 'need_info',
+      reportedAgoMin: 150,
+      revisionRequestedBy: 'Ir. Hendra (PE)',
+      revisionNote:
+        'Mohon lampirkan foto pengukuran diameter luar kabel + kode lot grommet karet yang terpasang pada batch ini.',
+      revisionAgoMin: 40,
+      unreadForProd: true,
+      unreadForEng: false,
+    },
+    {
+      assyNo: '82165-0L120',
+      cctNo: 'CCT-074B',
+      wpNo: 'WP-05',
+      priority: 'high',
+      prodPic: 'Rina (Line A)',
+      rawText:
+        'Warna isolasi kabel ground berubah kusam dan permukaan agak lengket pada gulungan baru.',
+      tags: ['Salah Material / Part'],
+      status: 'need_info',
+      reportedAgoMin: 210,
+      revisionRequestedBy: 'Nadia (QE)',
+      revisionNote:
+        'Tolong foto label roll material dari supplier serta konfirmasi apakah masalah terjadi pada 1 roll saja atau semua palet.',
+      revisionAgoMin: 75,
+      unreadForProd: true,
+      unreadForEng: false,
+    },
+    {
       assyNo: '82151-0D880',
       cctNo: 'CCT-049A',
       wpNo: 'WP-12',
@@ -1285,39 +1356,189 @@ export async function loadSampleTicketsInFirestore(
       prodPic: 'Budi Santoso',
       rawText:
         'Material terminal nomor 3 beda part dengan drawing std, warna housing juga agak buram.',
-      hasProdPhoto: false,
-      prodPhotoId: '',
-      status: 'solved',
       tags: ['Salah Standar / Spec', 'Salah Material / Part'],
-      revisionNote: '',
-      revisionReply: '',
-      revisionRequestedBy: '',
-      revisionRequestedAt: null,
+      status: 'solved',
+      reportedAgoMin: 240,
       engPic: 'Ir. Hendra (PE)',
-      engSolution: sol2,
-      hasEngPhoto: false,
-      engPhotoId: '',
-      reportedAtMs: now - 3 * 3600 * 1000,
-      engViewedAtMs: now - 2 * 3600 * 1000,
-      validatedAtMs: now - 90 * 60 * 1000,
-      validatedAt: serverTimestamp(),
-      prodReceivedAtMs: null,
-      lastSenderRole: 'engineering',
-      lastSenderName: 'Ir. Hendra (PE)',
-      lastMessagePreview: makePreview(sol2),
-      lastMessageAtMs: now - 90 * 60 * 1000,
-      messageCount: 2,
-      solveCount: 1,
-      attachmentCount: 0,
+      engSolution:
+        'Sesuai ECN #402 revisi terbaru, terminal 90980-11245 diganti ke 90980-11249 (gold plated). Instruksi kerja di jig Line B sudah diperbarui.',
+      validatedAgoMin: 90,
       unreadForProd: true,
       unreadForEng: false,
-      actorCode,
-      createdByUid: sessionId,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    },
+    {
+      assyNo: '82177-0K305',
+      cctNo: 'CCT-155E',
+      wpNo: 'WP-03',
+      priority: 'normal',
+      prodPic: 'Dedi Kurniawan',
+      rawText:
+        'Posisi clamp clip mounting terbalik 180 derajat dibanding titik acuan di papan assembly.',
+      tags: ['Posisi Taping / Clamp', 'Salah Standar / Spec'],
+      status: 'solved',
+      reportedAgoMin: 360,
+      engPic: 'Fajar (PE)',
+      engSolution:
+        'Holder clip pada jig station 4 sudah diputar ulang dan dikunci pin stopper. Operator dapat langsung lanjut running sesuai drawing rev. C.',
+      validatedAgoMin: 200,
+      unreadForProd: false,
+      unreadForEng: false,
+      prodReceived: true,
+    },
+    {
+      assyNo: '82190-0K770',
+      cctNo: 'CCT-402F',
+      wpNo: 'WP-14',
+      priority: 'critical',
+      prodPic: 'Agus Pratama',
+      rawText:
+        'Terjadi hubung singkat intermittent saat uji hi-pot pada sirkuit heater setelah proses ultrasonic splice.',
+      tags: ['Splice / Joint', 'Uji Kontinuitas / Elektrik'],
+      status: 'solved',
+      reportedAgoMin: 480,
+      engPic: 'Ir. Hendra (PE)',
+      engSolution:
+        'Panjang stripping kabel disesuaikan menjadi 7.5mm dan crimp height diatur ke 1.42mm ±0.03mm. Ulangi hi-pot test 100% sebelum packing.',
+      validatedAgoMin: 300,
+      unreadForProd: true,
+      unreadForEng: false,
+    },
+  ];
+
+  try {
+    const batch = writeBatch(db);
+
+    for (const seed of seeds) {
+      const ticketId = generateEntityId('NG');
+      const reportedAtMs = now - seed.reportedAgoMin * 60 * 1000;
+      const revisionRequestedAtMs =
+        seed.status === 'need_info' && seed.revisionAgoMin
+          ? now - seed.revisionAgoMin * 60 * 1000
+          : null;
+      const validatedAtMs =
+        seed.status === 'solved' && seed.validatedAgoMin
+          ? now - seed.validatedAgoMin * 60 * 1000
+          : null;
+
+      const lastSenderRole: Role =
+        seed.status === 'solved' || seed.status === 'need_info' ? 'engineering' : 'produksi';
+      const lastSenderName =
+        lastSenderRole === 'engineering'
+          ? seed.engPic || seed.revisionRequestedBy || 'Engineering'
+          : seed.prodPic;
+      const lastText =
+        seed.status === 'solved'
+          ? seed.engSolution || seed.rawText
+          : seed.status === 'need_info'
+            ? seed.revisionNote || seed.rawText
+            : seed.rawText;
+      const lastMessageAtMs = validatedAtMs || revisionRequestedAtMs || reportedAtMs;
+      const engViewedAtMs =
+        seed.status === 'pending'
+          ? null
+          : Math.max(reportedAtMs + 5 * 60 * 1000, (revisionRequestedAtMs || validatedAtMs || reportedAtMs) - 5 * 60 * 1000);
+      const prodReceivedAtMs =
+        seed.status === 'solved' && seed.prodReceived && validatedAtMs
+          ? validatedAtMs + 10 * 60 * 1000
+          : null;
+      const messageCount = seed.status === 'pending' ? 1 : 2;
+
+      batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId), {
+        id: ticketId,
+        workspaceId,
+        assyNo: seed.assyNo,
+        cctNo: seed.cctNo,
+        wpNo: seed.wpNo,
+        priority: seed.priority,
+        prodPic: seed.prodPic,
+        rawText: seed.rawText,
+        hasProdPhoto: false,
+        prodPhotoId: '',
+        status: seed.status,
+        tags: seed.tags,
+        revisionNote: seed.revisionNote || '',
+        revisionReply: '',
+        revisionRequestedBy: seed.revisionRequestedBy || '',
+        revisionRequestedAt: seed.status === 'need_info' ? serverTimestamp() : null,
+        engPic: seed.engPic || '',
+        engSolution: seed.engSolution || '',
+        hasEngPhoto: false,
+        engPhotoId: '',
+        reportedAtMs,
+        engViewedAtMs,
+        validatedAtMs,
+        validatedAt: seed.status === 'solved' ? serverTimestamp() : null,
+        prodReceivedAtMs,
+        lastSenderRole,
+        lastSenderName,
+        lastMessagePreview: makePreview(lastText),
+        lastMessageAtMs,
+        messageCount,
+        solveCount: seed.status === 'solved' ? 1 : 0,
+        attachmentCount: 0,
+        unreadForProd: seed.unreadForProd,
+        unreadForEng: seed.unreadForEng,
+        isDeleted: false,
+        deletedAtMs: null,
+        actorCode,
+        createdByUid: sessionId,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const reportMsgId = generateEntityId('MSG');
+      batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId, 'messages', reportMsgId), {
+        id: reportMsgId,
+        workspaceId,
+        ticketId,
+        senderRole: 'produksi',
+        senderName: seed.prodPic,
+        body: seed.rawText,
+        kind: 'report',
+        hasPhoto: false,
+        photoId: '',
+        sentAtMs: reportedAtMs,
+        actorCode: prodCode,
+        createdAt: serverTimestamp(),
+      });
+
+      if (seed.status === 'need_info' && seed.revisionNote) {
+        const revMsgId = generateEntityId('MSG');
+        batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId, 'messages', revMsgId), {
+          id: revMsgId,
+          workspaceId,
+          ticketId,
+          senderRole: 'engineering',
+          senderName: seed.revisionRequestedBy || 'Engineering',
+          body: seed.revisionNote,
+          kind: 'need_info',
+          hasPhoto: false,
+          photoId: '',
+          sentAtMs: revisionRequestedAtMs || reportedAtMs + 1000,
+          actorCode: engCode,
+          createdAt: serverTimestamp(),
+        });
+      } else if (seed.status === 'solved' && seed.engSolution) {
+        const solMsgId = generateEntityId('MSG');
+        batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId, 'messages', solMsgId), {
+          id: solMsgId,
+          workspaceId,
+          ticketId,
+          senderRole: 'engineering',
+          senderName: seed.engPic || 'Engineering',
+          body: seed.engSolution,
+          kind: 'solution',
+          hasPhoto: false,
+          photoId: '',
+          sentAtMs: validatedAtMs || reportedAtMs + 1000,
+          actorCode: engCode,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
 
     await batch.commit();
+    return seeds.length;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `workspaces/${workspaceId}/tickets`);
   }

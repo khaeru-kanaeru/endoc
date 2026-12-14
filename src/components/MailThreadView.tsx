@@ -12,7 +12,6 @@ import {
   RotateCcw,
   Send,
   Trash2,
-  X,
 } from 'lucide-react';
 import { Role, ThreadMessage, Ticket, TicketPriority, ToastType } from '../types/ngflow';
 import {
@@ -117,6 +116,12 @@ export function MailThreadView({
     setSenderName(defaultSenderName || ticket.prodPic || '');
   }, [ticket.id, defaultSenderName]);
 
+  useEffect(() => {
+    if (ticket.status === 'solved') {
+      setEditingProdInput(false);
+    }
+  }, [ticket.status]);
+
   // Lazy-load all photos referenced in any round
   useEffect(() => {
     rounds.forEach((round) => {
@@ -131,7 +136,8 @@ export function MailThreadView({
   // Clipboard paste for Production reply / edit composer
   useEffect(() => {
     if (role !== 'produksi' || ticket.isDeleted) return;
-    const composerVisible = ticket.status !== 'solved' || showFollowUpComposer || editingProdInput;
+    const composerVisible =
+      ticket.status !== 'solved' ? true : showFollowUpComposer;
     if (!composerVisible) return;
 
     const handlePaste = async (e: ClipboardEvent) => {
@@ -166,11 +172,11 @@ export function MailThreadView({
     ticket.status,
     ticket.isDeleted,
     showFollowUpComposer,
-    editingProdInput,
     onShowToast,
   ]);
 
   const handleStartEditProdInput = () => {
+    if (ticket.status === 'solved') return;
     setShowFollowUpComposer(false);
     setEditingProdInput(true);
     setReplyText(latestProdMessage ? latestProdMessage.body : ticket.rawText);
@@ -218,22 +224,23 @@ export function MailThreadView({
       new Set([...ticket.tags.filter((t) => t !== FALLBACK_TAG), ...extractTagsFromText(cleanBody)])
     ).slice(0, 10);
 
+    const isEditableRevision = !isSolved && editingProdInput;
     const retainExistingPhoto =
-      editingProdInput && !photoPreview && keepExistingProdPhoto && Boolean(latestProdPhotoId);
+      isEditableRevision && !photoPreview && keepExistingProdPhoto && Boolean(latestProdPhotoId);
     const shouldRemovePhoto =
-      editingProdInput && !photoPreview && !keepExistingProdPhoto && Boolean(latestProdPhotoId);
+      isEditableRevision && !photoPreview && !keepExistingProdPhoto && Boolean(latestProdPhotoId);
 
     await onSendProdReply({
       ticketId: ticket.id,
       senderName: cleanSender,
-      rawText: editingProdInput ? cleanBody : ticket.rawText,
+      rawText: isEditableRevision ? cleanBody : ticket.rawText,
       revisionReply: cleanBody,
       priority,
       tags: mergedTags.length > 0 ? mergedTags : [FALLBACK_TAG],
       newProdPhotoDataUrl: photoPreview,
       removeProdPhoto: shouldRemovePhoto,
       keepPhotoId: retainExistingPhoto ? latestProdPhotoId : undefined,
-      isRevision: editingProdInput || (!isSolved && (latestRound?.prodMessages.length || 0) >= 1),
+      isRevision: isSolved ? false : isEditableRevision || (latestRound?.prodMessages.length || 0) >= 1,
     });
 
     setReplyText('');
@@ -263,10 +270,18 @@ export function MailThreadView({
           <button
             type="button"
             onClick={onCloseThread}
-            className="lg:hidden h-8 w-8 inline-flex items-center justify-center text-slate-600 bg-white/80 border border-slate-200/80 rounded-xl hover:bg-white cursor-pointer shrink-0"
-            aria-label="Kembali ke daftar pesan"
+            className="h-9 px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-white/85 border border-slate-200/90 rounded-xl hover:bg-white hover:text-slate-900 cursor-pointer shrink-0 shadow-2xs transition-colors"
+            title="Kembali ke daftar pesan (Esc)"
+            aria-label="Kembali ke daftar pesan (Esc)"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">Kembali</span>
+            <kbd
+              aria-hidden="true"
+              className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-bold text-slate-500 bg-slate-100/90 border border-slate-200/90 rounded-md leading-none select-none"
+            >
+              Esc
+            </kbd>
           </button>
 
           <div className="min-w-0 flex-1 space-y-1">
@@ -299,7 +314,7 @@ export function MailThreadView({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 self-center">
-          {!isTrashed && role === 'engineering' && onOpenEngValidationModal && (
+          {!isTrashed && !isSolved && role === 'engineering' && onOpenEngValidationModal && (
             <button
               type="button"
               onClick={onOpenEngValidationModal}
@@ -319,7 +334,7 @@ export function MailThreadView({
             </button>
           )}
 
-          {!isTrashed && role === 'produksi' && (
+          {!isTrashed && !isSolved && role === 'produksi' && (
             <button
               type="button"
               onClick={handleStartEditProdInput}
@@ -347,15 +362,6 @@ export function MailThreadView({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onCloseThread}
-            className="h-9 w-9 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-white/80 rounded-xl cursor-pointer transition-colors shrink-0"
-            title="Tutup Pesan (Esc)"
-            aria-label="Tutup Pesan"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
       </div>
 
@@ -711,7 +717,7 @@ export function MailThreadView({
         {/* PRODUKSI INLINE EDIT / REPLY / FOLLOW-UP COMPOSER */}
         {!isTrashed &&
           role === 'produksi' &&
-          (!isSolved || showFollowUpComposer || editingProdInput) &&
+          (!isSolved || showFollowUpComposer) &&
           onSendProdReply && (
             <form
               onSubmit={handleSubmitProdReply}
@@ -763,13 +769,6 @@ export function MailThreadView({
                   onChange={(e) => setReplyText(e.target.value)}
                   maxLength={1500}
                   required
-                  placeholder={
-                    editingProdInput
-                      ? 'Perbarui teks keluhan / input Produksi untuk disimpan sebagai versi Setelah Revisi...'
-                      : isSolved
-                        ? `Jelaskan masalah lanjutan #${nextRoundNumber} yang masih ditemukan setelah solusi sebelumnya...`
-                        : 'Tulis balasan atau revisi klarifikasi tambahan untuk Engineering...'
-                  }
                   className="w-full px-3 py-2 text-sm border border-slate-200/90 rounded-xl bg-white/85 text-slate-900 leading-relaxed focus:outline-none focus:bg-white focus:border-orange-500"
                 />
 
@@ -876,46 +875,34 @@ export function MailThreadView({
             </form>
           )}
 
-        {/* SOLVED RECEIPT FOOTER FOR PRODUKSI (when follow-up / edit composer collapsed) */}
-        {!isTrashed &&
-          role === 'produksi' &&
-          isSolved &&
-          !showFollowUpComposer &&
-          !editingProdInput && (
-            <div className="bg-emerald-50/75 backdrop-blur-xs border border-emerald-200/80 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-900">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>
-                  Solusi #{rounds.length} diterima
-                  {ticket.prodReceivedAtMs
-                    ? ` · ${formatPhaseDateTime(ticket.prodReceivedAtMs)}`
-                    : ''}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={handleStartEditProdInput}
-                  className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white/90 border border-slate-200/90 rounded-xl hover:bg-white cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <Pencil className="w-3.5 h-3.5 text-orange-600" />
-                  Edit Input #{rounds.length}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingProdInput(false);
-                    setShowFollowUpComposer(true);
-                    window.setTimeout(() => replyTextareaRef.current?.focus(), 60);
-                  }}
-                  className="px-3 py-1.5 text-xs font-bold text-orange-800 bg-white/90 border border-orange-200/90 rounded-xl hover:bg-orange-50 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <MessageSquarePlus className="w-3.5 h-3.5" />
-                  Masih Ada Masalah? Balas Masalah #{rounds.length + 1}
-                </button>
-              </div>
+        {/* SOLVED RECEIPT FOOTER FOR PRODUKSI (when follow-up composer collapsed) */}
+        {!isTrashed && role === 'produksi' && isSolved && !showFollowUpComposer && (
+          <div className="bg-emerald-50/75 backdrop-blur-xs border border-emerald-200/80 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-900">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                Solusi #{rounds.length} diterima
+                {ticket.prodReceivedAtMs
+                  ? ` · ${formatPhaseDateTime(ticket.prodReceivedAtMs)}`
+                  : ''}
+              </span>
             </div>
-          )}
+            <button
+              type="button"
+              onClick={() => {
+                setEditingProdInput(false);
+                setReplyText('');
+                setPhotoPreview(null);
+                setShowFollowUpComposer(true);
+                window.setTimeout(() => replyTextareaRef.current?.focus(), 60);
+              }}
+              className="px-3 py-1.5 text-xs font-bold text-orange-800 bg-white/90 border border-orange-200/90 rounded-xl hover:bg-orange-50 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              Masih Ada Masalah? Balas Masalah #{rounds.length + 1}
+            </button>
+          </div>
+        )}
 
         {/* BOTTOM MESSAGE DELETE ACTION BAR (far from top-right Close button) */}
         {!isTrashed && onMoveToTrash && (

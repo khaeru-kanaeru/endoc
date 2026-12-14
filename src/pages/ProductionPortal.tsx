@@ -9,6 +9,7 @@ import {
   Keyboard,
   LogOut,
   Mail,
+  Pencil,
   Plus,
   Search,
   Send,
@@ -61,6 +62,7 @@ interface ProductionPortalProps {
   activeDraft: DraftItem | null;
   assyHistory: string[];
   cctHistory: string[];
+  wpHistory: string[];
   prodPicHistory: string[];
   defaultProdPic: string;
   submitting: boolean;
@@ -165,6 +167,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
     activeDraft,
     assyHistory,
     cctHistory,
+    wpHistory,
     prodPicHistory,
     defaultProdPic,
     submitting,
@@ -276,7 +279,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
           ? trashTotalCount
           : drafts.length;
 
-  const mobileShowingRightPane = composeOpen || Boolean(activeThreadTicket);
+  const hasOpenRightPane = composeOpen || Boolean(activeThreadTicket);
 
   const guardComposeThen = (action: () => void) => {
     if (composeOpen && composePanelRef.current) {
@@ -374,10 +377,14 @@ export function ProductionPortal(props: ProductionPortalProps) {
             <button
               type="button"
               onClick={() => onStartCompose(null)}
+              title="Buat Input NG Baru (Alt+Q)"
               className="h-9 px-3.5 text-xs font-bold text-white bg-orange-500/95 hover:bg-orange-600 rounded-xl shadow-xs shadow-orange-500/20 cursor-pointer inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
               <span>Input NG</span>
+              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[0.6rem] font-mono-tabular font-bold text-orange-50 bg-white/20 border border-white/25 rounded-md leading-none">
+                Alt+Q
+              </kbd>
             </button>
 
             {notificationPermission !== 'unsupported' && (
@@ -591,21 +598,32 @@ export function ProductionPortal(props: ProductionPortalProps) {
       {/* MAIN CONTENT AREA */}
       <main className="max-w-[1480px] w-full mx-auto px-4 sm:px-5 py-4 flex-1 flex flex-col">
         {loading ? (
-          <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] xl:grid-cols-[295px_minmax(0,1fr)] gap-4 flex-1">
-            <div className="h-[580px] glass-panel rounded-2xl animate-pulse" />
-            <div className="h-[580px] glass-panel rounded-2xl animate-pulse" />
+          <div className="flex flex-col flex-1">
+            <div className="h-[calc(100vh-142px)] min-h-[420px] glass-panel rounded-2xl animate-pulse" />
           </div>
         ) : (
-          <div className="relative grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] xl:grid-cols-[295px_minmax(0,1fr)] items-start gap-4 flex-1">
-            {/* LEFT PANE: SEARCH FILTER + TAG FILTER + MESSAGE LIST (DYNAMIC HEIGHT BY ITEM COUNT) */}
+          <div
+            className={`relative flex flex-col lg:flex-row lg:items-start flex-1 transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              hasOpenRightPane ? 'gap-4 lg:gap-4' : 'gap-0 lg:gap-0'
+            }`}
+          >
+            {/* LEFT PANE: FULL-SCREEN SCROLLABLE LIST WHEN IDLE, SMOOTHLY SHRINKS TO SLIM SIDEBAR WHEN OPENED */}
             <aside
-              className={`glass-panel rounded-2xl overflow-hidden flex-col min-w-0 w-full self-start h-auto max-h-[calc(100vh-142px)] ${
-                mobileShowingRightPane ? 'hidden lg:flex' : 'flex'
+              className={`glass-panel rounded-2xl overflow-hidden flex-col min-w-0 transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] ${
+                hasOpenRightPane
+                  ? 'hidden lg:flex w-full lg:w-[270px] xl:w-[295px] lg:shrink-0 lg:self-start lg:h-auto lg:max-h-[calc(100vh-142px)]'
+                  : 'flex w-full h-[calc(100vh-142px)] min-h-[420px]'
               }`}
             >
               {activeFolder !== 'drafts' && (
-                <div className="px-3 py-2 bg-white/65 border-b border-white/80 space-y-2 shrink-0">
-                  <div className="relative w-full">
+                <div
+                  className={`bg-white/65 border-b border-white/80 shrink-0 ${
+                    hasOpenRightPane
+                      ? 'px-3 py-2 space-y-2'
+                      : 'px-4 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2.5'
+                  }`}
+                >
+                  <div className={hasOpenRightPane ? 'relative w-full' : 'relative flex-1 min-w-0'}>
                     <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
                       <Search className="w-3.5 h-3.5" />
                     </span>
@@ -632,7 +650,11 @@ export function ProductionPortal(props: ProductionPortalProps) {
                   </div>
 
                   {availableFolderTags.length > 0 && (
-                    <div className="flex items-center justify-between gap-2">
+                    <div
+                      className={`flex items-center justify-between gap-2 ${
+                        hasOpenRightPane ? '' : 'sm:w-72 shrink-0'
+                      }`}
+                    >
                       <label
                         htmlFor="prodFolderTagFilter"
                         className="text-xs font-semibold text-slate-500 whitespace-nowrap"
@@ -677,6 +699,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
                 totalFolderCount={folderTotal}
                 selectedTicketId={composeOpen ? null : activeThreadTicket?.id || null}
                 selectedDraftId={composeOpen ? activeDraft?.id || null : null}
+                expanded={!hasOpenRightPane}
                 submitting={submitting}
                 onSelectTicket={handleSelectTicketFromList}
                 onSelectDraft={(draft) => {
@@ -697,10 +720,13 @@ export function ProductionPortal(props: ProductionPortalProps) {
               />
             </aside>
 
-            {/* RIGHT PANE (2/3 RATIO): MESSAGE DISPLAY / COMPOSER / PASTEL GLASS DRAFTING GRID EMPTY STATE */}
+            {/* RIGHT PANE: SMOOTHLY REVEALED MESSAGE DISPLAY OR COMPOSER */}
             <section
-              className={`glass-panel rounded-2xl overflow-hidden flex-col min-w-0 w-full min-h-[600px] lg:h-[calc(100vh-142px)] ${
-                mobileShowingRightPane ? 'flex' : 'hidden lg:flex'
+              aria-hidden={!hasOpenRightPane}
+              className={`rounded-2xl overflow-hidden flex-col min-w-0 transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                hasOpenRightPane
+                  ? 'glass-panel flex w-full lg:flex-1 min-h-[600px] lg:h-[calc(100vh-142px)] opacity-100 translate-x-0'
+                  : 'hidden lg:flex lg:flex-none lg:w-0 lg:h-[calc(100vh-142px)] opacity-0 translate-x-2 pointer-events-none border-0 bg-transparent shadow-none'
               }`}
             >
               {composeOpen ? (
@@ -711,6 +737,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
                   existingTickets={existingTickets}
                   assyHistory={assyHistory}
                   cctHistory={cctHistory}
+                  wpHistory={wpHistory}
                   prodPicHistory={prodPicHistory}
                   defaultProdPic={defaultProdPic}
                   submitting={submitting}
@@ -742,56 +769,27 @@ export function ProductionPortal(props: ProductionPortalProps) {
                   onRequestDeleteTicket={onRequestDeleteTicket}
                   onShowToast={onShowToast}
                 />
-              ) : (
-                <div className="flex-1 flex flex-col items-center justify-center p-10 text-center card-backdrop-orange">
-                  <div className="max-w-md w-full space-y-4">
-                    <div className="text-xs font-bold text-orange-700">
-                      Dokumen Komunikasi NG · Produksi
-                    </div>
-                    <div className="space-y-1.5">
-                      <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
-                        Pilih Pesan atau Buat Laporan NG Baru
-                      </h2>
-                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                        Klik salah satu pesan di panel kiri untuk meninjau percakapan side-by-side
-                        dengan Engineering, atau kirim temuan NG baru dari lini produksi.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2.5 flex-wrap justify-center pt-2">
-                      <button
-                        type="button"
-                        onClick={() => onStartCompose(null)}
-                        className="px-4 py-2 text-xs sm:text-sm font-bold text-white bg-orange-500/95 rounded-xl hover:bg-orange-600 shadow-xs shadow-orange-500/20 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
-                      >
-                        <Plus className="w-4 h-4" />
-                        Buat Input NG Baru
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenGlobalSearch('')}
-                        className="px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-700 bg-white/85 border border-white/95 rounded-xl hover:bg-white shadow-2xs cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
-                      >
-                        <Search className="w-3.5 h-3.5 text-orange-500" />
-                        Cari Riwayat &amp; Solusi (Ctrl+K)
-                      </button>
-                      {drafts.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onChangeFolder('drafts')}
-                          className="px-3.5 py-2 text-xs sm:text-sm font-bold text-amber-900 bg-amber-50/85 border border-amber-200/90 rounded-xl hover:bg-amber-100/80 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
-                        >
-                          <FileEdit className="w-4 h-4 text-amber-700" />
-                          Draf ({drafts.length})
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
+              ) : null}
             </section>
           </div>
         )}
       </main>
+
+      {/* FLOATING BOTTOM-RIGHT INPUT NG BUTTON (HIDDEN WHEN A MESSAGE OR COMPOSE IS OPEN) */}
+      {!loading && !hasOpenRightPane && (
+        <button
+          type="button"
+          onClick={() => onStartCompose(null)}
+          title="Buat Input NG Baru (Alt+Q)"
+          className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 px-4 py-3 text-xs sm:text-sm font-extrabold text-white bg-gradient-to-r from-orange-600 to-orange-500 hover:from-orange-700 hover:to-orange-600 rounded-2xl shadow-lg shadow-orange-500/30 border border-orange-300/40 cursor-pointer inline-flex items-center gap-2.5 transition-all hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap"
+        >
+          <Pencil className="w-4 h-4 shrink-0" />
+          <span>Buat Input NG Baru</span>
+          <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[0.65rem] font-mono-tabular font-bold text-orange-50 bg-white/20 border border-white/30 rounded-md leading-none">
+            Alt+Q
+          </kbd>
+        </button>
+      )}
     </div>
   );
 }

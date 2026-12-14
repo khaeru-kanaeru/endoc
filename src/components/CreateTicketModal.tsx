@@ -197,7 +197,6 @@ export function CreateTicketModal({
                 list="assyHistoryList"
                 value={assyNo}
                 onChange={(e) => setAssyNo(e.target.value)}
-                placeholder="82111-0K240"
                 maxLength={60}
                 required
                 className="w-full px-3 py-2 font-mono-tabular text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
@@ -222,7 +221,6 @@ export function CreateTicketModal({
                 list="cctHistoryList"
                 value={cctNo}
                 onChange={(e) => setCctNo(e.target.value)}
-                placeholder="CCT-102B"
                 maxLength={60}
                 required
                 className="w-full px-3 py-2 font-mono-tabular text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
@@ -243,7 +241,6 @@ export function CreateTicketModal({
                 type="text"
                 value={wpNo}
                 onChange={(e) => setWpNo(e.target.value)}
-                placeholder="WP-04"
                 maxLength={40}
                 className="w-full px-3 py-2 font-mono-tabular text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
               />
@@ -304,7 +301,6 @@ export function CreateTicketModal({
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
               maxLength={2000}
-              placeholder="Jelaskan temuan NG..."
               required
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 resize-y focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
             />
@@ -409,7 +405,6 @@ export function CreateTicketModal({
                 list="prodPicHistoryList"
                 value={prodPic}
                 onChange={(e) => setProdPic(e.target.value)}
-                placeholder="Nama pelapor"
                 maxLength={80}
                 required
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20"
