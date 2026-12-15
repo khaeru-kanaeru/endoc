@@ -164,9 +164,11 @@ export function PortalGate({
       <header className="glass-subbar px-6 sm:px-10 h-16 flex items-center shrink-0">
         <div className="max-w-[1200px] w-full mx-auto flex items-center justify-between gap-8">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="text-lg font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0">
-              ENDOC
-            </span>
+            <img
+              src="/assets/endoc-wordmark.png"
+              alt="ENDOC"
+              className="h-6 sm:h-7 w-auto object-contain shrink-0 select-none"
+            />
             <span className="text-slate-300 shrink-0" aria-hidden="true">
               /
             </span>

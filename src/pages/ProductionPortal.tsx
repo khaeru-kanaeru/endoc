@@ -393,15 +393,17 @@ export function ProductionPortal(props: ProductionPortalProps) {
         <div className="w-full px-4 sm:px-6 h-13 flex items-center justify-between gap-3 sm:gap-5">
           {/* Left: Clean Brand Identity + Pesan NG Nav */}
           <div className="flex items-center gap-3 sm:gap-4 min-w-0 shrink-0">
-            <div className="flex items-baseline gap-2 min-w-0" title="ENDOC (Engineering NG Document)">
-              <span className="text-sm sm:text-[0.95rem] font-extrabold tracking-tight text-slate-900">
-                ENDOC
-              </span>
-              <span className="hidden xl:inline text-[0.7rem] font-semibold text-slate-500">
+            <div className="flex items-center gap-2 min-w-0" title="ENDOC (Engineering NG Document)">
+              <img
+                src="/assets/endoc-wordmark.png"
+                alt="ENDOC"
+                className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
+              />
+              <span className="hidden xl:inline text-[0.7rem] font-semibold text-slate-500 whitespace-nowrap">
                 (Engineering NG Document)
               </span>
               <span className="text-slate-300">/</span>
-              <span className="text-xs font-bold text-orange-700">Produksi</span>
+              <span className="text-xs font-bold text-orange-700 whitespace-nowrap">Produksi</span>
             </div>
 
             <div className="hidden md:block h-5 w-px bg-orange-200/70" aria-hidden="true" />

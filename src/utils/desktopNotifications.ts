@@ -167,6 +167,8 @@ export async function sendDesktopNotification(options: {
     if (reg && typeof reg.showNotification === 'function') {
       await reg.showNotification(options.title, {
         body: options.body,
+        icon: '/assets/endoc-favicon.png',
+        badge: '/assets/endoc-favicon.png',
         tag: options.tag,
         renotify: true,
         requireInteraction: shouldPersist,
@@ -185,6 +187,7 @@ export async function sendDesktopNotification(options: {
   try {
     const notif = new window.Notification(options.title, {
       body: options.body,
+      icon: '/assets/endoc-favicon.png',
       tag: options.tag,
       renotify: true,
       requireInteraction: shouldPersist,
