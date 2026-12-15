@@ -4,8 +4,10 @@ import {
   doc,
   DocumentData,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
+  Query,
   query,
   serverTimestamp,
   setDoc,
@@ -37,6 +39,7 @@ import {
   generateSixDigitPin,
   generateWorkspaceId,
   groupMessagesIntoRounds,
+  matchesSmartQuery,
   parseRevisionBody,
   REVISION_BODY_PREFIX,
   sanitizeId,
@@ -743,7 +746,9 @@ export async function requestTicketRevision(
   const shouldBackfillLegacyNeedInfo =
     Boolean(ticket.revisionNote.trim()) && !hasPersistedEngNeedInfo;
   const markAsRevision =
-    Boolean(payload.isRevision) || hasPersistedEngNeedInfo || shouldBackfillLegacyNeedInfo;
+    payload.isRevision !== undefined
+      ? Boolean(payload.isRevision)
+      : hasPersistedEngNeedInfo || shouldBackfillLegacyNeedInfo;
   const storedBody = (markAsRevision ? `${REVISION_BODY_PREFIX}${cleanNote}` : cleanNote).slice(
     0,
     3000
@@ -1031,9 +1036,9 @@ export async function validateAndSolveTicket(
   const shouldBackfillLegacySolution =
     Boolean(ticket.engSolution.trim()) && !hasPersistedEngSolution;
   const markAsRevision =
-    Boolean(payload.isRevision) ||
-    hasPersistedEngSolution ||
-    shouldBackfillLegacySolution;
+    payload.isRevision !== undefined
+      ? Boolean(payload.isRevision)
+      : hasPersistedEngSolution || shouldBackfillLegacySolution;
   const storedBody = (
     markAsRevision ? `${REVISION_BODY_PREFIX}${cleanSolution}` : cleanSolution
   ).slice(0, 3000);
@@ -1559,6 +1564,62 @@ export async function loadSampleTicketsInFirestore(
   }
 }
 
+const SAMPLE_TICKET_KEYS = new Set([
+  '82111-0K240|CCT-102B',
+  '82121-0K510|CCT-208D',
+  '82132-0D410|CCT-019C',
+  '82141-0K910|CCT-311A',
+  '82165-0L120|CCT-074B',
+  '82151-0D880|CCT-049A',
+  '82177-0K305|CCT-155E',
+  '82190-0K770|CCT-402F',
+]);
+
+export function isSampleTicket(ticket: Pick<Ticket, 'assyNo' | 'cctNo'>): boolean {
+  const key = `${ticket.assyNo.trim().toUpperCase()}|${ticket.cctNo.trim().toUpperCase()}`;
+  return SAMPLE_TICKET_KEYS.has(key);
+}
+
+export async function deleteSampleTicketsInFirestore(
+  workspaceId: string,
+  actorCode: string,
+  sampleTickets: Ticket[]
+): Promise<number> {
+  if (sampleTickets.length === 0) return 0;
+  const path = `workspaces/${workspaceId}/tickets`;
+  try {
+    const now = Date.now();
+    // Satisfy firestore.rules delete guard: solved tickets must first be marked isDeleted=true
+    const solvedActive = sampleTickets.filter((t) => !t.isDeleted && t.status === 'solved');
+    for (let i = 0; i < solvedActive.length; i += 100) {
+      const chunk = solvedActive.slice(i, i + 100);
+      const trashBatch = writeBatch(db);
+      for (const t of chunk) {
+        trashBatch.update(doc(db, 'workspaces', workspaceId, 'tickets', t.id), {
+          isDeleted: true,
+          deletedAtMs: now,
+          actorCode,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await trashBatch.commit();
+    }
+
+    for (let i = 0; i < sampleTickets.length; i += 100) {
+      const chunk = sampleTickets.slice(i, i + 100);
+      const deleteBatch = writeBatch(db);
+      for (const t of chunk) {
+        deleteBatch.delete(doc(db, 'workspaces', workspaceId, 'tickets', t.id));
+      }
+      await deleteBatch.commit();
+    }
+
+    return sampleTickets.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function importBackupTicketsToFirestore(
   workspaceId: string,
   sessionId: string,
@@ -1693,3 +1754,190 @@ export async function importBackupTicketsToFirestore(
 
   return importedCount;
 }
+
+export interface HistorySearchParams {
+  searchQuery: string;
+  priority?: 'all' | TicketPriority;
+  tag?: string;
+  scope?: 'archive' | 'all_solved';
+  liveBoardIds?: string[];
+}
+
+export interface HistorySearchResult {
+  items: Ticket[];
+  fetchedFromServer: number;
+  skippedInLiveBoard: number;
+  queryMode: 'targeted' | 'scoped';
+}
+
+function isMissingIndexError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.includes('failed-precondition') || msg.toLowerCase().includes('requires an index');
+}
+
+export async function searchHistoryTicketsInFirestore(
+  workspaceId: string,
+  role: Role,
+  params: HistorySearchParams
+): Promise<HistorySearchResult> {
+  const path = `workspaces/${workspaceId}/tickets`;
+  const ticketsRef = collection(db, 'workspaces', workspaceId, 'tickets');
+  const trimmed = params.searchQuery.trim();
+  const priority = params.priority || 'all';
+  const tag = params.tag || 'ALL';
+  const scope = params.scope || 'archive';
+  const liveSet = new Set(params.liveBoardIds || []);
+
+  if (!trimmed && priority === 'all' && tag === 'ALL') {
+    return {
+      items: [],
+      fetchedFromServer: 0,
+      skippedInLiveBoard: 0,
+      queryMode: 'targeted',
+    };
+  }
+
+  const runSafeQuery = async (qRef: Query<DocumentData>): Promise<Ticket[] | null> => {
+    try {
+      const snap = await getDocs(qRef);
+      return snap.docs.map((d) => mapTicketDoc(d.data()));
+    } catch (err) {
+      if (isMissingIndexError(err)) {
+        return null;
+      }
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  };
+
+  let fetchedPool: Ticket[] = [];
+  let queryMode: 'targeted' | 'scoped' = 'scoped';
+
+  // 1. Try selective server-side equality queries first when search is an Assy/CCT code, tag, or priority
+  const isSingleCodeToken = Boolean(trimmed) && !/\s/.test(trimmed) && trimmed.length >= 3;
+  if (isSingleCodeToken) {
+    const upperToken = trimmed.toUpperCase();
+    const [assyMatches, cctMatches] = await Promise.all([
+      runSafeQuery(
+        query(
+          ticketsRef,
+          where('workspaceId', '==', workspaceId),
+          where('assyNo', '==', upperToken),
+          limit(50)
+        )
+      ),
+      runSafeQuery(
+        query(
+          ticketsRef,
+          where('workspaceId', '==', workspaceId),
+          where('cctNo', '==', upperToken),
+          limit(50)
+        )
+      ),
+    ]);
+
+    const mergedExact = new Map<string, Ticket>();
+    (assyMatches || []).forEach((t) => mergedExact.set(t.id, t));
+    (cctMatches || []).forEach((t) => mergedExact.set(t.id, t));
+    if (mergedExact.size > 0) {
+      fetchedPool = Array.from(mergedExact.values());
+      queryMode = 'targeted';
+    }
+  }
+
+  // 2. If not found via exact Assy/CCT, run targeted tag / priority / solved server query
+  if (fetchedPool.length === 0) {
+    let targetedAttempt: Ticket[] | null = null;
+    if (tag !== 'ALL') {
+      targetedAttempt = await runSafeQuery(
+        query(
+          ticketsRef,
+          where('workspaceId', '==', workspaceId),
+          where('tags', 'array-contains', tag),
+          limit(80)
+        )
+      );
+      if (targetedAttempt !== null) queryMode = 'targeted';
+    } else if (priority !== 'all') {
+      targetedAttempt = await runSafeQuery(
+        query(
+          ticketsRef,
+          where('workspaceId', '==', workspaceId),
+          where('priority', '==', priority),
+          limit(80)
+        )
+      );
+      if (targetedAttempt !== null) queryMode = 'targeted';
+    } else {
+      targetedAttempt = await runSafeQuery(
+        query(
+          ticketsRef,
+          where('workspaceId', '==', workspaceId),
+          where('status', '==', 'solved'),
+          limit(150)
+        )
+      );
+      if (targetedAttempt !== null) queryMode = 'scoped';
+    }
+
+    if (targetedAttempt !== null) {
+      fetchedPool = targetedAttempt;
+    } else {
+      // Fallback guaranteed to use the single-field workspaceId index
+      const fallbackDocs = await runSafeQuery(
+        query(ticketsRef, where('workspaceId', '==', workspaceId), limit(250))
+      );
+      fetchedPool = fallbackDocs || [];
+      queryMode = 'scoped';
+    }
+  }
+
+  // 3. Determine solved / history eligibility and apply smart client-side filter
+  const eligible = fetchedPool
+    .filter((t) => {
+      if (t.isDeleted) return false;
+      if (t.status !== 'solved') return false;
+      if (role === 'engineering' && !t.prodReceivedAtMs) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const bTime =
+        role === 'engineering'
+          ? b.prodReceivedAtMs || b.validatedAtMs || b.lastMessageAtMs
+          : b.validatedAtMs || b.lastMessageAtMs;
+      const aTime =
+        role === 'engineering'
+          ? a.prodReceivedAtMs || a.validatedAtMs || a.lastMessageAtMs
+          : a.validatedAtMs || a.lastMessageAtMs;
+      return bTime - aTime;
+    });
+
+  const matchingAll = eligible.filter((t) => {
+    if (priority !== 'all' && t.priority !== priority) return false;
+    if (tag !== 'ALL') {
+      const list = t.tags.length > 0 ? t.tags : [FALLBACK_TAG];
+      if (!list.includes(tag)) return false;
+    }
+    return matchesSmartQuery(t, trimmed);
+  });
+
+  if (scope === 'all_solved') {
+    return {
+      items: matchingAll,
+      fetchedFromServer: fetchedPool.length,
+      skippedInLiveBoard: 0,
+      queryMode,
+    };
+  }
+
+  // Archive scope: exclude the 33 newest items already shown in the live column
+  const archiveItems = matchingAll.filter((t) => !liveSet.has(t.id));
+  const skippedInLiveBoard = matchingAll.length - archiveItems.length;
+
+  return {
+    items: archiveItems,
+    fetchedFromServer: fetchedPool.length,
+    skippedInLiveBoard,
+    queryMode,
+  };
+}
+

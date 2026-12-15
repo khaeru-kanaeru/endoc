@@ -5,6 +5,7 @@ export type DeleteConfirmRequest =
   | { kind: 'trash'; ticket: Ticket }
   | { kind: 'permanent'; ticket: Ticket }
   | { kind: 'empty_trash'; count: number }
+  | { kind: 'clear_sample'; count: number; ticketIds: string[] }
   | { kind: 'draft'; draft: DraftItem };
 
 interface ConfirmDeleteModalProps {
@@ -52,6 +53,11 @@ export function ConfirmDeleteModal({
     description = `Seluruh ${request.count} pesan di dalam Kotak Sampah akan dihapus secara permanen dari ruang kerja tim.`;
     confirmLabel = 'Ya, Kosongkan Sampah';
     busyLabel = 'Mengosongkan...';
+  } else if (request.kind === 'clear_sample') {
+    title = 'Hapus Semua Data Contoh?';
+    description = `Seluruh ${request.count} pesan data contoh di ruang kerja ini (termasuk di kotak masuk, selesai, maupun sampah) akan dihapus secara permanen.`;
+    confirmLabel = 'Ya, Hapus Semua Data Contoh';
+    busyLabel = 'Menghapus...';
   } else {
     const { draft } = request;
     title = 'Hapus Draf Pesan?';

@@ -1,12 +1,14 @@
 interface ValidationStampBadgeProps {
   variant: 'solved' | 'need_info';
   size?: 'stamp' | 'list';
+  inverted?: boolean;
   className?: string;
 }
 
 export function ValidationStampBadge({
   variant,
   size = 'stamp',
+  inverted = false,
   className = '',
 }: ValidationStampBadgeProps) {
   const isSolved = variant === 'solved';
@@ -16,10 +18,12 @@ export function ValidationStampBadge({
       return (
         <span
           title="Status: Solved"
-          className={`inline-flex items-center justify-center w-11 h-11 rounded-full border-2 border-emerald-600/80 p-0.5 bg-emerald-50/45 -rotate-12 select-none shrink-0 ${className}`}
+          className={`inline-flex items-center justify-center w-11 h-11 rounded-full border-2 border-emerald-600/90 p-0.5 ${
+            inverted ? 'bg-white/95 shadow-xs' : 'bg-emerald-50/45'
+          } -rotate-12 select-none shrink-0 ${className}`}
         >
-          <span className="w-full h-full rounded-full border border-dashed border-emerald-600/75 flex flex-col items-center justify-center text-emerald-700">
-            <span className="w-8 py-[1.5px] border-y border-emerald-600/70 text-center text-[0.48rem] font-black uppercase tracking-wider leading-none">
+          <span className="w-full h-full rounded-full border border-dashed border-emerald-600/80 flex flex-col items-center justify-center text-emerald-700">
+            <span className="w-8 py-[1.5px] border-y border-emerald-600/75 text-center text-[0.48rem] font-black uppercase tracking-wider leading-none">
               SOLVED
             </span>
           </span>
@@ -30,9 +34,11 @@ export function ValidationStampBadge({
     return (
       <span
         title="Status: Perlu Info Lanjutan"
-        className={`inline-flex items-center justify-center rounded-[3px] border-2 border-amber-600/85 p-[1.5px] bg-amber-50/45 -rotate-3 select-none shrink-0 ${className}`}
+        className={`inline-flex items-center justify-center rounded-[3px] border-2 border-amber-600/90 p-[1.5px] ${
+          inverted ? 'bg-white/95 shadow-xs' : 'bg-amber-50/45'
+        } -rotate-3 select-none shrink-0 ${className}`}
       >
-        <span className="rounded-[2px] border border-dashed border-amber-600/75 px-1.5 py-0.5 flex items-center justify-center">
+        <span className="rounded-[2px] border border-dashed border-amber-600/80 px-1.5 py-0.5 flex items-center justify-center">
           <span className="text-[0.55rem] font-black uppercase tracking-wider text-amber-800 leading-none whitespace-nowrap">
             PERLU INFO
           </span>

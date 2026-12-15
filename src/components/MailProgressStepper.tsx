@@ -11,6 +11,7 @@ interface MailProgressStepperProps {
   ticket: Ticket;
   messages?: ThreadMessage[];
   variant?: 'compact' | 'detailed' | 'vertical';
+  inverted?: boolean;
 }
 
 interface PhaseStep {
@@ -133,21 +134,24 @@ export function MailProgressStepper({
   ticket,
   messages,
   variant = 'compact',
+  inverted = false,
 }: MailProgressStepperProps) {
   const { steps, completedCount, currentLabel, currentTimeMs, isNeedInfo } =
     getTicketProgressPhases(ticket, messages);
   const isAllDone = completedCount === 4;
 
   if (variant === 'compact') {
-    const labelColor = isAllDone
-      ? 'text-emerald-700'
-      : completedCount === 3
-        ? 'text-blue-700'
-        : isNeedInfo
-          ? 'text-amber-700'
-          : completedCount === 2
-            ? 'text-blue-700'
-            : 'text-orange-700';
+    const labelColor = inverted
+      ? 'text-white/95'
+      : isAllDone
+        ? 'text-emerald-700'
+        : completedCount === 3
+          ? 'text-blue-700'
+          : isNeedInfo
+            ? 'text-amber-700'
+            : completedCount === 2
+              ? 'text-blue-700'
+              : 'text-orange-700';
 
     return (
       <div
@@ -157,33 +161,44 @@ export function MailProgressStepper({
       >
         <div className="flex items-center shrink-0">
           {steps.map((step, idx) => {
-            const dotClass = step.done
-              ? isAllDone
-                ? 'bg-emerald-600'
-                : step.isWarning
-                  ? 'bg-amber-500'
-                  : step.index >= 3
-                    ? 'bg-emerald-600'
-                    : step.index === 2
-                      ? 'bg-blue-600'
-                      : 'bg-orange-500'
-              : 'bg-slate-200';
+            const dotClass = inverted
+              ? step.done
+                ? 'bg-white'
+                : 'bg-white/30'
+              : step.done
+                ? isAllDone
+                  ? 'bg-emerald-600'
+                  : step.isWarning
+                    ? 'bg-amber-500'
+                    : step.index >= 3
+                      ? 'bg-emerald-600'
+                      : step.index === 2
+                        ? 'bg-blue-600'
+                        : 'bg-orange-500'
+                : 'bg-slate-200';
 
-            const ringClass = step.isCurrent
-              ? isAllDone
-                ? 'ring-2 ring-emerald-200'
-                : step.isWarning
-                  ? 'ring-2 ring-amber-200'
-                  : step.index >= 3
-                    ? 'ring-2 ring-emerald-200'
-                    : step.index === 2
-                      ? 'ring-2 ring-blue-200'
-                      : 'ring-2 ring-orange-200'
-              : '';
+            const ringClass = inverted
+              ? step.isCurrent
+                ? 'ring-2 ring-white/40'
+                : ''
+              : step.isCurrent
+                ? isAllDone
+                  ? 'ring-2 ring-emerald-200'
+                  : step.isWarning
+                    ? 'ring-2 ring-amber-200'
+                    : step.index >= 3
+                      ? 'ring-2 ring-emerald-200'
+                      : step.index === 2
+                        ? 'ring-2 ring-blue-200'
+                        : 'ring-2 ring-orange-200'
+                : '';
 
             const nextStep = steps[idx + 1];
-            const connectorClass =
-              nextStep && nextStep.done
+            const connectorClass = inverted
+              ? nextStep && nextStep.done
+                ? 'bg-white/85'
+                : 'bg-white/25'
+              : nextStep && nextStep.done
                 ? isAllDone || nextStep.index >= 3
                   ? 'bg-emerald-500'
                   : nextStep.isWarning

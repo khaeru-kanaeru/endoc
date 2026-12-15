@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Send,
   Trash2,
+  X,
 } from 'lucide-react';
 import { Role, ThreadMessage, Ticket, TicketPriority, ToastType } from '../types/ngflow';
 import {
@@ -35,6 +36,7 @@ interface MailThreadViewProps {
   defaultSenderName: string;
   photoCache: Record<string, string>;
   submitting: boolean;
+  floatingModal?: boolean;
   onCloseThread: () => void;
   onEnsurePhoto: (photoId: string) => void;
   onZoomImage: (src: string, caption: string) => void;
@@ -64,6 +66,7 @@ export function MailThreadView({
   defaultSenderName,
   photoCache,
   submitting,
+  floatingModal = false,
   onCloseThread,
   onEnsurePhoto,
   onZoomImage,
@@ -75,6 +78,9 @@ export function MailThreadView({
   onShowToast,
 }: MailThreadViewProps) {
   const [showFollowUpComposer, setShowFollowUpComposer] = useState(false);
+  const [showProdInfoComposer, setShowProdInfoComposer] = useState(
+    ticket.status === 'need_info'
+  );
   const [editingProdInput, setEditingProdInput] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [senderName, setSenderName] = useState(defaultSenderName);
@@ -116,9 +122,16 @@ export function MailThreadView({
     setKeepExistingProdPhoto(true);
     setPriority(ticket.priority);
     setShowFollowUpComposer(false);
+    setShowProdInfoComposer(ticket.status === 'need_info');
     setEditingProdInput(false);
     setSenderName(defaultSenderName || ticket.prodPic || '');
   }, [ticket.id, defaultSenderName]);
+
+  useEffect(() => {
+    if (ticket.status === 'need_info') {
+      setShowProdInfoComposer(true);
+    }
+  }, [ticket.status]);
 
   useEffect(() => {
     if (isProdInputLocked) {
@@ -141,7 +154,9 @@ export function MailThreadView({
   useEffect(() => {
     if (role !== 'produksi' || ticket.isDeleted) return;
     const composerVisible =
-      ticket.status !== 'solved' ? true : showFollowUpComposer;
+      ticket.status !== 'solved'
+        ? showProdInfoComposer || editingProdInput
+        : showFollowUpComposer;
     if (!composerVisible) return;
 
     const handlePaste = async (e: ClipboardEvent) => {
@@ -175,6 +190,8 @@ export function MailThreadView({
     role,
     ticket.status,
     ticket.isDeleted,
+    showProdInfoComposer,
+    editingProdInput,
     showFollowUpComposer,
     onShowToast,
   ]);
@@ -182,6 +199,7 @@ export function MailThreadView({
   const handleStartEditProdInput = () => {
     if (isProdInputLocked) return;
     setShowFollowUpComposer(false);
+    setShowProdInfoComposer(false);
     setEditingProdInput(true);
     setReplyText(latestProdMessage ? latestProdMessage.body : ticket.rawText);
     setSenderName(defaultSenderName || latestProdMessage?.senderName || ticket.prodPic || '');
@@ -190,8 +208,19 @@ export function MailThreadView({
     window.setTimeout(() => replyTextareaRef.current?.focus(), 60);
   };
 
+  const handleOpenProdInfoComposer = () => {
+    setEditingProdInput(false);
+    setShowFollowUpComposer(false);
+    setShowProdInfoComposer(true);
+    setReplyText('');
+    setPhotoPreview(null);
+    setKeepExistingProdPhoto(false);
+    window.setTimeout(() => replyTextareaRef.current?.focus(), 60);
+  };
+
   const handleCancelEditProdInput = () => {
     setEditingProdInput(false);
+    setShowProdInfoComposer(false);
     setReplyText('');
     setPhotoPreview(null);
     setKeepExistingProdPhoto(true);
@@ -251,6 +280,7 @@ export function MailThreadView({
     setPhotoPreview(null);
     setKeepExistingProdPhoto(true);
     setShowFollowUpComposer(false);
+    setShowProdInfoComposer(false);
     setEditingProdInput(false);
   };
 
@@ -258,6 +288,15 @@ export function MailThreadView({
   const isTrashed = ticket.isDeleted;
   const summaryTitle = summarizeComplaintTitle(ticket.rawText, ticket.tags[0]);
   const nextRoundNumber = isSolved && !editingProdInput ? rounds.length + 1 : rounds.length;
+  const isAwaitingEngAfterClarification =
+    !isTrashed &&
+    !isSolved &&
+    role === 'engineering' &&
+    hasSentEngAnswerInLatestRound &&
+    ticket.status !== 'need_info' &&
+    ticket.lastSenderRole === 'produksi';
+  const showEngInputValidasiPrimary =
+    !hasSentEngAnswerInLatestRound || isAwaitingEngAfterClarification;
 
   const retainedProdPhotoSrc =
     editingProdInput && keepExistingProdPhoto && latestProdPhotoId
@@ -270,22 +309,24 @@ export function MailThreadView({
       {/* Top Thread Subject & Action Bar — Frosted Pastel Glass Document Header */}
       <div className="px-4 sm:px-5 pt-3.5 pb-3 sm:pt-4 sm:pb-3.5 bg-white/75 backdrop-blur-md border-b border-white/85 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={onCloseThread}
-            className="h-9 px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-white/85 border border-slate-200/90 rounded-xl hover:bg-white hover:text-slate-900 cursor-pointer shrink-0 shadow-2xs transition-colors"
-            title="Kembali ke daftar pesan (Esc)"
-            aria-label="Kembali ke daftar pesan (Esc)"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span className="hidden sm:inline">Kembali</span>
-            <kbd
-              aria-hidden="true"
-              className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-bold text-slate-500 bg-slate-100/90 border border-slate-200/90 rounded-md leading-none select-none"
+          {!floatingModal && (
+            <button
+              type="button"
+              onClick={onCloseThread}
+              className="h-9 px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-white/85 border border-slate-200/90 rounded-xl hover:bg-white hover:text-slate-900 cursor-pointer shrink-0 shadow-2xs transition-colors"
+              title="Kembali ke daftar pesan (Esc)"
+              aria-label="Kembali ke daftar pesan (Esc)"
             >
-              Esc
-            </kbd>
-          </button>
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Kembali</span>
+              <kbd
+                aria-hidden="true"
+                className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-bold text-slate-500 bg-slate-100/90 border border-slate-200/90 rounded-md leading-none select-none"
+              >
+                Esc
+              </kbd>
+            </button>
+          )}
 
           <div className="min-w-0 flex-1 space-y-1">
             <h1 className="text-sm sm:text-base font-extrabold text-slate-900 leading-snug break-words">
@@ -323,17 +364,28 @@ export function MailThreadView({
               onClick={onOpenEngValidationModal}
               className="h-9 px-3.5 text-xs sm:text-sm font-bold text-white bg-blue-600/95 rounded-xl hover:bg-blue-700 shadow-xs shadow-blue-500/20 cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all"
             >
-              {hasSentEngAnswerInLatestRound ? (
-                <>
-                  <Pencil className="w-3.5 h-3.5 shrink-0" />
-                  <span>Edit / Revisi Jawaban</span>
-                </>
-              ) : (
+              {showEngInputValidasiPrimary ? (
                 <>
                   <ClipboardCheck className="w-4 h-4 shrink-0" />
                   <span>Input Validasi</span>
                 </>
+              ) : (
+                <>
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>Edit / Revisi Jawaban</span>
+                </>
               )}
+            </button>
+          )}
+
+          {!isTrashed && !isSolved && role === 'produksi' && onSendProdReply && (
+            <button
+              type="button"
+              onClick={handleOpenProdInfoComposer}
+              className="h-9 px-3.5 text-xs sm:text-sm font-bold text-white bg-orange-500/95 rounded-xl hover:bg-orange-600 shadow-xs shadow-orange-500/20 cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all"
+            >
+              <MessageSquarePlus className="w-4 h-4 shrink-0" />
+              <span>Input Info Lanjutan</span>
             </button>
           )}
 
@@ -353,6 +405,7 @@ export function MailThreadView({
               type="button"
               onClick={() => {
                 setEditingProdInput(false);
+                setShowProdInfoComposer(false);
                 setReplyText('');
                 setPhotoPreview(null);
                 setShowFollowUpComposer(true);
@@ -365,6 +418,23 @@ export function MailThreadView({
             </button>
           )}
 
+          {floatingModal && (
+            <button
+              type="button"
+              onClick={onCloseThread}
+              title="Tutup pratinjau pesan (Esc)"
+              aria-label="Tutup pratinjau pesan (Esc)"
+              className="h-9 px-2.5 inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-white/90 border border-slate-200/95 rounded-xl hover:bg-slate-100 hover:text-slate-950 cursor-pointer shrink-0 shadow-2xs transition-colors"
+            >
+              <kbd
+                aria-hidden="true"
+                className="inline-flex items-center px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-bold text-slate-500 bg-slate-100/90 border border-slate-200/90 rounded-md leading-none select-none"
+              >
+                Esc
+              </kbd>
+              <X className="w-4 h-4 shrink-0" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -397,7 +467,7 @@ export function MailThreadView({
       {/* Main Content + Right Vertical Phase Timeline */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* Side-by-Side Rounds Container (Scrollable) */}
-        <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5 space-y-5 bg-white/25">
+        <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5 flex flex-col gap-4 bg-white/25">
         {rounds.map((round, roundIdx) => {
           const isLatestRoundItem = roundIdx === rounds.length - 1;
           const firstProd = round.prodMessages[0];
@@ -406,13 +476,19 @@ export function MailThreadView({
           const hasProdMultipleMsgs = round.prodMessages.length > 1;
           const canEditProdInRound =
             !isTrashed && role === 'produksi' && isLatestRoundItem && !isProdInputLocked;
-          const hasEngRevisions = round.engMessages.length > 1;
+          const hasEngMultipleMsgs = round.engMessages.length > 1;
+          const hasEngRevisions = round.engMessages.some((m) => Boolean(m.isRevision));
 
           return (
-            <section key={round.roundNumber} className="glass-card rounded-2xl overflow-hidden">
+            <section
+              key={round.roundNumber}
+              className={`glass-card rounded-2xl overflow-hidden flex flex-col ${
+                rounds.length === 1 ? 'flex-[1_0_auto]' : 'shrink-0'
+              }`}
+            >
               {/* Multi-Round Header Strip */}
               {rounds.length > 1 && (
-                <div className="px-4 py-2 bg-white/65 border-b border-white/80 flex items-center justify-between gap-2 text-xs">
+                <div className="px-4 py-2 bg-white/65 border-b border-white/80 flex items-center justify-between gap-2 text-xs shrink-0">
                   <span className="font-mono-tabular font-extrabold text-slate-800">
                     Putaran Masalah #{round.roundNumber}
                   </span>
@@ -428,9 +504,9 @@ export function MailThreadView({
 
               {/* SIDE-BY-SIDE PRODUKSI (LEFT) vs ENGINEERING (RIGHT) */}
               <div
-                className={`grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200/70 items-stretch ${
+                className={`flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200/70 items-stretch ${
                   rounds.length === 1
-                    ? 'min-h-[380px] lg:min-h-[460px]'
+                    ? 'min-h-[420px] lg:min-h-[480px]'
                     : 'min-h-[280px] lg:min-h-[340px]'
                 }`}
               >
@@ -556,6 +632,214 @@ export function MailThreadView({
                         </div>
                       );
                     })}
+
+                    {/* INLINE PRODUKSI INPUT INFO LANJUTAN SECTION INSIDE PRODUKSI COLUMN */}
+                    {!isTrashed &&
+                      !isSolved &&
+                      isLatestRoundItem &&
+                      role === 'produksi' &&
+                      onSendProdReply && (
+                        <div className="mt-auto pt-2">
+                          {showProdInfoComposer || editingProdInput ? (
+                            <form
+                              onSubmit={handleSubmitProdReply}
+                              className="rounded-xl border border-orange-300/90 bg-white/95 shadow-xs overflow-hidden"
+                            >
+                              <div className="px-3.5 py-2 bg-orange-50/85 border-b border-orange-200/75 flex items-center justify-between gap-2 flex-wrap">
+                                <span className="text-xs font-extrabold text-orange-950">
+                                  {editingProdInput
+                                    ? `Edit / Revisi Input · Masalah #${round.roundNumber}`
+                                    : `Input Info Lanjutan · Masalah #${round.roundNumber}`}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <label
+                                    htmlFor="prodInlinePic"
+                                    className="text-[0.7rem] font-bold text-slate-700"
+                                  >
+                                    PIC <span className="text-red-600">*</span>
+                                  </label>
+                                  <input
+                                    id="prodInlinePic"
+                                    type="text"
+                                    value={senderName}
+                                    onChange={(e) => setSenderName(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        replyTextareaRef.current?.focus();
+                                      }
+                                    }}
+                                    maxLength={80}
+                                    required
+                                    className="w-28 sm:w-32 px-2 py-0.5 text-xs font-semibold border border-orange-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-500"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="p-3 space-y-2.5">
+                                {editingProdInput && latestProdMessage && (
+                                  <div className="p-2.5 bg-orange-50/70 border border-orange-200/80 rounded-lg text-[0.72rem] space-y-0.5">
+                                    <div className="font-extrabold text-orange-900 inline-flex items-center gap-1">
+                                      <History className="w-3 h-3 text-orange-700" />
+                                      Teks Sebelum Revisi ({latestProdMessage.senderName})
+                                    </div>
+                                    <p className="text-slate-600 line-clamp-2 whitespace-pre-wrap">
+                                      {latestProdMessage.body}
+                                    </p>
+                                  </div>
+                                )}
+
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[0.68rem] font-bold text-slate-700">
+                                      {editingProdInput
+                                        ? 'Isi Revisi Input'
+                                        : 'Isi Info Lanjutan / Klarifikasi'}{' '}
+                                      <span className="text-red-600">*</span>
+                                    </span>
+                                    <span className="inline-flex items-center gap-1 text-[0.62rem] font-medium text-slate-400">
+                                      <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                                        Ctrl+Enter
+                                      </kbd>
+                                      <span>Kirim</span>
+                                    </span>
+                                  </div>
+                                  <textarea
+                                    ref={replyTextareaRef}
+                                    rows={3}
+                                    value={replyText}
+                                    onChange={(e) => setReplyText(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                                        e.preventDefault();
+                                        e.currentTarget.form?.requestSubmit();
+                                      }
+                                    }}
+                                    maxLength={1500}
+                                    required
+                                    className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-200/90 rounded-xl bg-white text-slate-900 leading-relaxed focus:outline-none focus:border-orange-500"
+                                  />
+                                </div>
+
+                                {effectiveProdComposerPhotoSrc && (
+                                  <div className="relative inline-block border border-slate-300 rounded-xl overflow-hidden bg-slate-950">
+                                    <img
+                                      src={effectiveProdComposerPhotoSrc}
+                                      alt="Preview lampiran Produksi"
+                                      referrerPolicy="no-referrer"
+                                      className="block max-h-[96px] max-w-full object-contain"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setPhotoPreview(null);
+                                        setKeepExistingProdPhoto(false);
+                                      }}
+                                      className="absolute top-1 right-1 bg-slate-900/90 text-white w-5 h-5 rounded-full text-xs cursor-pointer flex items-center justify-center hover:bg-red-600"
+                                    >
+                                      &times;
+                                    </button>
+                                  </div>
+                                )}
+
+                                <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => fileInputRef.current?.click()}
+                                      className="px-2.5 py-1 text-[0.72rem] font-semibold text-slate-700 bg-slate-50 border border-slate-200/90 rounded-lg hover:bg-slate-100 cursor-pointer inline-flex items-center gap-1"
+                                    >
+                                      <Camera className="w-3.5 h-3.5 text-slate-500" />
+                                      <span>
+                                        {effectiveProdComposerPhotoSrc ? 'Ganti Foto' : 'Foto (Ctrl+V)'}
+                                      </span>
+                                    </button>
+                                    <input
+                                      ref={fileInputRef}
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={handleFileChange}
+                                      className="hidden"
+                                    />
+
+                                    {!isProdInputLocked && (
+                                      <div className="flex items-center gap-0.5 p-0.5 bg-slate-50 border border-slate-200/80 rounded-lg">
+                                        {(['critical', 'high', 'normal'] as TicketPriority[]).map((p) => (
+                                          <button
+                                            key={p}
+                                            type="button"
+                                            onClick={() => setPriority(p)}
+                                            className={`px-1.5 py-0.5 text-[0.65rem] font-bold rounded-md cursor-pointer ${
+                                              priority === p
+                                                ? p === 'critical'
+                                                  ? 'bg-red-600 text-white'
+                                                  : p === 'high'
+                                                    ? 'bg-amber-600 text-white'
+                                                    : 'bg-slate-900 text-white'
+                                                : 'text-slate-600 hover:bg-white'
+                                            }`}
+                                          >
+                                            {PRIORITY_META[p].shortLabel}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={handleCancelEditProdInput}
+                                      className="px-2.5 py-1 text-[0.72rem] font-semibold text-slate-600 bg-white border border-slate-200/90 rounded-lg hover:bg-slate-50 cursor-pointer"
+                                    >
+                                      Batal
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      disabled={submitting || !replyText.trim() || !senderName.trim()}
+                                      className="px-3 py-1.5 text-xs font-bold text-white bg-orange-500/95 rounded-lg hover:bg-orange-600 disabled:opacity-50 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
+                                    >
+                                      <Send className="w-3.5 h-3.5" />
+                                      <span>
+                                        {submitting
+                                          ? 'Mengirim...'
+                                          : editingProdInput
+                                            ? 'Simpan Revisi Input'
+                                            : 'Kirim Info Lanjutan'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className="p-3.5 rounded-xl border border-dashed border-orange-300/85 bg-orange-50/55 flex items-center justify-between gap-3 flex-wrap">
+                              <div className="space-y-0.5 min-w-0">
+                                <p className="text-xs font-extrabold text-orange-950">
+                                  {ticket.status === 'need_info'
+                                    ? 'Engineering Meminta Info Tambahan'
+                                    : hasSentEngAnswerInLatestRound
+                                      ? 'Info Tambahan Terkirim'
+                                      : 'Perlu Menambahkan Info Lanjutan?'}
+                                </p>
+                                <p className="text-[0.7rem] text-slate-600 leading-snug">
+                                  {ticket.status === 'need_info'
+                                    ? 'Kirim keterangan atau foto klarifikasi agar validasi Engineering dapat dilanjutkan.'
+                                    : 'Tambahkan keterangan atau foto tambahan untuk Engineering di sini.'}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleOpenProdInfoComposer}
+                                className="px-3 py-1.5 text-xs font-bold text-white bg-orange-500/95 rounded-xl hover:bg-orange-600 shadow-xs shadow-orange-500/20 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all"
+                              >
+                                <MessageSquarePlus className="w-3.5 h-3.5" />
+                                <span>Input Info Lanjutan</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
                   </div>
                 </div>
 
@@ -578,6 +862,7 @@ export function MailThreadView({
 
                     <div className="flex items-center gap-2 shrink-0">
                       {!isTrashed &&
+                        !isSolved &&
                         role === 'engineering' &&
                         isLatestRoundItem &&
                         round.engMessages.length > 0 &&
@@ -587,8 +872,17 @@ export function MailThreadView({
                             onClick={onOpenEngValidationModal}
                             className="px-2.5 py-1 text-[0.7rem] font-bold text-blue-900 bg-white/90 border border-blue-200/90 rounded-lg hover:bg-white cursor-pointer inline-flex items-center gap-1 shadow-2xs"
                           >
-                            <Pencil className="w-3 h-3 text-blue-600" />
-                            <span>Edit Jawaban</span>
+                            {isAwaitingEngAfterClarification ? (
+                              <>
+                                <ClipboardCheck className="w-3 h-3 text-blue-600" />
+                                <span>Input Validasi</span>
+                              </>
+                            ) : (
+                              <>
+                                <Pencil className="w-3 h-3 text-blue-600" />
+                                <span>Edit Jawaban</span>
+                              </>
+                            )}
                           </button>
                         )}
                       {lastEng && (
@@ -627,125 +921,179 @@ export function MailThreadView({
                         )}
                       </div>
                     ) : (
-                      round.engMessages.map((msg, idx) => {
-                        const photoSrc =
-                          msg.hasPhoto && msg.photoId ? photoCache[msg.photoId] : null;
-                        const isNeedInfoMsg = msg.kind === 'need_info';
-                        const isSolMsg = msg.kind === 'solution';
-                        const isLatestEngMsg = idx === round.engMessages.length - 1;
-                        const revisionBadgeText = hasEngRevisions
-                          ? isLatestEngMsg
-                            ? 'Setelah Revisi'
-                            : round.engMessages.length === 2
-                              ? 'Sebelum Revisi'
-                              : `Sebelum Revisi #${idx + 1}`
-                          : null;
+                      <>
+                        {round.engMessages.map((msg, idx) => {
+                          const photoSrc =
+                            msg.hasPhoto && msg.photoId ? photoCache[msg.photoId] : null;
+                          const isNeedInfoMsg = msg.kind === 'need_info';
+                          const isSolMsg = msg.kind === 'solution';
+                          const isLatestEngMsg = idx === round.engMessages.length - 1;
+                          const nextEngMsg = round.engMessages[idx + 1];
+                          const revisionBadgeText = !hasEngMultipleMsgs
+                            ? null
+                            : msg.isRevision
+                              ? isLatestEngMsg
+                                ? 'Setelah Revisi'
+                                : 'Revisi'
+                              : nextEngMsg?.isRevision
+                                ? round.engMessages.filter((m) => m.isRevision).length > 1
+                                  ? `Sebelum Revisi #${idx + 1}`
+                                  : 'Sebelum Revisi'
+                                : isNeedInfoMsg
+                                  ? 'Permintaan Info'
+                                  : 'Solusi Final';
 
-                        return (
-                          <div
-                            key={msg.id}
-                            className={
-                              hasEngRevisions
-                                ? isLatestEngMsg
-                                  ? 'p-3.5 rounded-xl bg-white/95 border-2 border-blue-300/90 shadow-xs space-y-2.5'
-                                  : 'p-3.5 rounded-xl bg-white/60 border border-blue-200/75 space-y-2 opacity-85'
-                                : 'space-y-2.5'
-                            }
-                          >
-                            <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
-                              <span className="font-bold text-slate-900 inline-flex items-center gap-1.5 flex-wrap">
-                                {revisionBadgeText && (
+                          return (
+                            <div
+                              key={msg.id}
+                              className={
+                                hasEngMultipleMsgs
+                                  ? isLatestEngMsg
+                                    ? 'p-3.5 rounded-xl bg-white/95 border-2 border-blue-300/90 shadow-xs space-y-2.5'
+                                    : 'p-3.5 rounded-xl bg-white/60 border border-blue-200/75 space-y-2 opacity-85'
+                                  : 'space-y-2.5'
+                              }
+                            >
+                              <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                                <span className="font-bold text-slate-900 inline-flex items-center gap-1.5 flex-wrap">
+                                  {revisionBadgeText && (
+                                    <span
+                                      className={`px-2 py-0.5 text-[0.68rem] font-extrabold rounded-md inline-flex items-center gap-1 ${
+                                        isLatestEngMsg
+                                          ? isSolMsg
+                                            ? 'bg-emerald-600 text-white'
+                                            : 'bg-blue-600 text-white'
+                                          : 'bg-slate-200 text-slate-700'
+                                      }`}
+                                    >
+                                      {!isLatestEngMsg && !isNeedInfoMsg && <History className="w-3 h-3" />}
+                                      {revisionBadgeText}
+                                    </span>
+                                  )}
+                                  {isSolMsg && (
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                  )}
+                                  {isNeedInfoMsg && (
+                                    <MessageSquareWarning className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                  )}
+                                  <span>{msg.senderName}</span>
                                   <span
-                                    className={`px-2 py-0.5 text-[0.68rem] font-extrabold rounded-md inline-flex items-center gap-1 ${
-                                      isLatestEngMsg
-                                        ? 'bg-blue-600 text-white'
-                                        : 'bg-slate-200 text-slate-700'
+                                    className={`font-semibold ${
+                                      isSolMsg
+                                        ? 'text-emerald-700'
+                                        : isNeedInfoMsg
+                                          ? 'text-amber-700'
+                                          : 'text-blue-700'
                                     }`}
                                   >
-                                    {!isLatestEngMsg && <History className="w-3 h-3" />}
-                                    {revisionBadgeText}
+                                    · {isSolMsg ? 'Solusi Final' : 'Permintaan Info'}
                                   </span>
-                                )}
-                                {isSolMsg && (
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                )}
-                                {isNeedInfoMsg && (
-                                  <MessageSquareWarning className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                )}
-                                <span>{msg.senderName}</span>
-                                <span
-                                  className={`font-semibold ${
-                                    isSolMsg
-                                      ? 'text-emerald-700'
-                                      : isNeedInfoMsg
-                                        ? 'text-amber-700'
-                                        : 'text-blue-700'
-                                  }`}
-                                >
-                                  · {isSolMsg ? 'Solusi Final' : 'Permintaan Info'}
                                 </span>
-                              </span>
-                              <span className="font-mono-tabular text-[0.7rem] text-slate-500 shrink-0">
-                                {formatDateTime(msg.sentAtMs)}
-                              </span>
-                            </div>
+                                <span className="font-mono-tabular text-[0.7rem] text-slate-500 shrink-0">
+                                  {formatDateTime(msg.sentAtMs)}
+                                </span>
+                              </div>
 
-                            {(() => {
-                              const isLongEngBody =
-                                msg.body.length > 280 || msg.body.split('\n').length > 6;
+                              {(() => {
+                                const isLongEngBody =
+                                  msg.body.length > 280 || msg.body.split('\n').length > 6;
 
-                              return (
-                                <div className="relative">
-                                  <p className="relative z-10 text-sm text-slate-900 whitespace-pre-wrap leading-relaxed break-words">
-                                    {msg.body}
-                                  </p>
-                                  <div
-                                    aria-hidden="true"
-                                    className={
-                                      isLongEngBody
-                                        ? 'pointer-events-none absolute inset-x-0 bottom-5 z-0 flex items-end justify-center px-4'
-                                        : 'pointer-events-none pt-6 pb-5 px-4 flex items-center justify-center'
-                                    }
-                                  >
-                                    <ValidationStampBadge
-                                      variant={isSolMsg ? 'solved' : 'need_info'}
-                                      size="stamp"
+                                return (
+                                  <div className="relative">
+                                    <p className="relative z-10 text-sm text-slate-900 whitespace-pre-wrap leading-relaxed break-words">
+                                      {msg.body}
+                                    </p>
+                                    <div
+                                      aria-hidden="true"
+                                      className={
+                                        isLongEngBody
+                                          ? 'pointer-events-none absolute inset-x-0 bottom-5 z-0 flex items-end justify-center px-4'
+                                          : 'pointer-events-none pt-6 pb-5 px-4 flex items-center justify-center'
+                                      }
+                                    >
+                                      <ValidationStampBadge
+                                        variant={isSolMsg ? 'solved' : 'need_info'}
+                                        size="stamp"
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+
+                              {msg.hasPhoto &&
+                                (photoSrc ? (
+                                  <div className="space-y-1">
+                                    <img
+                                      src={photoSrc}
+                                      referrerPolicy="no-referrer"
+                                      alt={`Lampiran Engineering ${ticket.assyNo}`}
+                                      onClick={() =>
+                                        onZoomImage(
+                                          photoSrc,
+                                          `Lampiran Engineering #${round.roundNumber}${
+                                            revisionBadgeText ? ` (${revisionBadgeText})` : ''
+                                          } · ${ticket.assyNo}`
+                                        )
+                                      }
+                                      className="max-w-full max-h-[210px] object-contain rounded-xl border border-white/90 shadow-xs cursor-zoom-in bg-slate-950"
                                     />
+                                    <div className="inline-flex items-center gap-1 text-[0.7rem] font-semibold text-slate-500">
+                                      <Paperclip className="w-3 h-3" />
+                                      Lampiran solusi (klik untuk perbesar)
+                                    </div>
                                   </div>
-                                </div>
-                              );
-                            })()}
+                                ) : (
+                                  <div className="text-xs text-slate-400">
+                                    Memuat lampiran foto...
+                                  </div>
+                                ))}
+                            </div>
+                          );
+                        })}
 
-                            {msg.hasPhoto &&
-                              (photoSrc ? (
-                                <div className="space-y-1">
-                                  <img
-                                    src={photoSrc}
-                                    referrerPolicy="no-referrer"
-                                    alt={`Lampiran Engineering ${ticket.assyNo}`}
-                                    onClick={() =>
-                                      onZoomImage(
-                                        photoSrc,
-                                        `Lampiran Engineering #${round.roundNumber}${
-                                          revisionBadgeText ? ` (${revisionBadgeText})` : ''
-                                        } · ${ticket.assyNo}`
-                                      )
-                                    }
-                                    className="max-w-full max-h-[210px] object-contain rounded-xl border border-white/90 shadow-xs cursor-zoom-in bg-slate-950"
-                                  />
-                                  <div className="inline-flex items-center gap-1 text-[0.7rem] font-semibold text-slate-500">
-                                    <Paperclip className="w-3 h-3" />
-                                    Lampiran solusi (klik untuk perbesar)
-                                  </div>
+                        {!isTrashed &&
+                          !isSolved &&
+                          isLatestRoundItem &&
+                          role === 'engineering' &&
+                          onOpenEngValidationModal && (
+                            <div className="mt-auto pt-2">
+                              <div
+                                className={`p-3.5 rounded-xl border border-dashed flex items-center justify-between gap-3 flex-wrap ${
+                                  isAwaitingEngAfterClarification
+                                    ? 'border-blue-300/95 bg-blue-50/55'
+                                    : 'border-slate-300/85 bg-white/70'
+                                }`}
+                              >
+                                <div className="space-y-0.5 min-w-0">
+                                  <p
+                                    className={`text-xs font-extrabold ${
+                                      isAwaitingEngAfterClarification
+                                        ? 'text-blue-950'
+                                        : 'text-slate-700'
+                                    }`}
+                                  >
+                                    {isAwaitingEngAfterClarification
+                                      ? 'Info Tambahan Produksi Diterima'
+                                      : 'Menunggu Info Tambahan Produksi'}
+                                  </p>
+                                  <p className="text-[0.7rem] text-slate-600 leading-snug">
+                                    {isAwaitingEngAfterClarification
+                                      ? 'Klik Input Validasi untuk mengirim solusi final atau meminta info kembali.'
+                                      : 'Anda tetap dapat langsung input validasi solusi atau merevisi pesan.'}
+                                  </p>
                                 </div>
-                              ) : (
-                                <div className="text-xs text-slate-400">
-                                  Memuat lampiran foto...
-                                </div>
-                              ))}
-                          </div>
-                        );
-                      })
+                                <button
+                                  type="button"
+                                  onClick={onOpenEngValidationModal}
+                                  className="px-3.5 py-1.5 text-xs font-bold text-white bg-blue-600/95 rounded-xl hover:bg-blue-700 shadow-xs shadow-blue-500/20 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all"
+                                >
+                                  <ClipboardCheck className="w-3.5 h-3.5" />
+                                  <span>Input Validasi</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -754,14 +1102,15 @@ export function MailThreadView({
           );
         })}
 
-        {/* PRODUKSI INLINE EDIT / REPLY / FOLLOW-UP COMPOSER */}
+        {/* PRODUKSI FOLLOW-UP NEW-ROUND COMPOSER (ONLY WHEN SOLVED & ADDING NEW ROUND) */}
         {!isTrashed &&
           role === 'produksi' &&
-          (!isSolved || showFollowUpComposer) &&
+          isSolved &&
+          showFollowUpComposer &&
           onSendProdReply && (
             <form
               onSubmit={handleSubmitProdReply}
-              className="glass-card border-t-2 border-t-orange-400 rounded-2xl overflow-hidden"
+              className="glass-card border-t-2 border-t-orange-400 rounded-2xl overflow-hidden shrink-0"
             >
               <div className="px-4 py-2.5 bg-orange-50/60 border-b border-orange-200/60 flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-xs font-extrabold text-orange-950">
@@ -961,7 +1310,7 @@ export function MailThreadView({
 
         {/* SOLVED RECEIPT FOOTER FOR PRODUKSI (when follow-up composer collapsed) */}
         {!isTrashed && role === 'produksi' && isSolved && !showFollowUpComposer && (
-          <div className="bg-emerald-50/75 backdrop-blur-xs border border-emerald-200/80 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+          <div className="bg-emerald-50/75 backdrop-blur-xs border border-emerald-200/80 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap shrink-0">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-900">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
@@ -990,7 +1339,7 @@ export function MailThreadView({
 
         {/* BOTTOM MESSAGE DELETE ACTION BAR (far from top-right Close button) */}
         {!isTrashed && onMoveToTrash && (
-          <div className="pt-4 mt-2 border-t border-slate-200/70 flex items-center justify-between gap-3 flex-wrap">
+          <div className="mt-auto pt-3 border-t border-slate-200/70 flex items-center justify-between gap-3 flex-wrap shrink-0">
             <span className="text-xs text-slate-500">
               Pesan yang dihapus akan dipindahkan ke Kotak Sampah terlebih dahulu.
             </span>
@@ -1007,7 +1356,7 @@ export function MailThreadView({
         )}
 
         {isTrashed && onRequestDeleteTicket && (
-          <div className="pt-4 mt-2 border-t border-red-200/80 flex items-center justify-between gap-3 flex-wrap">
+          <div className="mt-auto pt-3 border-t border-red-200/80 flex items-center justify-between gap-3 flex-wrap shrink-0">
             <span className="text-xs text-red-800">
               Penghapusan permanen akan menghilangkan pesan ini dari Kotak Sampah.
             </span>

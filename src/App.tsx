@@ -14,10 +14,12 @@ import { ProductionPortal } from './pages/ProductionPortal';
 import {
   authenticateWithCredentialCode,
   createTicketInFirestore,
+  deleteSampleTicketsInFirestore,
   deleteTicketInFirestore,
   emptyTrashInFirestore,
   fetchTicketPhoto,
   importBackupTicketsToFirestore,
+  isSampleTicket,
   loadSampleTicketsInFirestore,
   markTicketReadInFirestore,
   moveTicketToTrashInFirestore,
@@ -614,7 +616,7 @@ export default function App() {
     const handleSwMessage = (event: MessageEvent) => {
       const payload = event.data as { type?: string; ticketId?: string } | null;
       if (payload?.type === 'NGFLOW_OPEN_TICKET' && payload.ticketId) {
-        setActiveView('mail');
+        setActiveView((prev) => (prev === 'grid' ? 'grid' : 'mail'));
         setActiveFolder('inbox');
         setComposeOpen(false);
         setActiveDraft(null);
@@ -808,7 +810,7 @@ export default function App() {
     }
 
     const openThisMessage = (ticketId: string) => {
-      setActiveView('mail');
+      setActiveView((prev) => (prev === 'grid' ? 'grid' : 'mail'));
       setActiveFolder('inbox');
       setComposeOpen(false);
       setActiveDraft(null);
@@ -975,7 +977,21 @@ export default function App() {
     );
   }, [session, workspace, role, navigateTo, showToast]);
 
-  // Global keyboard shortcuts: Alt+X (Demo Role Switch), Ctrl+K (Global Search), /, N (Produksi inline compose), Esc, ?
+  const handleRequestClearSampleData = useCallback(() => {
+    if (!session || !workspace) return;
+    const sampleTargets = tickets.filter((t) => isSampleTicket(t));
+    if (sampleTargets.length === 0) {
+      showToast('Tidak ada data contoh di ruang kerja ini.', 'warning');
+      return;
+    }
+    setDeleteConfirmRequest({
+      kind: 'clear_sample',
+      count: sampleTargets.length,
+      ticketIds: sampleTargets.map((t) => t.id),
+    });
+  }, [session, workspace, tickets, showToast]);
+
+  // Global keyboard shortcuts: Alt+X (Demo Role Switch), Alt+Q (Report NG), Alt+Delete (Hapus Data Contoh), Ctrl+K (Global Search), /, N, Esc, ?
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
@@ -1017,6 +1033,17 @@ export default function App() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable);
+
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.key === 'Delete' || e.code === 'Delete' || (e.key === 'Backspace' && !isEditable))
+      ) {
+        e.preventDefault();
+        handleRequestClearSampleData();
+        return;
+      }
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -1082,7 +1109,7 @@ export default function App() {
 
       if (e.key === '/' && !anyOverlayOpen) {
         e.preventDefault();
-        if (activeView === 'dashboard') {
+        if (activeView === 'dashboard' || activeView === 'grid') {
           setGlobalSearchInitialQuery('');
           setGlobalSearchOpen(true);
         } else {
@@ -1093,7 +1120,6 @@ export default function App() {
 
       if ((e.key === 'n' || e.key === 'N') && role === 'produksi' && !anyOverlayOpen) {
         e.preventDefault();
-        setActiveView('mail');
         setActiveDraft(null);
         setComposeOpen(true);
         return;
@@ -1109,6 +1135,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     handleQuickSwitchRoleDemo,
+    handleRequestClearSampleData,
     session,
     workspace,
     role,
@@ -1374,7 +1401,7 @@ export default function App() {
   // View & Folder Navigation Handlers
   const handleChangeView = useCallback(
     (view: ActiveView) => {
-      if (role === 'produksi') {
+      if (role === 'produksi' && view === 'dashboard') {
         setActiveView('mail');
         return;
       }
@@ -1418,7 +1445,7 @@ export default function App() {
           setActiveFolder(isInEngInbox ? 'inbox' : 'outbox');
         }
       }
-      setActiveView('mail');
+      setActiveView((prev) => (prev === 'grid' ? 'grid' : 'mail'));
       setComposeOpen(false);
       setActiveDraft(null);
       setActiveThreadId(ticketId);
@@ -1427,7 +1454,9 @@ export default function App() {
   );
 
   const handleStartCompose = useCallback((draft: DraftItem | null = null) => {
-    setActiveView('mail');
+    if (draft) {
+      setActiveView('mail');
+    }
     setActiveDraft(draft);
     setComposeOpen(true);
   }, []);
@@ -1631,7 +1660,7 @@ export default function App() {
       }
       setComposeOpen(false);
       setActiveDraft(null);
-      setActiveView('mail');
+      setActiveView((prev) => (prev === 'grid' ? 'grid' : 'mail'));
       setActiveFolder('outbox');
       setSelectedTagFilter('ALL');
       setActiveThreadId(ticketId);
@@ -1881,6 +1910,35 @@ export default function App() {
     }
   };
 
+  const executeClearSampleData = async (ticketIds: string[]) => {
+    if (!session || !workspace || ticketIds.length === 0) return;
+    const idSet = new Set(ticketIds);
+    const targets = tickets.filter((t) => idSet.has(t.id));
+    if (targets.length === 0) {
+      setDeleteConfirmRequest(null);
+      showToast('Tidak ada data contoh untuk dihapus.', 'warning');
+      return;
+    }
+    setMutating(true);
+    try {
+      const deletedCount = await deleteSampleTicketsInFirestore(
+        workspace.id,
+        session.code,
+        targets
+      );
+      if (activeThreadId && idSet.has(activeThreadId)) {
+        setActiveThreadId(null);
+      }
+      setDeleteConfirmRequest(null);
+      setWorkspaceModalOpen(false);
+      showToast(`${deletedCount} pesan data contoh berhasil dihapus permanen.`, 'success');
+    } catch {
+      showToast('Gagal menghapus data contoh.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!deleteConfirmRequest) return;
     if (deleteConfirmRequest.kind === 'trash') {
@@ -1893,6 +1951,10 @@ export default function App() {
     }
     if (deleteConfirmRequest.kind === 'empty_trash') {
       await executeEmptyTrash();
+      return;
+    }
+    if (deleteConfirmRequest.kind === 'clear_sample') {
+      await executeClearSampleData(deleteConfirmRequest.ticketIds);
       return;
     }
     executeDeleteDraft(deleteConfirmRequest.draft.id);
@@ -2137,6 +2199,7 @@ export default function App() {
           onOpenGlobalSearch={handleOpenGlobalSearch}
           onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
           onLoadSampleData={handleLoadSampleData}
+          onClearSampleData={handleRequestClearSampleData}
           onExportJson={handleExportJson}
           onImportJson={handleImportJson}
           onSignOut={() => handleSignOut()}
@@ -2158,6 +2221,7 @@ export default function App() {
           activeCode={session.code}
           workspace={workspace}
           members={members}
+          activeView={activeView === 'dashboard' ? 'mail' : activeView}
           activeFolder={activeFolder}
           nowMs={nowMs}
           loading={isInitialLoading}
@@ -2192,6 +2256,7 @@ export default function App() {
           globalSearchRef={globalSearchRef}
           importFileRef={importFileRef}
           composePanelRef={composePanelRef}
+          onChangeView={handleChangeView}
           onChangeFolder={handleChangeFolder}
           onSelectTagFilter={setSelectedTagFilter}
           onStartCompose={handleStartCompose}
@@ -2213,6 +2278,7 @@ export default function App() {
           onOpenGlobalSearch={handleOpenGlobalSearch}
           onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
           onLoadSampleData={handleLoadSampleData}
+          onClearSampleData={handleRequestClearSampleData}
           onExportJson={handleExportJson}
           onImportJson={handleImportJson}
           onSignOut={() => handleSignOut()}

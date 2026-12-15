@@ -1,6 +1,6 @@
 export type Role = 'produksi' | 'engineering';
 
-export type ActiveView = 'mail' | 'dashboard';
+export type ActiveView = 'mail' | 'grid' | 'dashboard';
 
 export type MailFolder = 'inbox' | 'outbox' | 'drafts' | 'trash';
 

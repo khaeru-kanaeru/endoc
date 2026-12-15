@@ -287,37 +287,60 @@ export function MailSidebarList({
 
           const isInboxRead = isInbox && !isUnread;
           const isInboxUnread = isInbox && isUnread;
+          const isDarkMatteUnread = isUnread;
 
-          // Kotak Masuk: Unread = green backdrop; Read = faded backdrop + faded text
+          // Unread: solid matte ("doff full") by role & message type:
+          // - Engineering new message -> Envelope Brown (#7C5230)
+          // - Production need_info -> Matte Orange (#C84B0F)
+          // - Production new message/solution -> Navy Blue (#162D59)
+          // Read rows remain exactly as they are.
+          const unreadMatteClass =
+            role === 'engineering'
+              ? isSelected
+                ? 'bg-[#664225] ring-2 ring-inset ring-amber-200/90'
+                : 'bg-[#7C5230] hover:bg-[#6E4728]'
+              : isNeedInfo
+                ? isSelected
+                  ? 'bg-[#A83B09] ring-2 ring-inset ring-amber-200/90'
+                  : 'bg-[#C84B0F] hover:bg-[#B2400A]'
+                : isSelected
+                  ? 'bg-[#102244] ring-2 ring-inset ring-sky-300/90'
+                  : 'bg-[#162D59] hover:bg-[#112347]';
+
           const rowSurfaceClass = isTrash
             ? isSelected
               ? 'bg-rose-100/75 ring-1 ring-inset ring-rose-300/80'
               : 'bg-white/45 hover:bg-white/80'
-            : isInbox
-              ? isInboxUnread
+            : isUnread
+              ? unreadMatteClass
+              : isInbox
                 ? isSelected
-                  ? 'bg-emerald-200/85 ring-1 ring-inset ring-emerald-400/90'
-                  : 'bg-emerald-100/85 hover:bg-emerald-200/70 ring-1 ring-inset ring-emerald-300/85'
-                : isSelected
                   ? 'bg-slate-200/60 ring-1 ring-inset ring-slate-300/80'
                   : 'bg-slate-100/40 hover:bg-slate-100/70'
-              : !isSolved
-                ? isSelected
-                  ? isCritical
-                    ? 'bg-rose-100/85 ring-1 ring-inset ring-rose-300/90'
-                    : isNeedInfo
-                      ? 'bg-amber-100/85 ring-1 ring-inset ring-amber-300/90'
-                      : 'bg-orange-100/85 ring-1 ring-inset ring-orange-300/90'
-                  : isCritical
-                    ? 'bg-rose-50/70 hover:bg-rose-100/75'
-                    : isNeedInfo
-                      ? 'bg-amber-50/70 hover:bg-amber-100/75'
-                      : 'bg-orange-50/65 hover:bg-orange-100/70'
-                : isSelected
-                  ? role === 'engineering'
-                    ? 'bg-sky-100/70 ring-1 ring-inset ring-blue-300/80'
-                    : 'bg-orange-50/85 ring-1 ring-inset ring-orange-200/80'
-                  : 'bg-white/45 hover:bg-white/80';
+                : !isSolved
+                  ? isSelected
+                    ? isCritical
+                      ? 'bg-rose-100/85 ring-1 ring-inset ring-rose-300/90'
+                      : isNeedInfo
+                        ? 'bg-amber-100/85 ring-1 ring-inset ring-amber-300/90'
+                        : 'bg-orange-100/85 ring-1 ring-inset ring-orange-300/90'
+                    : isCritical
+                      ? 'bg-rose-50/70 hover:bg-rose-100/75'
+                      : isNeedInfo
+                        ? 'bg-amber-50/70 hover:bg-amber-100/75'
+                        : 'bg-orange-50/65 hover:bg-orange-100/70'
+                  : isSelected
+                    ? role === 'engineering'
+                      ? 'bg-sky-100/70 ring-1 ring-inset ring-blue-300/80'
+                      : 'bg-orange-50/85 ring-1 ring-inset ring-orange-200/80'
+                    : 'bg-white/45 hover:bg-white/80';
+
+          const unreadSubtitleTone =
+            role === 'engineering'
+              ? 'text-amber-100'
+              : isNeedInfo
+                ? 'text-orange-100'
+                : 'text-sky-100';
 
           return (
             <div key={ticket.id}>
@@ -346,21 +369,17 @@ export function MailSidebarList({
                     {/* Priority Full Badge (Kritis, Tinggi, Normal) */}
                     <span
                       title={`Prioritas: ${pMeta.fullLabel}`}
-                      className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[0.6rem] font-extrabold uppercase tracking-wide shrink-0 ${priorityBadgeClass}`}
+                      className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[0.6rem] font-extrabold uppercase tracking-wide shrink-0 ${
+                        isDarkMatteUnread && ticket.priority === 'normal'
+                          ? 'bg-white/20 text-white'
+                          : priorityBadgeClass
+                      }`}
                     >
                       {priorityLabel}
                     </span>
 
                     {isUnread && (
-                      <span
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.58rem] font-sans font-extrabold tracking-wide uppercase text-white shrink-0 shadow-2xs ${
-                          role === 'engineering'
-                            ? 'bg-blue-600'
-                            : isSolved
-                              ? 'bg-emerald-600'
-                              : 'bg-orange-600'
-                        }`}
-                      >
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.58rem] font-sans font-extrabold tracking-wide uppercase bg-white/20 text-white shrink-0 ring-1 ring-white/30">
                         <span className="relative flex h-1.5 w-1.5 shrink-0">
                           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90" />
                           <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" />
@@ -379,8 +398,8 @@ export function MailSidebarList({
                           : ticket.lastMessageAtMs
                       )}
                       className={`font-mono-tabular text-[0.65rem] whitespace-nowrap ${
-                        isUnread
-                          ? 'font-extrabold text-emerald-950'
+                        isDarkMatteUnread
+                          ? `font-bold ${unreadSubtitleTone}`
                           : isInboxRead
                             ? 'text-slate-400/75'
                             : 'text-slate-400'
@@ -434,7 +453,11 @@ export function MailSidebarList({
                             onMoveToTrash(ticket);
                           }}
                           title="Pindahkan ke Kotak Sampah"
-                          className="p-0.5 text-slate-400 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-red-600 hover:bg-red-50 rounded cursor-pointer transition-opacity"
+                          className={`p-0.5 opacity-0 group-hover:opacity-100 focus:opacity-100 rounded cursor-pointer transition-opacity ${
+                            isDarkMatteUnread
+                              ? 'text-white/75 hover:text-white hover:bg-white/15'
+                              : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
+                          }`}
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -448,8 +471,8 @@ export function MailSidebarList({
                   <p
                     title={ticket.rawText}
                     className={`text-xs leading-snug break-words min-w-0 flex-1 ${
-                      isUnread
-                        ? 'font-extrabold text-slate-950'
+                      isDarkMatteUnread
+                        ? 'font-extrabold text-white'
                         : isInboxRead
                           ? 'font-semibold text-slate-400'
                           : 'font-bold text-slate-900'
@@ -463,6 +486,7 @@ export function MailSidebarList({
                       <ValidationStampBadge
                         variant={isSolved ? 'solved' : 'need_info'}
                         size="list"
+                        inverted={isDarkMatteUnread}
                       />
                     </div>
                   )}
@@ -494,8 +518,8 @@ export function MailSidebarList({
                     <p
                       title={fullMessageText}
                       className={`text-xs truncate leading-relaxed ${
-                        isUnread
-                          ? 'font-medium text-slate-800'
+                        isDarkMatteUnread
+                          ? `font-medium ${unreadSubtitleTone}`
                           : isInboxRead
                             ? 'text-slate-400/80'
                             : 'text-slate-600'

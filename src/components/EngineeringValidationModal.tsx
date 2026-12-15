@@ -102,7 +102,15 @@ export function EngineeringValidationModal({
     return activeRound.engMessages[activeRound.engMessages.length - 1];
   }, [activeRound]);
 
-  const isRevisingSentEngAnswer = Boolean(latestEngMsgInRound);
+  const isRespondingAfterClarification = Boolean(
+    latestEngMsgInRound &&
+      latestEngMsgInRound.kind === 'need_info' &&
+      ticket?.status !== 'need_info' &&
+      ticket?.lastSenderRole === 'produksi'
+  );
+  const isRevisingSentEngAnswer = Boolean(
+    latestEngMsgInRound && !isRespondingAfterClarification
+  );
 
   // Existing Engineering photo ID from the latest Eng message in this round or ticket
   const existingEngPhotoId = useMemo(() => {
@@ -124,13 +132,26 @@ export function EngineeringValidationModal({
         ? activeRound.engMessages[activeRound.engMessages.length - 1]
         : null;
 
+    const respondingAfterClarification = Boolean(
+      latestEng &&
+        latestEng.kind === 'need_info' &&
+        ticket.status !== 'need_info' &&
+        ticket.lastSenderRole === 'produksi'
+    );
+
     const initialMode: 'solution' | 'need_info' =
-      latestEng?.kind === 'need_info' && ticket.status === 'need_info' ? 'need_info' : 'solution';
+      !respondingAfterClarification &&
+      latestEng?.kind === 'need_info' &&
+      ticket.status === 'need_info'
+        ? 'need_info'
+        : 'solution';
 
     setActionMode(initialMode);
     setEngPic(defaultEngPic || ticket.engPic || ticket.revisionRequestedBy || '');
 
-    if (latestEng) {
+    if (respondingAfterClarification) {
+      setBody('');
+    } else if (latestEng) {
       setBody(latestEng.body);
     } else if (ticket.status === 'solved' && ticket.engSolution) {
       setBody(ticket.engSolution);
@@ -144,7 +165,7 @@ export function EngineeringValidationModal({
     setShowTagEditor(false);
     setCustomTag('');
     setPhotoPreview(null);
-    setKeepExistingPhoto(true);
+    setKeepExistingPhoto(!respondingAfterClarification);
     setShowEarlierRounds(false);
 
     const focusTimer = window.setTimeout(() => {
@@ -244,6 +265,7 @@ export function EngineeringValidationModal({
 
   const handleModeSwitch = (nextMode: 'solution' | 'need_info') => {
     setActionMode(nextMode);
+    if (isRespondingAfterClarification) return;
     if (nextMode === 'need_info' && latestEngMsgInRound?.kind === 'need_info' && !body.trim()) {
       setBody(latestEngMsgInRound.body);
     } else if (
@@ -628,14 +650,26 @@ export function EngineeringValidationModal({
               {/* RIGHT COLUMN: DIRECT ENGINEERING EDITOR + COMPACT ATTACHMENT */}
               <div className="p-5 sm:p-6 bg-sky-50/15 flex flex-col justify-between gap-4">
                 <div className="flex-1 flex flex-col gap-4">
-                  {/* Previous Sent Engineering Answer Reference (when revising) */}
+                  {/* Previous Sent Engineering Answer Reference (when revising or after Prod clarification) */}
                   {latestEngMsgInRound && (
-                    <div className="pb-4 border-b border-blue-200/60 space-y-1.5 opacity-75">
+                    <div
+                      className={`pb-4 border-b border-blue-200/60 space-y-1.5 ${
+                        isRespondingAfterClarification ? 'opacity-90' : 'opacity-75'
+                      }`}
+                    >
                       <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="px-2 py-0.5 text-[0.7rem] font-extrabold rounded-md bg-slate-200 text-slate-700 inline-flex items-center gap-1">
+                          <span
+                            className={`px-2 py-0.5 text-[0.7rem] font-extrabold rounded-md inline-flex items-center gap-1 ${
+                              isRespondingAfterClarification
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
                             <History className="w-3 h-3" />
-                            Sebelum Revisi
+                            {isRespondingAfterClarification
+                              ? 'Permintaan Info Sebelumnya'
+                              : 'Sebelum Revisi'}
                           </span>
                           <span className="font-bold text-slate-800">
                             {latestEngMsgInRound.senderName}
