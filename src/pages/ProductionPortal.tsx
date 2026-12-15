@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { FALLBACK_TAG } from '../utils/ngflow';
+import endocWordmarkImg from '../assets/endoc-wordmark.png';
 import { DesktopNotificationPermission } from '../utils/desktopNotifications';
 import { FilterDropdown } from '../components/FilterDropdown';
 import { InlineComposePanel, InlineComposePanelHandle } from '../components/InlineComposePanel';
@@ -395,7 +396,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
           <div className="flex items-center gap-3 sm:gap-4 min-w-0 shrink-0">
             <div className="flex items-center gap-2 min-w-0" title="ENDOC (Engineering NG Document)">
               <img
-                src="/assets/endoc-wordmark.png"
+                src={endocWordmarkImg}
                 alt="ENDOC"
                 className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
               />

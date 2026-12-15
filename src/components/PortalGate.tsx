@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Wrench,
 } from 'lucide-react';
+import endocWordmarkImg from '../assets/endoc-wordmark.png';
 
 interface PortalGateProps {
   busy: boolean;
@@ -165,7 +166,7 @@ export function PortalGate({
         <div className="max-w-[1200px] w-full mx-auto flex items-center justify-between gap-8">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/assets/endoc-wordmark.png"
+              src={endocWordmarkImg}
               alt="ENDOC"
               className="h-6 sm:h-7 w-auto object-contain shrink-0 select-none"
             />
