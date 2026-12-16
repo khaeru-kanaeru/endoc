@@ -1,6 +1,11 @@
 import {
+  AdminMonitoringStatus,
   DateRangeFilter,
   DraftItem,
+  ENG_SECTION_IDS,
+  EngSectionId,
+  Role,
+  SectionTaskState,
   ThreadMessage,
   ThreadRound,
   Ticket,
@@ -517,6 +522,157 @@ export function formatPhaseDelta(
 export const DEFAULT_WORKSPACE_ID = 'WS-NGFLOW-LINE01';
 export const DEFAULT_PROD_CODE = '102030';
 export const DEFAULT_ENG_CODE = '405060';
+export const DEFAULT_PIC_ENG_CODE = '708090';
+
+export const ENG_SECTION_META: Record<
+  EngSectionId,
+  {
+    id: EngSectionId;
+    label: string;
+    shortTag: string;
+    description: string;
+  }
+> = {
+  'Part List': {
+    id: 'Part List',
+    label: 'Part List',
+    shortTag: 'BOM / Part',
+    description: 'Daftar komponen, part number & struktur BOM',
+  },
+  WOS: {
+    id: 'WOS',
+    label: 'WOS',
+    shortTag: 'Work Sheet',
+    description: 'Work Operation Sheet & standar urutan proses',
+  },
+  PPCS: {
+    id: 'PPCS',
+    label: 'PPCS',
+    shortTag: 'Process Plan',
+    description: 'Process Plan & Control Sheet inspeksi lini',
+  },
+  JointDrawing: {
+    id: 'JointDrawing',
+    label: 'JointDrawing',
+    shortTag: 'Joint DWG',
+    description: 'Gambar sambungan, splice & ultrasonic joint',
+  },
+  HousingDrawing: {
+    id: 'HousingDrawing',
+    label: 'HousingDrawing',
+    shortTag: 'Housing DWG',
+    description: 'Gambar konektor, lock pin & housing cavity',
+  },
+  JigDrawing: {
+    id: 'JigDrawing',
+    label: 'JigDrawing',
+    shortTag: 'Jig DWG',
+    description: 'Gambar jig board, holder & titik clamp',
+  },
+  DrawingVisual: {
+    id: 'DrawingVisual',
+    label: 'DrawingVisual',
+    shortTag: 'Visual DWG',
+    description: 'Standar visual, warna, marking & posisi taping',
+  },
+  JobStationACC: {
+    id: 'JobStationACC',
+    label: 'JobStationACC',
+    shortTag: 'JS ACC',
+    description: 'Instruksi job station aksesoris & grommet',
+  },
+  JobStationFin: {
+    id: 'JobStationFin',
+    label: 'JobStationFin',
+    shortTag: 'JS Fin',
+    description: 'Instruksi job station final & uji kontinuitas',
+  },
+};
+
+export function isValidEngSectionId(value: unknown): value is EngSectionId {
+  return typeof value === 'string' && (ENG_SECTION_IDS as readonly string[]).includes(value);
+}
+
+export function createEmptySectionState(reportedAtMs?: number): SectionTaskState {
+  return {
+    status: 'open',
+    picName: '',
+    note: '',
+    pendingReason: '',
+    hasEvidence: false,
+    evidencePhotoId: '',
+    updatedAtMs: reportedAtMs || Date.now(),
+    closedAtMs: null,
+  };
+}
+
+export function getTicketSectionState(
+  ticket: Pick<Ticket, 'sectionStates' | 'affectedSectionsUpdatedAtMs' | 'reportedAtMs'>,
+  sectionId: EngSectionId
+): SectionTaskState {
+  const existing = ticket.sectionStates?.[sectionId];
+  if (existing) return existing;
+  return createEmptySectionState(ticket.affectedSectionsUpdatedAtMs || ticket.reportedAtMs);
+}
+
+export function computeAdminMonitoringStatus(
+  ticket: Pick<Ticket, 'affectedSections' | 'sectionStates' | 'adminSectionMonitoringPending'>
+): AdminMonitoringStatus | null {
+  const sections = ticket.affectedSections || [];
+  if (sections.length === 0) return null;
+  if (ticket.adminSectionMonitoringPending) return 'pending';
+
+  let closedCount = 0;
+  for (const sec of sections) {
+    if (ticket.sectionStates?.[sec]?.status === 'close') {
+      closedCount += 1;
+    }
+  }
+
+  if (closedCount === sections.length) return 'close';
+  if (closedCount > 0) return 'on_progress';
+  return 'open';
+}
+
+export function normalizeAssyKey(assyNo: string): string {
+  return assyNo.trim().toUpperCase();
+}
+
+export function computeAssyGroupMonitoringStatus(
+  groupTickets: Array<
+    Pick<Ticket, 'affectedSections' | 'sectionStates' | 'adminSectionMonitoringPending'>
+  >
+): AdminMonitoringStatus | null {
+  let totalSlots = 0;
+  let closedSlots = 0;
+  let hasAdminPending = false;
+
+  for (const t of groupTickets) {
+    const sections = t.affectedSections || [];
+    if (sections.length === 0) continue;
+    if (t.adminSectionMonitoringPending) {
+      hasAdminPending = true;
+    }
+    totalSlots += sections.length;
+    for (const sec of sections) {
+      if (t.sectionStates?.[sec]?.status === 'close') {
+        closedSlots += 1;
+      }
+    }
+  }
+
+  if (totalSlots === 0) return null;
+  if (hasAdminPending) return 'pending';
+  if (closedSlots === totalSlots) return 'close';
+  if (closedSlots > 0) return 'on_progress';
+  return 'open';
+}
+
+export function getRoleDisplayLabel(role: Role): string {
+  if (role === 'engineering') return 'Admin ENG';
+  if (role === 'pic_eng') return 'PIC ENG';
+  return 'Produksi';
+}
 
 export function generateSixDigitPin(): string {
   return String(Math.floor(100000 + Math.random() * 900000));

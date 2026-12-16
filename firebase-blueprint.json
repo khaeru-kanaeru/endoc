@@ -2,7 +2,7 @@
   "entities": {
     "Credential": {
       "title": "Credential",
-      "description": "Maps a unique 6-digit numeric credential code to a workspace and department role (produksi or engineering).",
+      "description": "Maps a unique 6-digit numeric credential code to a workspace and department role (produksi, engineering, or pic_eng).",
       "type": "object",
       "properties": {
         "code": {
@@ -19,7 +19,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["produksi", "engineering"]
+          "enum": ["produksi", "engineering", "pic_eng"]
         },
         "workspaceName": {
           "type": "string",
@@ -35,7 +35,7 @@
     },
     "Workspace": {
       "title": "Workspace",
-      "description": "Shared factory team workspace with distinct 6-digit credential codes for Production and Engineering.",
+      "description": "Shared factory team workspace with distinct 6-digit credential codes for Production, Admin Engineering, and PIC Engineering.",
       "type": "object",
       "properties": {
         "id": {
@@ -56,6 +56,12 @@
           "pattern": "^[0-9]{6}$"
         },
         "engCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "picEngCode": {
           "type": "string",
           "minLength": 6,
           "maxLength": 6,
@@ -92,7 +98,7 @@
         },
         "activeRole": {
           "type": "string",
-          "enum": ["produksi", "engineering"]
+          "enum": ["produksi", "engineering", "pic_eng"]
         },
         "actorCode": {
           "type": "string",
@@ -113,7 +119,7 @@
     },
     "Ticket": {
       "title": "Ticket",
-      "description": "NG email-thread document synced in real time between Production and Engineering mailboxes.",
+      "description": "NG email-thread document synced in real time between Production and Admin Engineering, with filtered section task assignments for PIC Engineering.",
       "type": "object",
       "properties": {
         "id": {
@@ -254,6 +260,28 @@
         "deletedAtMs": {
           "type": "number"
         },
+        "affectedSections": {
+          "type": "array",
+          "description": "Bounded list (0-9) of Engineering sections assigned by Admin ENG."
+        },
+        "sectionStates": {
+          "type": "object",
+          "description": "Map keyed by assigned EngSectionId storing open/pending/close status, PIC notes, and evidence photo references."
+        },
+        "affectedSectionsUpdatedAtMs": {
+          "type": "number"
+        },
+        "affectedSectionsBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "adminSectionMonitoringPending": {
+          "type": "boolean"
+        },
+        "adminSectionPendingNote": {
+          "type": "string",
+          "maxLength": 500
+        },
         "actorCode": {
           "type": "string",
           "minLength": 6,
@@ -303,7 +331,7 @@
     },
     "ThreadMessage": {
       "title": "ThreadMessage",
-      "description": "Immutable chronological email-style message inside an NG ticket thread.",
+      "description": "Immutable chronological email-style message inside an NG ticket thread (strictly Produksi <-> Admin ENG).",
       "type": "object",
       "properties": {
         "id": {
@@ -403,7 +431,7 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["prod", "eng"]
+          "enum": ["prod", "eng", "evidence"]
         },
         "dataUrl": {
           "type": "string",
@@ -436,7 +464,7 @@
     },
     "/workspaces/{workspaceId}": {
       "schema": { "$ref": "#/entities/Workspace" },
-      "description": "Factory team workspace metadata containing distinct 6-digit Production and Engineering credential codes."
+      "description": "Factory team workspace metadata containing distinct 6-digit Production, Admin Engineering, and PIC Engineering credential codes."
     },
     "/workspaces/{workspaceId}/members/{memberUid}": {
       "schema": { "$ref": "#/entities/WorkspaceMember" },
@@ -444,15 +472,15 @@
     },
     "/workspaces/{workspaceId}/tickets/{ticketId}": {
       "schema": { "$ref": "#/entities/Ticket" },
-      "description": "Real-time NG email-thread documents within a factory workspace."
+      "description": "Real-time NG email-thread documents and section monitoring state within a factory workspace."
     },
     "/workspaces/{workspaceId}/tickets/{ticketId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ThreadMessage" },
-      "description": "Chronological email messages exchanged between Production and Engineering within a ticket thread."
+      "description": "Chronological email messages exchanged exclusively between Production and Admin Engineering within a ticket thread."
     },
     "/workspaces/{workspaceId}/ticketPhotos/{photoId}": {
       "schema": { "$ref": "#/entities/TicketPhoto" },
-      "description": "Compressed photo attachments stored out-of-band per ticket or thread message."
+      "description": "Compressed photo attachments (Production, Admin Engineering, or PIC section evidence) stored out-of-band per ticket."
     }
   }
 }

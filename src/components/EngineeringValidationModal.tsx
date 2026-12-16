@@ -189,6 +189,7 @@ export function EngineeringValidationModal({
     if (!open || !picConfirmOpen) return;
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !submitting) {
+        if (document.querySelector('[data-lightbox-open="true"]')) return;
         e.preventDefault();
         e.stopPropagation();
         setPicConfirmOpen(false);
@@ -202,11 +203,11 @@ export function EngineeringValidationModal({
   useEffect(() => {
     if (!open || !activeRound) return;
     [...activeRound.prodMessages, ...activeRound.engMessages].forEach((m) => {
-      if (m.hasPhoto && m.photoId && !photoCache[m.photoId]) {
+      if (m.hasPhoto && m.photoId && !(m.photoId in photoCache)) {
         onEnsurePhoto(m.photoId);
       }
     });
-    if (existingEngPhotoId && !photoCache[existingEngPhotoId]) {
+    if (existingEngPhotoId && !(existingEngPhotoId in photoCache)) {
       onEnsurePhoto(existingEngPhotoId);
     }
   }, [open, activeRound, existingEngPhotoId, photoCache, onEnsurePhoto]);
@@ -637,7 +638,13 @@ export function EngineeringValidationModal({
                         </div>
                       </div>
                     ) : (
-                      <p className="text-xs text-slate-500">Memuat gambar lampiran Produksi...</p>
+                      <p className="text-xs text-slate-500">
+                        {latestProdPhotoMsg.photoId &&
+                        latestProdPhotoMsg.photoId in photoCache &&
+                        !photoCache[latestProdPhotoMsg.photoId]
+                          ? 'Foto lampiran Produksi tidak tersedia.'
+                          : 'Memuat gambar lampiran Produksi...'}
+                      </p>
                     )
                   ) : (
                     <p className="text-xs text-slate-400">

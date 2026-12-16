@@ -1,6 +1,8 @@
-export type Role = 'produksi' | 'engineering';
+export type Role = 'produksi' | 'engineering' | 'pic_eng';
 
-export type ActiveView = 'mail' | 'grid' | 'dashboard';
+export type ThreadParticipantRole = 'produksi' | 'engineering';
+
+export type ActiveView = 'mail' | 'grid' | 'monitoring' | 'dashboard';
 
 export type MailFolder = 'inbox' | 'outbox' | 'drafts' | 'trash';
 
@@ -14,11 +16,41 @@ export type QueueStatusFilter = 'all' | 'pending' | 'need_info';
 
 export type ThreadMessageKind = 'report' | 'reply' | 'need_info' | 'solution';
 
+export const ENG_SECTION_IDS = [
+  'Part List',
+  'WOS',
+  'PPCS',
+  'JointDrawing',
+  'HousingDrawing',
+  'JigDrawing',
+  'DrawingVisual',
+  'JobStationACC',
+  'JobStationFin',
+] as const;
+
+export type EngSectionId = (typeof ENG_SECTION_IDS)[number];
+
+export type SectionTaskStatus = 'open' | 'pending' | 'close';
+
+export type AdminMonitoringStatus = 'open' | 'on_progress' | 'close' | 'pending';
+
+export interface SectionTaskState {
+  status: SectionTaskStatus;
+  picName: string;
+  note: string;
+  pendingReason: string;
+  hasEvidence: boolean;
+  evidencePhotoId: string;
+  updatedAtMs: number;
+  closedAtMs: number | null;
+}
+
 export interface Workspace {
   id: string;
   name: string;
   prodCode: string;
   engCode: string;
+  picEngCode: string;
   createdAtMs: number;
 }
 
@@ -42,7 +74,7 @@ export interface ThreadMessage {
   id: string;
   workspaceId: string;
   ticketId: string;
-  senderRole: Role;
+  senderRole: ThreadParticipantRole;
   senderName: string;
   body: string;
   kind: ThreadMessageKind;
@@ -99,7 +131,7 @@ export interface Ticket {
   engViewedAtMs: number | null;
   validatedAtMs: number | null;
   prodReceivedAtMs: number | null;
-  lastSenderRole: Role;
+  lastSenderRole: ThreadParticipantRole;
   lastSenderName: string;
   lastMessagePreview: string;
   lastMessageAtMs: number;
@@ -111,6 +143,12 @@ export interface Ticket {
   isDeleted: boolean;
   deletedAtMs: number | null;
   createdByUid: string;
+  affectedSections: EngSectionId[];
+  sectionStates: Partial<Record<EngSectionId, SectionTaskState>>;
+  affectedSectionsUpdatedAtMs: number | null;
+  affectedSectionsBy: string;
+  adminSectionMonitoringPending: boolean;
+  adminSectionPendingNote: string;
 }
 
 export type ToastType = 'success' | 'warning' | 'error';
@@ -149,6 +187,10 @@ export interface BackupTicketRecord {
   engPhoto?: string | null;
   validatedAt?: string | null;
   validatedAtMs?: number | null;
+  affectedSections?: EngSectionId[];
+  sectionStates?: Partial<Record<EngSectionId, SectionTaskState>>;
+  adminSectionMonitoringPending?: boolean;
+  adminSectionPendingNote?: string;
 }
 
 export interface BackupPayload {

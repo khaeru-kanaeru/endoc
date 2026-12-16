@@ -10,10 +10,20 @@ interface ShortcutsModalProps {
 export function ShortcutsModal({ open, role, onClose }: ShortcutsModalProps) {
   if (!open) return null;
 
+  const roleLabel =
+    role === 'engineering' ? 'Admin ENG' : role === 'pic_eng' ? 'PIC ENG' : 'Produksi';
+
   const shortcuts = [
-    { key: 'Alt + X', desc: 'Pindah cepat antara Portal Produksi ↔ Engineering (Mode Demo)' },
-    { key: 'Ctrl + K', desc: 'Buka pencarian global semua pesan, Assy, terminal & solusi lama' },
-    { key: '/', desc: 'Fokus langsung ke kolom filter folder aktif' },
+    { key: 'Alt + X', desc: 'Pindah cepat Portal Produksi ↔ Admin ENG ↔ PIC ENG (Mode Demo)' },
+    ...(role !== 'pic_eng'
+      ? [
+          {
+            key: 'Ctrl + K',
+            desc: 'Buka pencarian global semua pesan, Assy, terminal & solusi lama',
+          },
+          { key: '/', desc: 'Fokus langsung ke kolom filter folder aktif' },
+        ]
+      : []),
     ...(role === 'produksi'
       ? [
           { key: 'Alt + Q', desc: 'Buka form Buat Report NG Document Baru (kapan saja)' },
@@ -26,7 +36,9 @@ export function ShortcutsModal({ open, role, onClose }: ShortcutsModalProps) {
       desc:
         role === 'produksi'
           ? 'Tempel screenshot foto bukti pada form input / klarifikasi'
-          : 'Tempel screenshot foto standar pada form validasi Engineering',
+          : role === 'pic_eng'
+            ? 'Tempel screenshot foto evidence penyelesaian pada modal section'
+            : 'Tempel screenshot foto standar pada form validasi Engineering',
     },
     { key: 'Alt + Delete', desc: 'Hapus seluruh data contoh dari ruang kerja' },
     { key: '?', desc: 'Tampilkan atau tutup panduan pintasan keyboard' },
@@ -49,7 +61,7 @@ export function ShortcutsModal({ open, role, onClose }: ShortcutsModalProps) {
             className="text-base font-bold text-slate-900 inline-flex items-center gap-2"
           >
             <Keyboard className="w-4 h-4 text-slate-700" />
-            Pintasan Keyboard ({role === 'engineering' ? 'Engineering' : 'Produksi'})
+            Pintasan Keyboard ({roleLabel})
           </h2>
           <button
             type="button"

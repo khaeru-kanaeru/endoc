@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Role, ThreadMessage, Ticket, TicketPriority, ToastType } from '../types/ngflow';
+import { EngSectionId, Role, ThreadMessage, Ticket, TicketPriority, ToastType } from '../types/ngflow';
 import {
   compressImageFile,
   extractTagsFromText,
@@ -26,6 +26,7 @@ import {
   summarizeComplaintTitle,
 } from '../utils/ngflow';
 import { MailProgressStepper } from './MailProgressStepper';
+import { SectionFilterSelector } from './SectionFilterSelector';
 import { TicketStatusMarker } from './TicketStatusMarker';
 import { ValidationStampBadge } from './ValidationStampBadge';
 
@@ -41,6 +42,11 @@ interface MailThreadViewProps {
   onEnsurePhoto: (photoId: string) => void;
   onZoomImage: (src: string, caption: string) => void;
   onOpenEngValidationModal?: () => void;
+  onSaveAffectedSections?: (
+    ticket: Ticket,
+    selectedSections: EngSectionId[],
+    adminPicName: string
+  ) => Promise<void>;
   onSendProdReply?: (payload: {
     ticketId: string;
     senderName: string;
@@ -71,6 +77,7 @@ export function MailThreadView({
   onEnsurePhoto,
   onZoomImage,
   onOpenEngValidationModal,
+  onSaveAffectedSections,
   onSendProdReply,
   onMoveToTrash,
   onRestoreFromTrash,
@@ -125,7 +132,7 @@ export function MailThreadView({
     setShowProdInfoComposer(ticket.status === 'need_info');
     setEditingProdInput(false);
     setSenderName(defaultSenderName || ticket.prodPic || '');
-  }, [ticket.id, defaultSenderName]);
+  }, [ticket.id]);
 
   useEffect(() => {
     if (ticket.status === 'need_info') {
@@ -143,7 +150,7 @@ export function MailThreadView({
   useEffect(() => {
     rounds.forEach((round) => {
       [...round.prodMessages, ...round.engMessages].forEach((m) => {
-        if (m.hasPhoto && m.photoId && !photoCache[m.photoId]) {
+        if (m.hasPhoto && m.photoId && !(m.photoId in photoCache)) {
           onEnsurePhoto(m.photoId);
         }
       });
@@ -478,12 +485,14 @@ export function MailThreadView({
             !isTrashed && role === 'produksi' && isLatestRoundItem && !isProdInputLocked;
           const hasEngMultipleMsgs = round.engMessages.length > 1;
           const hasEngRevisions = round.engMessages.some((m) => Boolean(m.isRevision));
+          const hasSectionFilterBelow =
+            !isTrashed && role === 'engineering' && Boolean(onSaveAffectedSections);
 
           return (
             <section
               key={round.roundNumber}
               className={`glass-card rounded-2xl overflow-hidden flex flex-col ${
-                rounds.length === 1 ? 'flex-[1_0_auto]' : 'shrink-0'
+                rounds.length === 1 && !hasSectionFilterBelow ? 'flex-[1_0_auto]' : 'shrink-0'
               }`}
             >
               {/* Multi-Round Header Strip */}
@@ -506,7 +515,9 @@ export function MailThreadView({
               <div
                 className={`flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200/70 items-stretch ${
                   rounds.length === 1
-                    ? 'min-h-[420px] lg:min-h-[480px]'
+                    ? hasSectionFilterBelow
+                      ? 'min-h-[280px] lg:min-h-[320px]'
+                      : 'min-h-[420px] lg:min-h-[480px]'
                     : 'min-h-[280px] lg:min-h-[340px]'
                 }`}
               >
@@ -627,7 +638,11 @@ export function MailThreadView({
                                 </div>
                               </div>
                             ) : (
-                              <div className="text-xs text-slate-400">Memuat lampiran foto...</div>
+                              <div className="text-xs text-slate-400">
+                                {msg.photoId && msg.photoId in photoCache && !photoCache[msg.photoId]
+                                  ? 'Foto lampiran tidak tersedia.'
+                                  : 'Memuat lampiran foto...'}
+                              </div>
                             ))}
                         </div>
                       );
@@ -715,7 +730,7 @@ export function MailThreadView({
                                         e.currentTarget.form?.requestSubmit();
                                       }
                                     }}
-                                    maxLength={1500}
+                                    maxLength={editingProdInput ? 2000 : 1500}
                                     required
                                     className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-200/90 rounded-xl bg-white text-slate-900 leading-relaxed focus:outline-none focus:border-orange-500"
                                   />
@@ -1044,7 +1059,9 @@ export function MailThreadView({
                                   </div>
                                 ) : (
                                   <div className="text-xs text-slate-400">
-                                    Memuat lampiran foto...
+                                    {msg.photoId && msg.photoId in photoCache && !photoCache[msg.photoId]
+                                      ? 'Foto lampiran tidak tersedia.'
+                                      : 'Memuat lampiran foto...'}
                                   </div>
                                 ))}
                             </div>
@@ -1101,6 +1118,16 @@ export function MailThreadView({
             </section>
           );
         })}
+
+        {!isTrashed && role === 'engineering' && onSaveAffectedSections && (
+          <SectionFilterSelector
+            ticket={ticket}
+            defaultAdminPic={defaultSenderName}
+            submitting={submitting}
+            compact
+            onSaveSections={onSaveAffectedSections}
+          />
+        )}
 
         {/* PRODUKSI FOLLOW-UP NEW-ROUND COMPOSER (ONLY WHEN SOLVED & ADDING NEW ROUND) */}
         {!isTrashed &&

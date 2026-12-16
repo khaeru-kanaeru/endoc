@@ -282,10 +282,7 @@ export function MessageDeliveryBadge({
           title={status.tooltip}
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[0.7rem] font-extrabold tracking-wide whitespace-nowrap ${UNREAD_ALERT_BADGE_CLASS[status.tone]}`}
         >
-          <span className="relative flex h-2 w-2 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-85" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
-          </span>
+          <span className="inline-flex rounded-full h-2 w-2 bg-white shrink-0" />
           <StatusIcon icon={status.icon} className="w-3.5 h-3.5 shrink-0" />
           <span>{status.label}</span>
         </span>
@@ -309,10 +306,7 @@ export function MessageDeliveryBadge({
         title={status.tooltip}
         className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[0.65rem] font-extrabold tracking-wide leading-tight whitespace-nowrap ${UNREAD_ALERT_BADGE_CLASS[status.tone]}`}
       >
-        <span className="relative flex h-2 w-2 shrink-0">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-85" />
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
-        </span>
+        <span className="inline-flex rounded-full h-2 w-2 bg-white shrink-0" />
         <span>{status.compactLabel}</span>
       </span>
     );

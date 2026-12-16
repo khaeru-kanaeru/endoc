@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { LightboxState } from '../types/ngflow';
 
@@ -7,10 +8,25 @@ interface LightboxProps {
 }
 
 export function Lightbox({ lightbox, onClose }: LightboxProps) {
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [lightbox, onClose]);
+
   if (!lightbox) return null;
 
   return (
     <div
+      data-lightbox-open="true"
       className="fixed inset-0 bg-slate-950/90 z-200 flex flex-col items-center justify-center p-4 cursor-zoom-out"
       role="dialog"
       aria-modal="true"

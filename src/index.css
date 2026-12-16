@@ -7,11 +7,11 @@
 
 @layer base {
   :root {
-    --bg-canvas: #f6f8fc;
-    --bg-surface: rgba(255, 255, 255, 0.72);
-    --bg-subtle: rgba(248, 250, 252, 0.65);
-    --border-hairline: rgba(226, 232, 240, 0.8);
-    --border-strong: rgba(203, 213, 225, 0.85);
+    --bg-canvas: #f8fafc;
+    --bg-surface: #ffffff;
+    --bg-subtle: #f1f5f9;
+    --border-hairline: #e2e8f0;
+    --border-strong: #cbd5e1;
     --text-primary: #0f172a;
     --text-secondary: #334155;
     --text-muted: #64748b;
@@ -29,94 +29,55 @@
   }
 }
 
-/* Sleek Pastel Mesh Canvas */
+/* Calm Neutral Workspace Canvas */
 .app-canvas {
-  background-color: #f6f8fc;
-  background-image:
-    radial-gradient(at 8% 6%, rgba(255, 218, 193, 0.55) 0px, transparent 48%),
-    radial-gradient(at 92% 8%, rgba(191, 219, 254, 0.6) 0px, transparent 50%),
-    radial-gradient(at 85% 88%, rgba(221, 214, 254, 0.5) 0px, transparent 52%),
-    radial-gradient(at 14% 90%, rgba(187, 247, 208, 0.42) 0px, transparent 48%),
-    linear-gradient(135deg, #fffaf5 0%, #f5f8ff 52%, #f8f5ff 100%);
-  background-attachment: fixed;
+  background-color: #f8fafc;
 }
 
-/* Frosted Glassmorphism Surfaces */
+/* Crisp Single-Elevation Structural Surfaces */
 .glass-header-prod {
-  background: rgba(255, 250, 246, 0.76);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border-bottom: 1px solid rgba(251, 146, 60, 0.22);
-  box-shadow: 0 4px 24px -6px rgba(234, 88, 12, 0.06);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .glass-header-eng {
-  background: rgba(246, 250, 255, 0.76);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border-bottom: 1px solid rgba(96, 165, 250, 0.24);
-  box-shadow: 0 4px 24px -6px rgba(37, 99, 235, 0.06);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .glass-subbar {
   position: relative;
   z-index: 30;
-  background: rgba(255, 255, 255, 0.58);
-  backdrop-filter: blur(16px) saturate(150%);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 2px 12px -4px rgba(15, 23, 42, 0.03);
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .glass-panel {
-  background: rgba(255, 255, 255, 0.68);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.88);
-  box-shadow:
-    0 10px 32px -10px rgba(15, 23, 42, 0.06),
-    0 1px 3px 0 rgba(15, 23, 42, 0.03),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.92);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
 }
 
 .glass-card {
-  background: rgba(255, 255, 255, 0.74);
-  backdrop-filter: blur(16px) saturate(150%);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow:
-    0 6px 20px -6px rgba(15, 23, 42, 0.045),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
 }
 
-/* Pastel Glass Drafting-Grid Motifs for Empty Display Containers */
+/* Quiet Empty-State Surfaces */
 .card-backdrop-orange {
-  background-color: rgba(255, 251, 247, 0.55);
-  background-image:
-    radial-gradient(circle at 20% 20%, rgba(254, 215, 170, 0.42), transparent 55%),
-    radial-gradient(circle at 80% 80%, rgba(253, 230, 138, 0.3), transparent 55%),
-    linear-gradient(to right, rgba(234, 88, 12, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(234, 88, 12, 0.045) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px;
+  background-color: #fffbf7;
 }
 
 .card-backdrop-blue {
-  background-color: rgba(247, 251, 255, 0.55);
-  background-image:
-    radial-gradient(circle at 20% 20%, rgba(191, 219, 254, 0.45), transparent 55%),
-    radial-gradient(circle at 80% 80%, rgba(221, 214, 254, 0.35), transparent 55%),
-    linear-gradient(to right, rgba(37, 99, 235, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(37, 99, 235, 0.045) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px;
+  background-color: #f8fbff;
 }
 
 .card-backdrop-neutral {
-  background-color: rgba(255, 255, 255, 0.45);
-  background-image:
-    radial-gradient(circle at 50% 30%, rgba(226, 232, 240, 0.45), transparent 60%),
-    linear-gradient(to right, rgba(100, 116, 139, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(100, 116, 139, 0.04) 1px, transparent 1px);
-  background-size: 100% 100%, 20px 20px, 20px 20px;
+  background-color: #f8fafc;
 }
 
 .font-mono-tabular {
@@ -201,10 +162,98 @@
   animation-play-state: paused;
 }
 
+/* PIC ENG Stacked Slanted Section Selector */
+.section-blade-deck {
+  isolation: isolate;
+}
+
+.section-blade-trigger {
+  transform: translate3d(0, 0, 0);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.section-blade-trigger:hover,
+.section-blade-trigger:focus-visible {
+  transform: translate3d(0, -18px, 0);
+}
+
+.section-blade-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(168deg, #243f6e 0%, #1b3159 55%, #162849 100%);
+  border: 1px solid rgba(132, 173, 232, 0.58);
+  box-shadow:
+    -8px 10px 22px rgba(10, 22, 48, 0.34),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.18);
+  transform: skewY(-16deg);
+  transition:
+    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.section-blade-bg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(168deg, #fca130 0%, #f38b18 55%, #df740c 100%);
+  opacity: 0;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.section-blade-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    112deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.32) 48%,
+    transparent 76%
+  );
+  transform: translate3d(-135%, 0, 0);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.section-blade-trigger:hover .section-blade-bg,
+.section-blade-trigger:focus-visible .section-blade-bg {
+  border-color: rgba(255, 232, 198, 0.94);
+  box-shadow:
+    -12px 18px 34px rgba(15, 23, 42, 0.36),
+    0 12px 28px rgba(234, 88, 12, 0.3),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+.section-blade-trigger:hover .section-blade-bg::before,
+.section-blade-trigger:focus-visible .section-blade-bg::before {
+  opacity: 1;
+}
+
+.section-blade-trigger:hover .section-blade-bg::after,
+.section-blade-trigger:focus-visible .section-blade-bg::after {
+  transform: translate3d(135%, 0, 0);
+}
+
+.section-blade-vertical-title {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-modal-enter,
   .animate-toast-enter,
-  .animate-dock-peek {
+  .animate-dock-peek,
+  .section-blade-trigger,
+  .section-blade-bg,
+  .section-blade-bg::before,
+  .section-blade-bg::after {
     animation: none;
+    transition: none;
+  }
+
+  .section-blade-trigger:hover,
+  .section-blade-trigger:focus-visible {
+    transform: translate3d(0, 0, 0);
   }
 }

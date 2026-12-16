@@ -1,14 +1,5 @@
 import React, { useMemo } from 'react';
-import {
-  Archive,
-  CheckCheck,
-  CheckCircle2,
-  Eye,
-  FileCheck2,
-  Mail,
-  MailOpen,
-  Send,
-} from 'lucide-react';
+import { Archive } from 'lucide-react';
 import {
   DateRangeFilter,
   QueueStatusFilter,
@@ -49,13 +40,11 @@ interface PhaseGridBoardViewProps {
 interface GridColumnDef {
   phase: 1 | 2 | 3 | 4;
   title: string;
-  subtitle: string;
   topBarClass: string;
-  iconBgClass: string;
+  countClass: string;
   countLabel: string;
   items: Ticket[];
   totalCount: number;
-  icon: React.ReactNode;
   showHistoryButton?: boolean;
 }
 
@@ -231,7 +220,6 @@ export function PhaseGridBoardView({
               : ticket.validatedAtMs || ticket.lastMessageAtMs
             : ticket.prodReceivedAtMs || ticket.validatedAtMs || ticket.lastMessageAtMs;
 
-    // Sender for this phase letter
     const senderName =
       phaseIndex <= 2
         ? ticket.prodPic
@@ -239,49 +227,33 @@ export function PhaseGridBoardView({
           ? ticket.revisionRequestedBy || ticket.lastSenderName || ticket.prodPic
           : ticket.engPic || ticket.lastSenderName || ticket.prodPic;
 
-    // Unread: solid matte ("doff full") envelope colors by role & message type
-    // Read: existing clean white paper (or amber paper for need_info)
-    const cardSurfaceClass = isUnread
+    const cardSurfaceClass = isSelected
       ? role === 'engineering'
-        ? isSelected
-          ? 'bg-[#664225] border-[#4A2D15] ring-2 ring-amber-200/90 shadow-sm'
-          : 'bg-[#7C5230] hover:bg-[#6E4728] border-[#5C3A1E] shadow-sm'
+        ? 'bg-blue-50/80 border-blue-400 ring-1 ring-blue-300'
+        : 'bg-orange-50/80 border-orange-400 ring-1 ring-orange-300'
+      : isUnread
+        ? role === 'engineering'
+          ? 'bg-blue-50/55 hover:bg-blue-50 border-blue-200/90'
+          : isNeedInfo
+            ? 'bg-amber-50/70 hover:bg-amber-50 border-amber-200/90'
+            : 'bg-orange-50/55 hover:bg-orange-50 border-orange-200/90'
         : isNeedInfo
-          ? isSelected
-            ? 'bg-[#A83B09] border-[#7C2D12] ring-2 ring-amber-200/90 shadow-sm'
-            : 'bg-[#C84B0F] hover:bg-[#B2400A] border-[#9A3408] shadow-sm'
-          : isSelected
-            ? 'bg-[#102244] border-[#09152B] ring-2 ring-sky-300/90 shadow-sm'
-            : 'bg-[#162D59] hover:bg-[#112347] border-[#0C1933] shadow-sm'
-      : isNeedInfo
-        ? isSelected
-          ? 'bg-amber-100 border-amber-400 ring-2 ring-amber-300/80 shadow-xs'
-          : 'bg-amber-100/90 hover:bg-amber-100 border-amber-300/95 shadow-xs'
-        : isSelected
-          ? role === 'engineering'
-            ? 'bg-sky-50 border-blue-400 ring-2 ring-blue-300/80 shadow-xs'
-            : 'bg-orange-50/90 border-orange-400 ring-2 ring-orange-300/80 shadow-xs'
-          : 'bg-white/95 hover:bg-white border-slate-200/85 hover:border-slate-300 shadow-2xs';
+          ? 'bg-amber-50/35 hover:bg-amber-50/65 border-amber-200/80'
+          : 'bg-white hover:bg-slate-50/80 border-slate-200 hover:border-slate-300';
 
-    // Complete static Tailwind classes for crisp text contrast on matte envelopes
-    const unreadMetaTone =
+    const unreadDotClass =
       role === 'engineering'
-        ? 'text-amber-100'
+        ? 'bg-blue-600'
         : isNeedInfo
-          ? 'text-orange-100'
-          : 'text-sky-100';
+          ? 'bg-amber-500'
+          : 'bg-orange-500';
 
-    const flapFill = isUnread
-      ? 'rgba(255, 255, 255, 0.08)'
-      : isNeedInfo
-        ? 'rgba(217, 119, 6, 0.08)'
-        : 'rgba(15, 23, 42, 0.03)';
-
-    const flapStroke = isUnread
-      ? 'rgba(255, 255, 255, 0.24)'
-      : isNeedInfo
-        ? 'rgba(217, 119, 6, 0.35)'
-        : 'rgba(148, 163, 184, 0.4)';
+    const unreadToneClass =
+      role === 'engineering'
+        ? 'text-blue-700'
+        : isNeedInfo
+          ? 'text-amber-700'
+          : 'text-orange-700';
 
     return (
       <article
@@ -295,102 +267,58 @@ export function PhaseGridBoardView({
             onOpenTicket(ticket.id);
           }
         }}
-        className={`relative rounded-xl border cursor-pointer transition-all overflow-hidden focus:outline-none focus-visible:ring-2 ${
+        className={`rounded-lg border p-3 space-y-2 cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 ${
           role === 'engineering'
             ? 'focus-visible:ring-blue-500'
             : 'focus-visible:ring-orange-500'
         } ${cardSurfaceClass}`}
       >
-        {/* Envelope Flap Geometry */}
-        <svg
-          viewBox="0 0 320 22"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-          className="w-full h-[18px] block pointer-events-none"
-        >
-          <polygon points="0,0 320,0 160,18" fill={flapFill} />
-          <polyline
-            points="0,0 160,18 320,0"
-            fill="none"
-            stroke={flapStroke}
-            strokeWidth="1.25"
-          />
-        </svg>
-
-        <div className="px-3.5 pt-1 pb-3 space-y-2">
-          {/* 1. Ket Assy dll (Left) + 2. Waktu (Right) */}
-          <div className="flex items-center justify-between gap-2 text-[0.68rem]">
-            <div className="flex items-center gap-1 min-w-0 truncate">
-              <span
-                className={`font-mono-tabular font-extrabold truncate ${
-                  isUnread ? 'text-white' : 'text-slate-800'
-                }`}
-              >
-                {ticket.assyNo} · {ticket.cctNo}
-              </span>
-              {ticket.wpNo && (
-                <span
-                  className={`font-mono-tabular font-semibold shrink-0 ${
-                    isUnread ? unreadMetaTone : 'text-slate-500'
-                  }`}
-                >
-                  · {ticket.wpNo.toUpperCase().startsWith('WP') ? ticket.wpNo : `WP ${ticket.wpNo}`}
-                </span>
-              )}
-            </div>
-
-            <span
-              title={formatDateTime(phaseTimeMs)}
-              className={`font-mono-tabular text-[0.65rem] font-semibold whitespace-nowrap shrink-0 ${
-                isUnread ? unreadMetaTone : 'text-slate-500'
-              }`}
-            >
-              {formatPhaseDateTime(phaseTimeMs)}
+        {/* Row 1: Assy · CCT · WP + Time */}
+        <div className="flex items-center justify-between gap-2 text-[0.68rem]">
+          <div className="flex items-center gap-1 min-w-0 truncate">
+            <span className="font-mono-tabular font-semibold text-slate-700 truncate">
+              {ticket.assyNo}
+              {ticket.cctNo ? ` · ${ticket.cctNo}` : ''}
             </span>
+            {ticket.wpNo && (
+              <span className="font-mono-tabular text-slate-400 shrink-0">
+                · {ticket.wpNo.toUpperCase().startsWith('WP') ? ticket.wpNo : `WP ${ticket.wpNo}`}
+              </span>
+            )}
           </div>
 
-          {/* 3. Judul Surat */}
-          <p
-            className={`text-[0.8rem] leading-snug line-clamp-2 break-words ${
-              isUnread ? 'font-extrabold text-white' : 'font-bold text-slate-900'
-            }`}
+          <span
+            title={formatDateTime(phaseTimeMs)}
+            className="font-mono-tabular text-[0.66rem] text-slate-400 whitespace-nowrap shrink-0"
           >
-            {summaryTitle}
-          </p>
+            {formatPhaseDateTime(phaseTimeMs)}
+          </span>
+        </div>
 
-          {/* 4. Pengirim (Bottom Envelope From-Line) */}
-          <div
-            className={`pt-1.5 border-t flex items-center justify-between gap-2 text-[0.68rem] ${
-              isUnread
-                ? 'border-white/20'
-                : isNeedInfo
-                  ? 'border-amber-300/70'
-                  : 'border-slate-200/75'
-            }`}
-          >
-            <div className="flex items-center gap-1.5 min-w-0 truncate">
-              {isUnread ? (
-                <Mail className="w-3 h-3 text-white shrink-0" aria-hidden="true" />
-              ) : (
-                <MailOpen
-                  className={`w-3 h-3 shrink-0 ${
-                    isNeedInfo ? 'text-amber-700' : 'text-slate-400'
-                  }`}
-                  aria-hidden="true"
-                />
-              )}
-              <span
-                className={`truncate ${
-                  isUnread
-                    ? 'font-semibold text-white'
-                    : isNeedInfo
-                      ? 'font-semibold text-amber-950'
-                      : 'font-medium text-slate-700'
-                }`}
-              >
-                {senderName}
+        {/* Row 2: Complaint Title */}
+        <p
+          className={`text-[0.8125rem] leading-snug line-clamp-2 break-words ${
+            isUnread ? 'font-bold text-slate-950' : 'font-medium text-slate-800'
+          }`}
+        >
+          {summaryTitle}
+        </p>
+
+        {/* Row 3: Sender + quiet inline status */}
+        <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2 text-[0.68rem]">
+          <span className="text-slate-500 truncate">{senderName}</span>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {ticket.priority === 'critical' && (
+              <span className="font-semibold text-red-600">Kritis</span>
+            )}
+            {isNeedInfo && <span className="font-semibold text-amber-700">Perlu Info</span>}
+            {isUnread && (
+              <span className={`inline-flex items-center gap-1 font-semibold ${unreadToneClass}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${unreadDotClass}`} />
+                Baru
               </span>
-            </div>
+            )}
           </div>
         </div>
       </article>
@@ -402,90 +330,76 @@ export function PhaseGridBoardView({
       ? [
           {
             phase: 1,
-            title: '01. Request Dikirim',
-            subtitle: 'Menunggu dibuka Engineering',
+            title: '01 · Request Dikirim',
             topBarClass: 'bg-orange-500',
-            iconBgClass: 'text-orange-600',
+            countClass: 'text-orange-700',
             countLabel: String(buckets.col1.length),
             items: buckets.col1,
             totalCount: buckets.col1Total,
-            icon: <Send className="w-3.5 h-3.5 text-orange-600 shrink-0" />,
           },
           {
             phase: 2,
-            title: '02. Validasi Engineering',
-            subtitle: 'Sedang diperiksa Engineering',
+            title: '02 · Validasi Engineering',
             topBarClass: 'bg-blue-600',
-            iconBgClass: 'text-blue-600',
+            countClass: 'text-blue-700',
             countLabel: String(buckets.col2.length),
             items: buckets.col2,
             totalCount: buckets.col2Total,
-            icon: <Eye className="w-3.5 h-3.5 text-blue-600 shrink-0" />,
           },
           {
             phase: 3,
-            title: '03. Document NG Validation Report',
-            subtitle: 'Hasil validasi & butuh validasi lanjutan (maks. 33)',
+            title: '03 · Hasil Validasi',
             topBarClass: 'bg-emerald-600',
-            iconBgClass: 'text-emerald-700',
+            countClass: 'text-emerald-700',
             countLabel: `${buckets.col3Total}/${LATEST_REPORT_LIMIT}`,
             items: buckets.col3,
             totalCount: buckets.col3Total,
-            icon: <FileCheck2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />,
             showHistoryButton: true,
           },
         ]
       : [
           {
             phase: 1,
-            title: '01. Request Validasi',
-            subtitle: 'Request masuk dari Produksi',
+            title: '01 · Request Masuk',
             topBarClass: 'bg-orange-500',
-            iconBgClass: 'text-orange-600',
+            countClass: 'text-orange-700',
             countLabel: String(buckets.col1.length),
             items: buckets.col1,
             totalCount: buckets.col1Total,
-            icon: <Send className="w-3.5 h-3.5 text-orange-600 shrink-0" />,
           },
           {
             phase: 2,
-            title: '02. Proses Validasi',
-            subtitle: 'Sedang dicek Engineering',
+            title: '02 · Proses Validasi',
             topBarClass: 'bg-blue-600',
-            iconBgClass: 'text-blue-600',
+            countClass: 'text-blue-700',
             countLabel: String(buckets.col2.length),
             items: buckets.col2,
             totalCount: buckets.col2Total,
-            icon: <Eye className="w-3.5 h-3.5 text-blue-600 shrink-0" />,
           },
           {
             phase: 3,
-            title: '03. Hasil Validasi',
-            subtitle: 'Solusi dikirim / butuh info lanjutan',
+            title: '03 · Hasil Validasi',
             topBarClass: 'bg-teal-600',
-            iconBgClass: 'text-teal-700',
+            countClass: 'text-teal-700',
             countLabel: String(buckets.col3.length),
             items: buckets.col3,
             totalCount: buckets.col3Total,
-            icon: <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" />,
           },
           {
             phase: 4,
-            title: '04. Diterima User',
-            subtitle: 'Sudah dibuka User (maks. 33 terbaru)',
+            title: '04 · Diterima User',
             topBarClass: 'bg-emerald-600',
-            iconBgClass: 'text-emerald-700',
+            countClass: 'text-emerald-700',
             countLabel: `${buckets.col4Total}/${LATEST_REPORT_LIMIT}`,
             items: buckets.col4,
             totalCount: buckets.col4Total,
-            icon: <CheckCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />,
             showHistoryButton: true,
           },
         ];
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      {/* PHASE PIPELINE GRID BOARD (3 COLUMNS FOR PRODUKSI, 4 COLUMNS FOR ENGINEERING) */}
+      {/* PHASE PIPELINE BOARD */}
       <div
         className={`flex-1 min-h-0 grid gap-3.5 items-stretch ${
           role === 'produksi'
@@ -497,63 +411,44 @@ export function PhaseGridBoardView({
           <section
             key={col.phase}
             aria-label={col.title}
-            className={`glass-panel rounded-2xl overflow-hidden flex flex-col min-h-0 ${
+            className={`glass-panel rounded-xl overflow-hidden flex flex-col min-h-0 ${
               role === 'produksi' ? 'h-[460px] lg:h-full' : 'h-[440px] xl:h-full'
             }`}
           >
-            <div className={`h-[3px] w-full shrink-0 ${col.topBarClass}`} aria-hidden="true" />
+            <div className={`h-[2px] w-full shrink-0 ${col.topBarClass}`} aria-hidden="true" />
 
-            <div className="px-3.5 py-2.5 bg-white/70 border-b border-white/85 flex items-center justify-between gap-2 shrink-0">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  {col.icon}
-                  <h2 className="text-xs sm:text-[0.8rem] font-extrabold text-slate-900 truncate">
-                    {col.title}
-                  </h2>
-                </div>
-                <p className="text-[0.68rem] font-medium text-slate-500 truncate mt-0.5">
-                  {col.subtitle}
-                </p>
-              </div>
+            <div className="px-3.5 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <h2 className="text-xs font-bold text-slate-900 truncate">{col.title}</h2>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 {col.showHistoryButton && (
                   <button
                     type="button"
                     onClick={onOpenHistoryModal}
-                    title="Buka pencarian History (data diambil sesuai pencarian)"
-                    className="px-2 py-1 text-[0.68rem] font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200/90 rounded-lg cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shadow-2xs transition-colors"
+                    title="Cari arsip lama di History"
+                    className="px-2 py-1 text-[0.68rem] font-semibold text-slate-600 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md cursor-pointer inline-flex items-center gap-1 whitespace-nowrap transition-colors"
                   >
-                    <Archive className="w-3 h-3 text-slate-600" />
+                    <Archive className="w-3 h-3 text-slate-500" />
                     <span>
                       History
-                      {buckets.overflowHistoryTotal > 0
-                        ? ` (${buckets.overflowHistoryTotal})`
-                        : ''}
+                      {buckets.overflowHistoryTotal > 0 ? ` (${buckets.overflowHistoryTotal})` : ''}
                     </span>
                   </button>
                 )}
 
-                <span
-                  className={`font-mono-tabular text-xs font-extrabold px-2 py-0.5 rounded-lg bg-white/90 border border-slate-200/80 shrink-0 ${col.iconBgClass}`}
-                >
+                <span className={`font-mono-tabular text-xs font-bold shrink-0 ${col.countClass}`}>
                   {col.countLabel}
                 </span>
               </div>
             </div>
 
-            <div className="p-2.5 space-y-2.5 flex-1 min-h-0 overflow-y-auto">
+            <div className="p-2.5 space-y-2 flex-1 min-h-0 overflow-y-auto bg-slate-50/40">
               {col.items.length === 0 ? (
-                <div className="h-full min-h-[200px] flex flex-col items-center justify-center p-5 text-center border border-dashed border-slate-200/80 rounded-xl bg-white/35">
-                  <p className="text-xs font-bold text-slate-600">
+                <div className="h-full min-h-[180px] flex flex-col items-center justify-center p-5 text-center">
+                  <p className="text-xs font-medium text-slate-500">
                     {col.totalCount === 0
                       ? 'Belum ada pesan di fase ini'
                       : 'Tidak ada yang cocok dengan filter'}
-                  </p>
-                  <p className="text-[0.68rem] text-slate-400 mt-1 leading-relaxed">
-                    {col.showHistoryButton
-                      ? `Menampilkan maksimal ${LATEST_REPORT_LIMIT} dokumen terbaru. Klik tombol History di atas kolom ini untuk mencari arsip lama.`
-                      : 'Pesan akan bergerak otomatis mengikuti progres validasi.'}
                   </p>
                 </div>
               ) : (
@@ -564,7 +459,7 @@ export function PhaseGridBoardView({
         ))}
       </div>
 
-      {/* ON-DEMAND HISTORY SEARCH MODAL (ONLY FETCHES SEARCHED DATA FROM SERVER) */}
+      {/* ON-DEMAND HISTORY SEARCH MODAL */}
       <HistorySearchModal
         open={historyModalOpen}
         workspaceId={workspaceId}

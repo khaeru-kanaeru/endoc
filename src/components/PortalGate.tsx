@@ -180,7 +180,9 @@ export function PortalGate({
           <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-slate-500 whitespace-nowrap shrink-0">
             <span>Portal Produksi</span>
             <span aria-hidden="true">·</span>
-            <span>Portal Engineering</span>
+            <span>Admin ENG</span>
+            <span aria-hidden="true">·</span>
+            <span>PIC ENG</span>
           </div>
         </div>
       </header>
@@ -208,26 +210,37 @@ export function PortalGate({
             </div>
 
             {/* Department Channels — Hairline separated, zero card-in-card nesting */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-slate-200/80">
-              <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pt-6 border-t border-slate-200/80">
+              <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
                   <Wrench className="w-4 h-4 text-orange-600 shrink-0" />
                   <span>Portal Produksi</span>
                 </div>
-                <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">
-                  Catat temuan NG berdasarkan No. Assy, CCT, dan WP lengkap dengan foto
-                  lapangan serta balas permintaan revisi teknis.
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Input report document NG lengkap dengan Assy, CCT, WP &amp; foto serta
+                  klarifikasi langsung dengan Admin ENG.
                 </p>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
                   <FileCheck2 className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>Portal Engineering</span>
+                  <span>Admin ENG</span>
                 </div>
-                <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">
-                  Tinjau laporan masuk secara komparatif, tetapkan kategori masalah, dan
-                  terbitkan solusi final atau arahan perbaikan.
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Filter section terdampak, monitor progres Open/On Progress/Close/Pending,
+                  serta kirim validasi ke Produksi.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <KeyRound className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>PIC ENG</span>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Kelola antrean khusus per modul section (Open / Pending / Close) dan unggah
+                  evidence untuk Admin ENG.
                 </p>
               </div>
             </div>
@@ -384,8 +397,8 @@ export function PortalGate({
                 <div className="pt-4 border-t border-slate-200/70 flex items-start gap-2 text-xs text-slate-500 leading-relaxed">
                   <CheckCircle2 className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
                   <span>
-                    Perutean halaman berlangsung otomatis berdasarkan kode Produksi atau
-                    Engineering yang terdaftar di workspace.
+                    Perutean halaman berlangsung otomatis berdasarkan kode Produksi, Admin ENG,
+                    atau PIC ENG yang terdaftar di workspace.
                   </span>
                 </div>
               </form>

@@ -32,7 +32,15 @@ export function WorkspaceModal({
   if (!open) return null;
 
   const isEng = currentRole === 'engineering';
-  const ownCode = workspace ? (isEng ? workspace.engCode : workspace.prodCode) : activeCode;
+  const isPicEng = currentRole === 'pic_eng';
+  const roleLabel = isEng ? 'Admin ENG' : isPicEng ? 'PIC ENG' : 'Produksi';
+  const ownCode = workspace
+    ? isEng
+      ? workspace.engCode
+      : isPicEng
+        ? workspace.picEngCode
+        : workspace.prodCode
+    : activeCode;
 
   const handleCopyOwnCode = async () => {
     try {
@@ -60,8 +68,8 @@ export function WorkspaceModal({
             id="workspaceModalTitle"
             className="text-base font-extrabold text-slate-900 inline-flex items-center gap-2"
           >
-            <KeyRound className={`w-4 h-4 ${isEng ? 'text-blue-600' : 'text-orange-600'}`} />
-            <span>Informasi Akun {isEng ? 'Engineering' : 'Produksi'}</span>
+            <KeyRound className={`w-4 h-4 ${isEng ? 'text-blue-600' : isPicEng ? 'text-indigo-600' : 'text-orange-600'}`} />
+            <span>Informasi Akun {roleLabel}</span>
           </h2>
           <button
             type="button"
@@ -97,28 +105,30 @@ export function WorkspaceModal({
                   className={`px-2.5 py-1 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 ${
                     isEng
                       ? 'bg-sky-100 text-blue-800 border border-blue-200'
-                      : 'bg-orange-100 text-orange-800 border border-orange-200'
+                      : isPicEng
+                        ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
+                        : 'bg-orange-100 text-orange-800 border border-orange-200'
                   }`}
                 >
-                  {isEng ? <Cpu className="w-3.5 h-3.5" /> : <Factory className="w-3.5 h-3.5" />}
-                  <span>Akun {isEng ? 'Engineering' : 'Produksi'}</span>
+                  {isEng || isPicEng ? <Cpu className="w-3.5 h-3.5" /> : <Factory className="w-3.5 h-3.5" />}
+                  <span>Akun {roleLabel}</span>
                 </span>
               </div>
 
               {/* ONLY show the logged-in department's own code — strictly isolated */}
               <div
                 className={`p-3.5 bg-white border rounded-xl flex items-center justify-between gap-3 ${
-                  isEng ? 'border-blue-200' : 'border-orange-200'
+                  isEng ? 'border-blue-200' : isPicEng ? 'border-indigo-200' : 'border-orange-200'
                 }`}
               >
                 <div>
                   <div
                     className={`text-xs font-extrabold inline-flex items-center gap-1.5 ${
-                      isEng ? 'text-blue-700' : 'text-orange-700'
+                      isEng ? 'text-blue-700' : isPicEng ? 'text-indigo-700' : 'text-orange-700'
                     }`}
                   >
-                    {isEng ? <Cpu className="w-3.5 h-3.5" /> : <Factory className="w-3.5 h-3.5" />}
-                    <span>Kode Kredensial Akun {isEng ? 'Engineering' : 'Produksi'}</span>
+                    {isEng || isPicEng ? <Cpu className="w-3.5 h-3.5" /> : <Factory className="w-3.5 h-3.5" />}
+                    <span>Kode Kredensial Akun {roleLabel}</span>
                   </div>
                   <div className="font-mono-tabular text-xl font-extrabold tracking-[0.2em] text-slate-900 mt-0.5">
                     {ownCode}
@@ -166,10 +176,18 @@ export function WorkspaceModal({
                           className={
                             m.activeRole === 'engineering'
                               ? 'text-blue-700 font-semibold'
-                              : 'text-orange-700 font-semibold'
+                              : m.activeRole === 'pic_eng'
+                                ? 'text-indigo-700 font-semibold'
+                                : 'text-orange-700 font-semibold'
                           }
                         >
-                          ({m.activeRole === 'engineering' ? 'Engineering' : 'Produksi'})
+                          (
+                          {m.activeRole === 'engineering'
+                            ? 'Admin ENG'
+                            : m.activeRole === 'pic_eng'
+                              ? 'PIC ENG'
+                              : 'Produksi'}
+                          )
                         </span>
                       </span>
                     ))}
@@ -201,10 +219,12 @@ export function WorkspaceModal({
         {/* Session Footer */}
         <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 flex-wrap">
           <div className="text-xs text-slate-600">
-            Sesi Akun <strong>{isEng ? 'Engineering' : 'Produksi'}</strong>
+            Sesi Akun <strong>{roleLabel}</strong>
             {userDisplayName &&
             userDisplayName !== 'Operator Produksi' &&
-            userDisplayName !== 'Engineer' ? (
+            userDisplayName !== 'Engineer' &&
+            userDisplayName !== 'Admin ENG' &&
+            userDisplayName !== 'PIC ENG' ? (
               <>
                 {' '}
                 · <strong className="text-slate-900">{userDisplayName}</strong>
