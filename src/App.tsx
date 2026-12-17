@@ -15,7 +15,9 @@ import { ProductionPortal } from './pages/ProductionPortal';
 import {
   assignTicketAffectedSectionsInFirestore,
   authenticateWithCredentialCode,
+  createPicEngUserInFirestore,
   createTicketInFirestore,
+  deletePicEngUserInFirestore,
   deleteSampleTicketsInFirestore,
   deleteTicketInFirestore,
   emptyTrashInFirestore,
@@ -32,8 +34,10 @@ import {
   submitProductionClarification,
   subscribeTicketMessages,
   subscribeWorkspaceMembers,
+  subscribeWorkspacePicUsers,
   subscribeWorkspaceTickets,
   toggleAdminMonitoringPendingInFirestore,
+  updatePicEngUserInFirestore,
   updatePicSectionTaskInFirestore,
   validateAndSolveTicket,
 } from './services/firestoreService';
@@ -46,6 +50,8 @@ import {
   EngSectionId,
   LightboxState,
   MailFolder,
+  PicEngUser,
+  ProdDept,
   QueueStatusFilter,
   Role,
   SectionTaskStatus,
@@ -61,11 +67,16 @@ import {
   DEFAULT_ENG_CODE,
   DEFAULT_PIC_ENG_CODE,
   DEFAULT_PROD_CODE,
+  DEFAULT_PROD_HA_CODE,
+  DEFAULT_PROD_PP_CODE,
+  DEFAULT_PROD_VCFP_CODE,
   DEFAULT_WORKSPACE_ID,
   ENG_SECTION_META,
   FALLBACK_TAG,
+  formatCanonicalMpName,
   generateEntityId,
   getRoleDisplayLabel,
+  isValidProdDept,
   loadWorkspaceDrafts,
   matchesDateRange,
   matchesSmartQuery,
@@ -87,8 +98,98 @@ import {
 
 const SESSION_STORAGE_KEY = 'ngflow_manual_code_session_v2';
 const CLIENT_ID_STORAGE_KEY = 'ngflow_client_id_v1';
+const ENG_READ_MAP_PREFIX = 'ngflow_eng_read_v1_';
+const LAST_PIC_STORAGE_KEY = 'ngflow_last_pic_map_v1';
 const IDLE_THRESHOLD_MS = 30_000;
 const RETURN_CATCHUP_WINDOW_MS = 1_500;
+
+function loadLastPicMap(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(LAST_PIC_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const cleaned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) {
+        cleaned[k] = v.trim().slice(0, 80);
+      }
+    }
+    return cleaned;
+  } catch {
+    return {};
+  }
+}
+
+function saveLastPicMap(map: Record<string, string>) {
+  try {
+    window.localStorage.setItem(LAST_PIC_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // storage unavailable
+  }
+}
+
+function getPicMemoryKeys(workspaceId: string, role: Role, prodDept?: ProdDept): string[] {
+  if (!workspaceId) return [];
+  if (role === 'produksi') {
+    const keys: string[] = [];
+    if (prodDept && isValidProdDept(prodDept)) {
+      keys.push(`${workspaceId}:produksi:${prodDept}`);
+    }
+    keys.push(`${workspaceId}:produksi`);
+    return keys;
+  }
+  if (role === 'engineering') {
+    return [`${workspaceId}:engineering`];
+  }
+  return [`${workspaceId}:pic_eng`];
+}
+
+function getPicUserIdKey(workspaceId: string): string {
+  return `${workspaceId}:pic_eng_user_id`;
+}
+
+function resolveRememberedPic(
+  map: Record<string, string>,
+  workspaceId: string,
+  role: Role,
+  prodDept?: ProdDept
+): string {
+  const keys = getPicMemoryKeys(workspaceId, role, prodDept);
+  for (const key of keys) {
+    const value = map[key];
+    if (value && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+function loadEngReadMap(workspaceId: string): Record<string, number> {
+  if (!workspaceId) return {};
+  try {
+    const raw = window.localStorage.getItem(`${ENG_READ_MAP_PREFIX}${workspaceId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const cleaned: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        cleaned[k] = v;
+      }
+    }
+    return cleaned;
+  } catch {
+    return {};
+  }
+}
+
+function saveEngReadMap(workspaceId: string, map: Record<string, number>) {
+  if (!workspaceId) return;
+  try {
+    window.localStorage.setItem(`${ENG_READ_MAP_PREFIX}${workspaceId}`, JSON.stringify(map));
+  } catch {
+    // storage unavailable
+  }
+}
 
 function mergeBulletinItems(
   existing: IdleBulletinItem[],
@@ -169,8 +270,25 @@ function loadStoredSession(): CredentialSession | null {
       typeof parsed.sessionId === 'string'
     ) {
       const savedPic = typeof parsed.savedPic === 'string' ? parsed.savedPic.trim().slice(0, 80) : '';
+      const loginCode =
+        typeof parsed.loginCode === 'string' && /^[0-9]{6}$/.test(parsed.loginCode)
+          ? parsed.loginCode
+          : undefined;
+      const prodDept =
+        parsed.role === 'produksi' && isValidProdDept(parsed.prodDept) ? parsed.prodDept : undefined;
+      const picUserId =
+        parsed.role === 'pic_eng' && typeof parsed.picUserId === 'string' && parsed.picUserId.trim()
+          ? parsed.picUserId.trim()
+          : undefined;
+      const picUserCode =
+        parsed.role === 'pic_eng' &&
+        typeof parsed.picUserCode === 'string' &&
+        /^[0-9]{4}$/.test(parsed.picUserCode)
+          ? parsed.picUserCode
+          : undefined;
       return {
         code: parsed.code,
+        loginCode,
         role: parsed.role,
         workspaceId: parsed.workspaceId,
         displayName:
@@ -180,6 +298,9 @@ function loadStoredSession(): CredentialSession | null {
             : getRoleDisplayLabel(parsed.role)),
         savedPic,
         sessionId: parsed.sessionId,
+        prodDept,
+        picUserId,
+        picUserCode,
       };
     }
   } catch {
@@ -212,12 +333,15 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [picUsers, setPicUsers] = useState<PicEngUser[]>([]);
   const [syncError, setSyncError] = useState<string | null>(null);
 
   // Operational Email Split-Pane State
   const [activeView, setActiveView] = useState<ActiveView>('mail');
   const [activeFolder, setActiveFolder] = useState<MailFolder>('inbox');
-  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [rawTickets, setRawTickets] = useState<Ticket[]>([]);
+  const [engReadMap, setEngReadMap] = useState<Record<string, number>>({});
+  const [lastPicMap, setLastPicMap] = useState<Record<string, string>>(() => loadLastPicMap());
   const [ticketsLoaded, setTicketsLoaded] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [openedUnreadAnchorId, setOpenedUnreadAnchorId] = useState<string | null>(null);
@@ -235,6 +359,7 @@ export default function App() {
 
   // Search & Filter State
   const [globalWorkspaceQuery, setGlobalWorkspaceQuery] = useState('');
+  const [prodDeptFilter, setProdDeptFilter] = useState<'all' | ProdDept>('all');
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>('ALL');
   const [priorityFilter, setPriorityFilter] = useState<'all' | TicketPriority>('all');
   const [queueStatusFilter, setQueueStatusFilter] = useState<QueueStatusFilter>('all');
@@ -286,21 +411,75 @@ export default function App() {
   const sessionCode = session?.code || '';
   const sessionId = session?.sessionId || '';
   const workspaceId = workspace?.id || '';
+  const activeProdDept: ProdDept =
+    role === 'produksi' && session?.prodDept && isValidProdDept(session.prodDept)
+      ? session.prodDept
+      : 'HA';
 
-  const rememberSessionPic = useCallback((rawPic: string) => {
-    const cleaned = rawPic.trim().slice(0, 80);
-    if (!cleaned) return;
-    setSession((prev) => {
-      if (!prev || prev.savedPic === cleaned) return prev;
-      const updated: CredentialSession = {
-        ...prev,
-        savedPic: cleaned,
-        displayName: cleaned,
-      };
-      saveStoredSession(updated);
-      return updated;
-    });
-  }, []);
+  const loggedInPicUser = useMemo(() => {
+    if (role !== 'pic_eng' || !session?.picUserId) return null;
+    return picUsers.find((u) => u.id === session.picUserId && u.active) || null;
+  }, [role, session?.picUserId, picUsers]);
+
+  const rememberSessionPic = useCallback(
+    (rawPic: string, extra?: { picUserId?: string }) => {
+      const cleaned = rawPic.trim().slice(0, 80);
+      if (!cleaned) return;
+      const isGenericAdmin = cleaned.toLowerCase() === 'admin eng';
+
+      if (workspaceId) {
+        setLastPicMap((prev) => {
+          const keys = getPicMemoryKeys(
+            workspaceId,
+            role,
+            role === 'produksi' ? activeProdDept : undefined
+          );
+          const next = { ...prev };
+          let changed = false;
+
+          if (!(role === 'engineering' && isGenericAdmin && resolveRememberedPic(prev, workspaceId, 'engineering'))) {
+            for (const key of keys) {
+              if (next[key] !== cleaned) {
+                next[key] = cleaned;
+                changed = true;
+              }
+            }
+          }
+
+          if (role === 'pic_eng' && extra?.picUserId && extra.picUserId.trim()) {
+            const uidKey = getPicUserIdKey(workspaceId);
+            const cleanUid = extra.picUserId.trim();
+            if (next[uidKey] !== cleanUid) {
+              next[uidKey] = cleanUid;
+              changed = true;
+            }
+          }
+
+          if (changed) {
+            saveLastPicMap(next);
+            return next;
+          }
+          return prev;
+        });
+      }
+
+      setSession((prev) => {
+        if (!prev) return prev;
+        if (prev.role === 'engineering' && isGenericAdmin && prev.savedPic) {
+          return prev;
+        }
+        if (prev.savedPic === cleaned) return prev;
+        const updated: CredentialSession = {
+          ...prev,
+          savedPic: cleaned,
+          displayName: cleaned,
+        };
+        saveStoredSession(updated);
+        return updated;
+      });
+    },
+    [workspaceId, role, activeProdDept]
+  );
 
   const navigateTo = useCallback((nextPath: string, replace = false) => {
     const safeTarget = nextPath === '/' ? getBasePath() : nextPath;
@@ -377,7 +556,11 @@ export default function App() {
       return;
     }
 
-    authenticateWithCredentialCode(stored.code, stored.savedPic || '', stored.sessionId)
+    authenticateWithCredentialCode(
+      stored.loginCode || stored.code,
+      stored.savedPic || '',
+      stored.sessionId
+    )
       .then((result) => {
         if (cancelled) return;
         if (!result) {
@@ -386,10 +569,24 @@ export default function App() {
           setWorkspace(null);
           return;
         }
+        const resolvedProdDept =
+          result.session.role === 'produksi'
+            ? result.session.prodDept || stored.prodDept || 'HA'
+            : undefined;
+        const rememberedPic = resolveRememberedPic(
+          loadLastPicMap(),
+          result.workspace.id,
+          result.session.role,
+          resolvedProdDept
+        );
+        const resolvedSavedPic = result.session.picUserId
+          ? result.session.savedPic || stored.savedPic || rememberedPic
+          : stored.savedPic || rememberedPic;
         const hydratedSession: CredentialSession = {
           ...result.session,
-          savedPic: stored.savedPic,
-          displayName: stored.savedPic || result.session.displayName,
+          savedPic: resolvedSavedPic,
+          displayName: resolvedSavedPic || result.session.displayName,
+          prodDept: resolvedProdDept,
         };
         setSession(hydratedSession);
         setWorkspace(result.workspace);
@@ -413,7 +610,11 @@ export default function App() {
 
   // Real-time Firestore listeners (keyed on workspace identity)
   useEffect(() => {
-    if (!sessionReady || !sessionId || !workspaceId) return;
+    if (!sessionReady || !sessionId || !workspaceId) {
+      setEngReadMap({});
+      return;
+    }
+    setEngReadMap(loadEngReadMap(workspaceId));
     setTicketsLoaded(false);
     setActiveThreadId(null);
     setOpenedUnreadAnchorId(null);
@@ -433,7 +634,7 @@ export default function App() {
     const unsubTickets = subscribeWorkspaceTickets(
       workspaceId,
       (nextTickets) => {
-        setTickets(nextTickets);
+        setRawTickets(nextTickets);
         setTicketsLoaded(true);
         setSyncError(null);
       },
@@ -447,9 +648,14 @@ export default function App() {
       setMembers(nextMembers);
     });
 
+    const unsubPicUsers = subscribeWorkspacePicUsers(workspaceId, (nextPicUsers) => {
+      setPicUsers(nextPicUsers);
+    });
+
     return () => {
       unsubTickets();
       unsubMembers();
+      unsubPicUsers();
     };
   }, [sessionReady, sessionId, workspaceId]);
 
@@ -467,10 +673,45 @@ export default function App() {
     return () => unsubMessages();
   }, [workspaceId, activeThreadId]);
 
-  const activeThreadTicket = useMemo(
-    () => tickets.find((t) => t.id === activeThreadId) || null,
-    [tickets, activeThreadId]
+  const markEngTicketReadLocally = useCallback(
+    (ticketId: string, seenAtMs: number) => {
+      if (!workspaceId || !ticketId) return;
+      const safeMs = seenAtMs > 0 ? seenAtMs : Date.now();
+      setEngReadMap((prev) => {
+        if ((prev[ticketId] || 0) >= safeMs) return prev;
+        const next = { ...prev, [ticketId]: safeMs };
+        saveEngReadMap(workspaceId, next);
+        return next;
+      });
+    },
+    [workspaceId]
   );
+
+  const tickets = useMemo(() => {
+    if (role !== 'engineering') return rawTickets;
+    return rawTickets.map((t) => {
+      const localReadMs = engReadMap[t.id] || 0;
+      const isReadLocally =
+        localReadMs > 0 && (t.lastSenderRole === 'engineering' || t.lastMessageAtMs <= localReadMs);
+      if (!isReadLocally) return t;
+      const nextViewedMs = t.engViewedAtMs || localReadMs;
+      if (!t.unreadForEng && t.engViewedAtMs === nextViewedMs) return t;
+      return {
+        ...t,
+        unreadForEng: false,
+        engViewedAtMs: nextViewedMs,
+      };
+    });
+  }, [rawTickets, role, engReadMap]);
+
+  const activeThreadTicket = useMemo(() => {
+    const found = tickets.find((t) => t.id === activeThreadId) || null;
+    if (!found) return null;
+    if (role === 'produksi' && (!activeProdDept || found.prodDept !== activeProdDept)) {
+      return null;
+    }
+    return found;
+  }, [tickets, activeThreadId, role, activeProdDept]);
 
   const isThreadVisible =
     (activeView === 'mail' || activeView === 'grid') && !composeOpen && role !== 'pic_eng';
@@ -513,6 +754,13 @@ export default function App() {
 
     if (!needsEngStamp && !needsProdStamp) return;
 
+    if (role === 'engineering') {
+      markEngTicketReadLocally(
+        activeThreadTicket.id,
+        activeThreadTicket.lastMessageAtMs || Date.now()
+      );
+    }
+
     const receiptKey = `${workspaceId}:${activeThreadTicket.id}:${role}:${activeThreadTicket.status}:${activeThreadTicket.lastMessageAtMs}`;
     if (readReceiptInFlight.current.has(receiptKey)) return;
     readReceiptInFlight.current.add(receiptKey);
@@ -520,7 +768,7 @@ export default function App() {
     markTicketReadInFirestore(workspaceId, activeThreadTicket, role, sessionCode)
       .then((stamped) => {
         if (!stamped) return;
-        setTickets((prev) =>
+        setRawTickets((prev) =>
           prev.map((t) => {
             if (t.id !== activeThreadTicket.id) return t;
             if (role === 'engineering') {
@@ -541,7 +789,7 @@ export default function App() {
       .catch(() => {
         // non-blocking read receipt
       });
-  }, [workspaceId, sessionCode, role, activeThreadTicket, isThreadVisible]);
+  }, [workspaceId, sessionCode, role, activeThreadTicket, isThreadVisible, markEngTicketReadLocally]);
 
   // Track idle & tab/window leave state so new incoming mail is surfaced on a floating Mading card upon return
   useEffect(() => {
@@ -720,13 +968,15 @@ export default function App() {
   // Real-time Desktop Notifications & Idle/Away Mading Bulletin when new Inbox messages arrive
   useEffect(() => {
     if (!workspaceId || !sessionCode || !ticketsLoaded) return;
-    if (role === 'pic_eng') {
+    if (role === 'pic_eng' || (role === 'produksi' && !activeProdDept)) {
       pendingBulletinRef.current = [];
       setBulletinItems((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 
-    const activeList = tickets.filter((t) => !t.isDeleted);
+    const activeList = tickets.filter(
+      (t) => !t.isDeleted && (role !== 'produksi' || t.prodDept === activeProdDept)
+    );
     const activeTicketMap = new Map(activeList.map((t) => [t.id, t]));
     const nextSnapshotMap = new Map<
       string,
@@ -929,7 +1179,7 @@ export default function App() {
       void sendDesktopNotification({
         title: `ENDOC · +${overflowCount} Pesan Baru Lainnya`,
         body: `Ada ${unsentNotifs.length} pesan baru menunggu di Kotak Masuk ${
-          role === 'engineering' ? 'Engineering' : 'Produksi'
+          role === 'engineering' ? 'Engineering' : 'Customer'
         }.`,
         tag: `ngflow-${role}-overflow-${Date.now()}`,
         requireInteraction: true,
@@ -941,6 +1191,7 @@ export default function App() {
     workspaceId,
     sessionCode,
     role,
+    activeProdDept,
     activeThreadId,
     isThreadVisible,
     desktopNotifEnabled,
@@ -971,7 +1222,7 @@ export default function App() {
     [workspaceId]
   );
 
-  // Quick Demo Role Switcher (Alt + X): switches between Produksi, Admin ENG, and PIC ENG
+  // Quick Demo Role Switcher (Alt + X): cycles Customer PP -> HA -> VCFP -> Admin ENG -> PIC ENG
   const handleQuickSwitchRoleDemo = useCallback(() => {
     if (!session || !workspace) {
       const targetCode =
@@ -979,24 +1230,36 @@ export default function App() {
           ? DEFAULT_ENG_CODE
           : role === 'engineering'
             ? DEFAULT_PIC_ENG_CODE
-            : DEFAULT_PROD_CODE;
+            : DEFAULT_PROD_PP_CODE;
       const clientId = getOrCreateClientId();
       authenticateWithCredentialCode(targetCode, '', clientId)
         .then((result) => {
           if (!result) return;
-          setSession(result.session);
+          const rememberedPic = resolveRememberedPic(
+            loadLastPicMap(),
+            result.workspace.id,
+            result.session.role,
+            result.session.prodDept
+          );
+          const hydratedSession: CredentialSession = {
+            ...result.session,
+            savedPic: result.session.savedPic || rememberedPic,
+            displayName: result.session.savedPic || rememberedPic || result.session.displayName,
+          };
+          setSession(hydratedSession);
           setWorkspace(result.workspace);
-          saveStoredSession(result.session);
+          saveStoredSession(hydratedSession);
           setActiveView('mail');
           setActiveFolder('inbox');
           setActiveThreadId(null);
           setComposeOpen(false);
           setEngValidationModalOpen(false);
           navigateTo(getPortalPath(result.session.role), true);
-          showToast(
-            `Mode Demo (Alt+X): Beralih ke Portal ${getRoleDisplayLabel(result.session.role)}.`,
-            'success'
-          );
+          const demoLabel =
+            result.session.role === 'produksi' && result.session.prodDept
+              ? `Customer Dept ${result.session.prodDept}`
+              : getRoleDisplayLabel(result.session.role);
+          showToast(`Mode Demo (Alt+X): Beralih ke Portal ${demoLabel}.`, 'success');
         })
         .catch(() => {
           // ignore
@@ -1004,38 +1267,94 @@ export default function App() {
       return;
     }
 
-    const nextRole: Role =
-      session.role === 'produksi'
-        ? 'engineering'
-        : session.role === 'engineering'
-          ? 'pic_eng'
-          : 'produksi';
-    const nextCode =
-      nextRole === 'engineering'
-        ? workspace.engCode || DEFAULT_ENG_CODE
-        : nextRole === 'pic_eng'
-          ? workspace.picEngCode || DEFAULT_PIC_ENG_CODE
-          : workspace.prodCode || DEFAULT_PROD_CODE;
+    const demoSequence: Array<{ role: Role; prodDept?: ProdDept; code: string; label: string }> = [
+      {
+        role: 'produksi',
+        prodDept: 'PP',
+        code: workspace.prodCodePP || DEFAULT_PROD_PP_CODE,
+        label: 'Customer Dept PP',
+      },
+      {
+        role: 'produksi',
+        prodDept: 'HA',
+        code: workspace.prodCodeHA || DEFAULT_PROD_HA_CODE,
+        label: 'Customer Dept HA',
+      },
+      {
+        role: 'produksi',
+        prodDept: 'VCFP',
+        code: workspace.prodCodeVCFP || DEFAULT_PROD_VCFP_CODE,
+        label: 'Customer Dept VCFP',
+      },
+      {
+        role: 'engineering',
+        code: workspace.engCode || DEFAULT_ENG_CODE,
+        label: 'Admin ENG',
+      },
+      {
+        role: 'pic_eng',
+        code: workspace.picEngCode || DEFAULT_PIC_ENG_CODE,
+        label: 'PIC ENG',
+      },
+    ];
 
-    if (nextRole === 'pic_eng' && !workspace.picEngCode && workspace.id === DEFAULT_WORKSPACE_ID) {
+    const currentIdx = demoSequence.findIndex(
+      (step) =>
+        step.role === session.role &&
+        (step.role !== 'produksi' || step.prodDept === (session.prodDept || 'HA'))
+    );
+    const nextStep = demoSequence[(currentIdx + 1) % demoSequence.length];
+
+    if (
+      workspace.id === DEFAULT_WORKSPACE_ID &&
+      (!workspace.picEngCode ||
+        !workspace.prodCodePP ||
+        !workspace.prodCodeHA ||
+        !workspace.prodCodeVCFP)
+    ) {
       void ensureDefaultWorkspaceExists().catch(() => {
         // non-blocking backfill
       });
-      setWorkspace((prev) => (prev ? { ...prev, picEngCode: DEFAULT_PIC_ENG_CODE } : prev));
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              picEngCode: prev.picEngCode || DEFAULT_PIC_ENG_CODE,
+              prodCodePP: prev.prodCodePP || DEFAULT_PROD_PP_CODE,
+              prodCodeHA: prev.prodCodeHA || DEFAULT_PROD_HA_CODE,
+              prodCodeVCFP: prev.prodCodeVCFP || DEFAULT_PROD_VCFP_CODE,
+            }
+          : prev
+      );
     }
 
+    const rememberedNextPic = resolveRememberedPic(
+      lastPicMap,
+      workspace.id,
+      nextStep.role,
+      nextStep.prodDept
+    );
     const switchedSession: CredentialSession = {
       ...session,
-      role: nextRole,
-      code: nextCode,
-      displayName: getRoleDisplayLabel(nextRole),
-      savedPic: '',
+      role: nextStep.role,
+      code: nextStep.code,
+      loginCode: nextStep.code,
+      displayName:
+        rememberedNextPic ||
+        (nextStep.prodDept
+          ? `Customer ${nextStep.prodDept}`
+          : getRoleDisplayLabel(nextStep.role)),
+      savedPic: rememberedNextPic,
+      prodDept: nextStep.prodDept,
+      picUserId: undefined,
+      picUserCode: undefined,
     };
 
     readReceiptInFlight.current.clear();
     inboxBaselineSeededRef.current = false;
     pendingBulletinRef.current = [];
     setBulletinItems([]);
+    setProdDeptFilter('all');
     setSession(switchedSession);
     saveStoredSession(switchedSession);
     setActiveView('mail');
@@ -1045,9 +1364,9 @@ export default function App() {
     setComposeOpen(false);
     setActiveDraft(null);
     setEngValidationModalOpen(false);
-    navigateTo(getPortalPath(nextRole), true);
-    showToast(`Mode Demo (Alt+X): Beralih ke Portal ${getRoleDisplayLabel(nextRole)}.`, 'success');
-  }, [session, workspace, role, navigateTo, showToast]);
+    navigateTo(getPortalPath(nextStep.role), true);
+    showToast(`Mode Demo (Alt+X): Beralih ke Portal ${nextStep.label}.`, 'success');
+  }, [session, workspace, role, lastPicMap, navigateTo, showToast]);
 
   const handleRequestClearSampleData = useCallback(() => {
     if (!session || !workspace) return;
@@ -1083,7 +1402,7 @@ export default function App() {
         !e.metaKey &&
         (e.key.toLowerCase() === 'q' || e.code === 'KeyQ')
       ) {
-        if (session && workspace && role === 'produksi') {
+        if (session && workspace && role === 'produksi' && activeProdDept) {
           e.preventDefault();
           setGlobalSearchOpen(false);
           setShortcutsModalOpen(false);
@@ -1182,7 +1501,12 @@ export default function App() {
 
       if (e.key === '/' && !anyOverlayOpen && role !== 'pic_eng') {
         e.preventDefault();
-        if (activeView === 'dashboard' || activeView === 'grid' || activeView === 'monitoring') {
+        if (
+          activeView === 'dashboard' ||
+          activeView === 'grid' ||
+          activeView === 'monitoring' ||
+          activeView === 'pic_users'
+        ) {
           setGlobalSearchInitialQuery('');
           setGlobalSearchOpen(true);
         } else {
@@ -1191,7 +1515,12 @@ export default function App() {
         return;
       }
 
-      if ((e.key === 'n' || e.key === 'N') && role === 'produksi' && !anyOverlayOpen) {
+      if (
+        (e.key === 'n' || e.key === 'N') &&
+        role === 'produksi' &&
+        activeProdDept &&
+        !anyOverlayOpen
+      ) {
         e.preventDefault();
         setActiveDraft(null);
         setComposeOpen(true);
@@ -1212,6 +1541,7 @@ export default function App() {
     session,
     workspace,
     role,
+    activeProdDept,
     activeView,
     lightbox,
     globalSearchOpen,
@@ -1223,7 +1553,57 @@ export default function App() {
     activeThreadId,
   ]);
 
-  // Derived autocomplete histories
+  const allNonDeletedTickets = useMemo(() => tickets.filter((t) => !t.isDeleted), [tickets]);
+
+  const deptCounts = useMemo<Record<ProdDept, number>>(() => {
+    const counts: Record<ProdDept, number> = { PP: 0, HA: 0, VCFP: 0 };
+    allNonDeletedTickets.forEach((t) => {
+      if (isValidProdDept(t.prodDept)) {
+        counts[t.prodDept] += 1;
+      }
+    });
+    return counts;
+  }, [allNonDeletedTickets]);
+
+  const activeTickets = useMemo(() => {
+    if (role === 'produksi') {
+      return allNonDeletedTickets.filter((t) => t.prodDept === activeProdDept);
+    }
+    if (role === 'engineering') {
+      if (prodDeptFilter === 'all') return allNonDeletedTickets;
+      return allNonDeletedTickets.filter((t) => t.prodDept === prodDeptFilter);
+    }
+    return allNonDeletedTickets;
+  }, [allNonDeletedTickets, role, activeProdDept, prodDeptFilter]);
+
+  const trashTickets = useMemo(
+    () =>
+      tickets
+        .filter((t) => {
+          if (!t.isDeleted) return false;
+          if (role === 'produksi') {
+            return Boolean(activeProdDept && t.prodDept === activeProdDept);
+          }
+          if (role === 'engineering' && prodDeptFilter !== 'all') {
+            return t.prodDept === prodDeptFilter;
+          }
+          return true;
+        })
+        .sort(
+          (a, b) =>
+            (b.deletedAtMs || b.lastMessageAtMs || b.reportedAtMs) -
+            (a.deletedAtMs || a.lastMessageAtMs || a.reportedAtMs)
+        ),
+    [tickets, role, activeProdDept, prodDeptFilter]
+  );
+
+  const scopedDrafts = useMemo(() => {
+    if (role !== 'produksi') return drafts;
+    if (!activeProdDept) return [];
+    return drafts.filter((d) => (d.prodDept || 'HA') === activeProdDept);
+  }, [drafts, role, activeProdDept]);
+
+  // Derived autocomplete histories (strictly isolated per Dept in Produksi)
   const { assyHistory, cctHistory, wpHistory, prodPicHistory, engPicHistory } = useMemo(() => {
     const assySet = new Set<string>();
     const cctSet = new Set<string>();
@@ -1231,7 +1611,8 @@ export default function App() {
     const prodSet = new Set<string>();
     const engSet = new Set<string>();
 
-    const sortedByRecent = [...tickets].sort((a, b) => b.reportedAtMs - a.reportedAtMs);
+    const sourceList = role === 'produksi' ? activeTickets : tickets;
+    const sortedByRecent = [...sourceList].sort((a, b) => b.reportedAtMs - a.reportedAtMs);
     for (const t of sortedByRecent) {
       if (t.assyNo) assySet.add(t.assyNo);
       if (t.cctNo) cctSet.add(t.cctNo);
@@ -1247,21 +1628,7 @@ export default function App() {
       prodPicHistory: Array.from(prodSet),
       engPicHistory: Array.from(engSet),
     };
-  }, [tickets]);
-
-  const activeTickets = useMemo(() => tickets.filter((t) => !t.isDeleted), [tickets]);
-
-  const trashTickets = useMemo(
-    () =>
-      tickets
-        .filter((t) => t.isDeleted)
-        .sort(
-          (a, b) =>
-            (b.deletedAtMs || b.lastMessageAtMs || b.reportedAtMs) -
-            (a.deletedAtMs || a.lastMessageAtMs || a.reportedAtMs)
-        ),
-    [tickets]
-  );
+  }, [role, activeTickets, tickets]);
 
   // Email-style Inbox & Outbox folder lists per role (unsolved messages ALWAYS pinned to top)
   const inboxTickets = useMemo(() => {
@@ -1346,15 +1713,20 @@ export default function App() {
       return;
     }
     if (role === 'pic_eng') {
-      document.title = 'ENDOC (Engineering NG Document) · Portal PIC ENG';
+      document.title = loggedInPicUser
+        ? `ENDOC · PIC ENG · ${loggedInPicUser.name}`
+        : 'ENDOC (Engineering NG Document) · Portal PIC ENG';
       return;
     }
-    const roleLabel = getRoleDisplayLabel(role);
+    const roleLabel =
+      role === 'produksi'
+        ? `Customer ${activeProdDept}`
+        : getRoleDisplayLabel(role);
     document.title =
       inboxUnreadCount > 0
         ? `(${inboxUnreadCount}) Kotak Masuk · ENDOC (Engineering NG Document) · ${roleLabel}`
         : `ENDOC (Engineering NG Document) · Portal ${roleLabel}`;
-  }, [session, workspace, role, inboxUnreadCount]);
+  }, [session, workspace, role, activeProdDept, loggedInPicUser, inboxUnreadCount]);
 
   const handleToggleDesktopNotification = useCallback(async () => {
     const currentPerm = getDesktopNotificationPermission();
@@ -1384,7 +1756,7 @@ export default function App() {
           title: `Notifikasi Desktop ENDOC (${getRoleDisplayLabel(role)}) Aktif`,
           body:
             role === 'engineering'
-              ? 'Anda akan menerima notifikasi desktop setiap ada laporan atau balasan NG masuk dari Produksi.'
+              ? 'Anda akan menerima notifikasi desktop setiap ada laporan atau balasan NG masuk dari Customer.'
               : 'Anda akan menerima notifikasi desktop setiap ada solusi atau balasan baru dari Admin ENG.',
           tag: `ngflow-enabled-${role}`,
         });
@@ -1482,12 +1854,15 @@ export default function App() {
   // View & Folder Navigation Handlers
   const handleChangeView = useCallback(
     (view: ActiveView) => {
-      if (role === 'produksi' && (view === 'dashboard' || view === 'monitoring')) {
+      if (
+        role === 'produksi' &&
+        (view === 'dashboard' || view === 'monitoring' || view === 'pic_users')
+      ) {
         setActiveView('mail');
         return;
       }
       setActiveView(view);
-      if (view === 'dashboard' || view === 'monitoring') {
+      if (view === 'dashboard' || view === 'monitoring' || view === 'pic_users') {
         setComposeOpen(false);
       }
     },
@@ -1513,6 +1888,12 @@ export default function App() {
     (ticketId: string) => {
       const target = tickets.find((t) => t.id === ticketId);
       if (target) {
+        if (role === 'produksi' && activeProdDept && target.prodDept !== activeProdDept) {
+          return;
+        }
+        if (role === 'engineering' && prodDeptFilter !== 'all' && target.prodDept !== prodDeptFilter) {
+          setProdDeptFilter('all');
+        }
         const isUnread = role === 'engineering' ? target.unreadForEng : target.unreadForProd;
         setOpenedUnreadAnchorId(isUnread ? ticketId : null);
         if (target.isDeleted) {
@@ -1536,7 +1917,7 @@ export default function App() {
       setActiveDraft(null);
       setActiveThreadId(ticketId);
     },
-    [tickets, role]
+    [tickets, role, activeProdDept, prodDeptFilter]
   );
 
   const handleStartCompose = useCallback((draft: DraftItem | null = null) => {
@@ -1575,6 +1956,7 @@ export default function App() {
       const nextDraft: DraftItem = {
         id: draftId,
         workspaceId,
+        prodDept: activeProdDept || 'HA',
         assyNo: payload.assyNo,
         cctNo: payload.cctNo,
         wpNo: payload.wpNo,
@@ -1601,7 +1983,7 @@ export default function App() {
       }
       showToast('Pesan disimpan ke menu Draf.', 'success');
     },
-    [workspaceId, rememberSessionPic, showToast]
+    [workspaceId, activeProdDept, rememberSessionPic, showToast]
   );
 
   const handleRequestDeleteDraft = useCallback(
@@ -1634,6 +2016,7 @@ export default function App() {
   const handleLoginWithCode = async (code: string) => {
     setAuthBusy(true);
     setAuthError(null);
+    setSyncError(null);
     try {
       const clientId = getOrCreateClientId();
       const result = await authenticateWithCredentialCode(code, '', clientId);
@@ -1641,9 +2024,24 @@ export default function App() {
         setAuthError('Kode akses 6 digit tidak ditemukan.');
         return;
       }
-      setSession(result.session);
+      const rememberedPic = resolveRememberedPic(
+        lastPicMap,
+        result.workspace.id,
+        result.session.role,
+        result.session.prodDept
+      );
+      const resolvedSavedPic = result.session.picUserId
+        ? result.session.savedPic || rememberedPic
+        : rememberedPic || result.session.savedPic;
+      const hydratedSession: CredentialSession = {
+        ...result.session,
+        savedPic: resolvedSavedPic,
+        displayName: resolvedSavedPic || result.session.displayName,
+      };
+      setSession(hydratedSession);
       setWorkspace(result.workspace);
-      saveStoredSession(result.session);
+      saveStoredSession(hydratedSession);
+      setProdDeptFilter('all');
       setActiveView('mail');
       setActiveFolder('inbox');
       setActiveThreadId(null);
@@ -1657,7 +2055,14 @@ export default function App() {
           }
         });
       }
-      showToast(`Masuk ke Portal ${getRoleDisplayLabel(result.session.role)}.`, 'success');
+      showToast(
+        result.session.picUserId && result.session.picUserCode
+          ? `Masuk sebagai PIC ENG ${result.session.displayName} (00${result.session.picUserCode}).`
+          : result.session.role === 'produksi' && result.session.prodDept
+            ? `Masuk ke Portal Customer Dept ${result.session.prodDept}.`
+            : `Masuk ke Portal ${getRoleDisplayLabel(result.session.role)}.`,
+        'success'
+      );
     } catch {
       setAuthError('Gagal terhubung ke Firebase. Periksa koneksi Anda.');
     } finally {
@@ -1674,14 +2079,18 @@ export default function App() {
     setComposeOpen(false);
     setActiveDraft(null);
     setDeleteConfirmRequest(null);
+    setProdDeptFilter('all');
     setSession(null);
     setWorkspace(null);
     setMembers([]);
-    setTickets([]);
+    setPicUsers([]);
+    setRawTickets([]);
+    setEngReadMap({});
     setTicketsLoaded(false);
     pendingBulletinRef.current = [];
     setBulletinItems([]);
     setAuthError(null);
+    setSyncError(null);
     saveStoredSession(null);
     navigateTo(targetPath ?? getBasePath(), true);
     showToast('Sesi ditutup. Silakan masukkan kode akses 6 digit.', 'success');
@@ -1691,6 +2100,9 @@ export default function App() {
     if (!session || !workspace) return;
     setMutating(true);
     try {
+      if (workspace.id === DEFAULT_WORKSPACE_ID) {
+        await ensureDefaultWorkspaceExists();
+      }
       const actorCodeForSeed =
         role === 'pic_eng' ? workspace.engCode || workspace.prodCode : session.code;
       const count = await loadSampleTicketsInFirestore(
@@ -1723,14 +2135,17 @@ export default function App() {
     },
     sourceDraftId?: string
   ) => {
-    if (!session || !workspace || role !== 'produksi') return;
+    if (!session || !workspace || role !== 'produksi' || !activeProdDept) return;
     setMutating(true);
     try {
       const { ticketId, prodPhotoId } = await createTicketInFirestore(
         workspace.id,
         session.sessionId,
         session.code,
-        payload
+        {
+          ...payload,
+          prodDept: activeProdDept,
+        }
       );
       rememberSessionPic(payload.prodPic);
       if (prodPhotoId && payload.prodPhotoDataUrl) {
@@ -1749,7 +2164,10 @@ export default function App() {
       setActiveFolder('outbox');
       setSelectedTagFilter('ALL');
       setActiveThreadId(ticketId);
-      showToast(`Pesan NG ${payload.assyNo} terkirim ke Kotak Masuk Engineering.`, 'success');
+      showToast(
+        `Pesan NG ${payload.assyNo} (Dept ${activeProdDept}) terkirim ke Kotak Masuk Engineering.`,
+        'success'
+      );
     } catch {
       showToast('Gagal mengirim pesan NG. Periksa koneksi Anda.', 'error');
     } finally {
@@ -1792,8 +2210,8 @@ export default function App() {
       }
       showToast(
         payload.isRevision
-          ? 'Revisi permintaan info terkirim ke Kotak Masuk Produksi.'
-          : 'Balasan / permintaan info terkirim ke Kotak Masuk Produksi.',
+          ? 'Revisi permintaan info terkirim ke Kotak Masuk Customer.'
+          : 'Balasan / permintaan info terkirim ke Kotak Masuk Customer.',
         'warning'
       );
     } catch {
@@ -1845,14 +2263,14 @@ export default function App() {
       }
       showToast(
         payload.isRevision
-          ? 'Revisi input Produksi tersimpan (Sebelum & Setelah Revisi tercatat).'
+          ? 'Revisi input Customer tersimpan (Sebelum & Setelah Revisi tercatat).'
           : wasSolved
             ? 'Masalah lanjutan terkirim ke Kotak Masuk Engineering sebagai pasangan baru.'
             : 'Balasan klarifikasi terkirim ke Kotak Masuk Engineering.',
         'success'
       );
     } catch {
-      showToast('Gagal mengirim balasan Produksi.', 'error');
+      showToast('Gagal mengirim balasan Customer.', 'error');
     } finally {
       setMutating(false);
     }
@@ -1917,6 +2335,7 @@ export default function App() {
         adminPicName,
         selectedSections
       );
+      markEngTicketReadLocally(ticket.id, ticket.lastMessageAtMs || Date.now());
       if (adminPicName.trim()) {
         rememberSessionPic(adminPicName);
       }
@@ -1972,6 +2391,7 @@ export default function App() {
     payload: {
       status: SectionTaskStatus;
       picName: string;
+      picUserId?: string;
       note: string;
       pendingReason: string;
       evidencePhotoDataUrl: string | null;
@@ -1981,16 +2401,20 @@ export default function App() {
     if (!session || !workspace || role !== 'pic_eng') return;
     setMutating(true);
     try {
+      const normalizedPicName = formatCanonicalMpName(payload.picName) || payload.picName.trim();
       const { newEvidencePhotoId } = await updatePicSectionTaskInFirestore(
         workspace.id,
         session.sessionId,
         session.code,
         ticket,
         sectionId,
-        payload
+        {
+          ...payload,
+          picName: normalizedPicName,
+        }
       );
-      if (payload.picName.trim()) {
-        rememberSessionPic(payload.picName);
+      if (normalizedPicName) {
+        rememberSessionPic(normalizedPicName, { picUserId: payload.picUserId });
       }
       if (newEvidencePhotoId && payload.evidencePhotoDataUrl) {
         setPhotoCache((prev) => ({ ...prev, [newEvidencePhotoId]: payload.evidencePhotoDataUrl! }));
@@ -1998,11 +2422,86 @@ export default function App() {
       const statusLabel =
         payload.status === 'close' ? 'CLOSE' : payload.status === 'pending' ? 'PENDING' : 'OPEN';
       showToast(
-        `Status ${ENG_SECTION_META[sectionId].label} (${statusLabel}) untuk ${ticket.assyNo} tersimpan.`,
+        `Status ${ENG_SECTION_META[sectionId].label} (${statusLabel}) untuk ${ticket.assyNo} tercatat atas nama ${normalizedPicName}.`,
         'success'
       );
     } catch {
       showToast('Gagal menyimpan status section PIC ENG.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleCreatePicUser = async (payload: {
+    name: string;
+    defaultSection: EngSectionId | '';
+  }): Promise<PicEngUser | null> => {
+    if (!session || !workspace || role !== 'engineering') return null;
+    setMutating(true);
+    try {
+      const created = await createPicEngUserInFirestore(workspace.id, session.code, {
+        name: payload.name,
+        defaultSection: payload.defaultSection,
+        existingCodes: picUsers.map((u) => u.userCode),
+        workspaceName: workspace.name,
+      });
+      showToast(
+        `User PIC "${created.name}" terdaftar · Validasi: ${created.userCode} · Login Portal: 00${created.userCode}.`,
+        'success'
+      );
+      return created;
+    } catch {
+      showToast('Gagal mendaftarkan User PIC ENG.', 'error');
+      return null;
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleUpdatePicUser = async (
+    userId: string,
+    updates: {
+      name?: string;
+      defaultSection?: EngSectionId | '';
+      active?: boolean;
+      userCode?: string;
+    }
+  ) => {
+    if (!session || !workspace || role !== 'engineering') return;
+    setMutating(true);
+    try {
+      await updatePicEngUserInFirestore(workspace.id, session.code, userId, {
+        ...updates,
+        workspaceName: workspace.name,
+      });
+      if (updates.userCode) {
+        showToast(
+          `Kode baru (${updates.userCode} · Login 00${updates.userCode}) berhasil dibuat.`,
+          'success'
+        );
+      } else if (typeof updates.active === 'boolean') {
+        showToast(
+          updates.active ? 'User PIC diaktifkan kembali.' : 'User PIC dinonaktifkan.',
+          'success'
+        );
+      } else {
+        showToast('Data User PIC berhasil diperbarui.', 'success');
+      }
+    } catch {
+      showToast('Gagal memperbarui data User PIC.', 'error');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleDeletePicUser = async (user: PicEngUser) => {
+    if (!session || !workspace || role !== 'engineering') return;
+    setMutating(true);
+    try {
+      await deletePicEngUserInFirestore(workspace.id, session.code, user);
+      showToast(`User PIC "${user.name}" dihapus.`, 'success');
+    } catch {
+      showToast('Gagal menghapus User PIC.', 'error');
     } finally {
       setMutating(false);
     }
@@ -2170,6 +2669,7 @@ export default function App() {
         }
         return {
           id: t.id,
+          prodDept: t.prodDept,
           assyNo: t.assyNo,
           cctNo: t.cctNo,
           wpNo: t.wpNo,
@@ -2194,7 +2694,7 @@ export default function App() {
     );
 
     const payload: BackupPayload = {
-      app: 'NG-Flow Dokumen Produksi-Engineering',
+      app: 'ENDOC Dokumen Customer-Engineering',
       exportedAt: new Date().toISOString(),
       workspaceName: workspace.name,
       tickets: exportRecords,
@@ -2247,6 +2747,7 @@ export default function App() {
 
   const hasActiveFilters = Boolean(
     globalWorkspaceQuery.trim() ||
+      (role === 'engineering' && prodDeptFilter !== 'all') ||
       effectiveTagFilter !== 'ALL' ||
       priorityFilter !== 'all' ||
       queueStatusFilter !== 'all' ||
@@ -2255,6 +2756,7 @@ export default function App() {
 
   const resetAllFilters = () => {
     setGlobalWorkspaceQuery('');
+    setProdDeptFilter('all');
     setSelectedTagFilter('ALL');
     setPriorityFilter('all');
     setQueueStatusFilter('all');
@@ -2262,8 +2764,16 @@ export default function App() {
   };
 
   const sessionPic = session?.savedPic || '';
-  const defaultProdPic = sessionPic;
-  const defaultEngPic = sessionPic;
+  const defaultProdPic =
+    sessionPic || resolveRememberedPic(lastPicMap, workspaceId, 'produksi', activeProdDept);
+  const defaultEngPic =
+    sessionPic || resolveRememberedPic(lastPicMap, workspaceId, 'engineering');
+  const defaultPicEngName =
+    loggedInPicUser?.name ||
+    sessionPic ||
+    resolveRememberedPic(lastPicMap, workspaceId, 'pic_eng');
+  const defaultPicEngUserId =
+    loggedInPicUser?.id || (workspaceId ? lastPicMap[getPicUserIdKey(workspaceId)] || '' : '');
   const isInitialLoading = !ticketsLoaded;
 
   // Boot loading state
@@ -2343,7 +2853,10 @@ export default function App() {
     <>
       {role === 'pic_eng' ? (
         <PicEngPortal
-          defaultPicName={sessionPic}
+          defaultPicName={defaultPicEngName}
+          defaultPicUserId={defaultPicEngUserId}
+          loggedInPicUser={loggedInPicUser}
+          picUsers={picUsers}
           loading={isInitialLoading}
           syncError={syncError}
           allActiveTickets={activeTickets}
@@ -2366,6 +2879,8 @@ export default function App() {
           members={members}
           activeView={activeView}
           activeFolder={activeFolder}
+          prodDeptFilter={prodDeptFilter}
+          deptCounts={deptCounts}
           nowMs={nowMs}
           loading={isInitialLoading}
           syncError={syncError}
@@ -2394,6 +2909,7 @@ export default function App() {
           importFileRef={importFileRef}
           onChangeView={handleChangeView}
           onChangeFolder={handleChangeFolder}
+          onProdDeptFilterChange={setProdDeptFilter}
           onSelectTagFilter={setSelectedTagFilter}
           onOpenTicket={handleOpenTicket}
           onCloseThread={() => setActiveThreadId(null)}
@@ -2427,15 +2943,22 @@ export default function App() {
           onEnsurePhoto={ensurePhotoLoaded}
           onZoomImage={(src, caption) => setLightbox({ src, caption })}
           onShowToast={showToast}
+          picUsers={picUsers}
+          onCreatePicUser={handleCreatePicUser}
+          onUpdatePicUser={handleUpdatePicUser}
+          onDeletePicUser={handleDeletePicUser}
         />
       ) : (
         <ProductionPortal
           userDisplayName={sessionPic || session.displayName}
           activeCode={session.code}
+          activeProdDept={activeProdDept}
           workspace={workspace}
           members={members}
           activeView={
-            activeView === 'dashboard' || activeView === 'monitoring' ? 'mail' : activeView
+            activeView === 'dashboard' || activeView === 'monitoring' || activeView === 'pic_users'
+              ? 'mail'
+              : activeView
           }
           activeFolder={activeFolder}
           nowMs={nowMs}
@@ -2445,7 +2968,7 @@ export default function App() {
           inboxUnreadCount={inboxUnreadCount}
           outboxTotalCount={outboxTickets.length}
           trashTotalCount={trashTickets.length}
-          drafts={drafts}
+          drafts={scopedDrafts}
           existingTickets={activeTickets}
           filteredInboxTickets={filteredInboxTickets}
           filteredOutboxTickets={filteredOutboxTickets}

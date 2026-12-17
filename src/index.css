@@ -1,20 +1,30 @@
 @import "tailwindcss";
 
 @theme {
+  --font-display: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-mono: "Public Sans", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 @layer base {
   :root {
-    --bg-canvas: #f8fafc;
+    --bg-canvas: #f4f7fc;
     --bg-surface: #ffffff;
-    --bg-subtle: #f1f5f9;
-    --border-hairline: #e2e8f0;
-    --border-strong: #cbd5e1;
-    --text-primary: #0f172a;
-    --text-secondary: #334155;
+    --bg-subtle: #eef3fa;
+    --border-hairline: #d8e2f0;
+    --border-strong: #b9c9e0;
+    --navy-ink: #0b162c;
+    --navy-mid: #152544;
+    --text-primary: #0b162c;
+    --text-secondary: #3b4b68;
     --text-muted: #64748b;
+    --brand-cyan: #00c6ff;
+    --brand-azure: #1d6bff;
+    --brand-indigo: #4338ca;
+    --accent-prod: #ea580c;
+    --accent-success: #059669;
+    --accent-warning: #d97706;
+    --accent-danger: #dc2626;
   }
 
   body {
@@ -29,67 +39,104 @@
   }
 }
 
-/* Calm Neutral Workspace Canvas */
+/* Cool-Ice Precision Canvas matching ENDOC Logo */
 .app-canvas {
-  background-color: #f8fafc;
+  background-color: #f4f7fc;
+  color: #0b162c;
 }
 
-/* Crisp Single-Elevation Structural Surfaces */
+/* Geometric Precision Display Typography matching ENDOC Wordmark */
+.font-display,
+.font-editorial {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+/* Signature ENDOC Logo Cyan -> Azure -> Royal Indigo Gradient */
+.endoc-gradient {
+  background: linear-gradient(135deg, #00c6ff 0%, #1d6bff 52%, #4338ca 100%);
+}
+
+.endoc-gradient-bar {
+  background: linear-gradient(90deg, #00c6ff 0%, #1d6bff 55%, #4338ca 100%);
+}
+
+.endoc-gradient-text {
+  background: linear-gradient(120deg, #00a8e8 0%, #1d6bff 52%, #4338ca 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Precision ENDOC Navigation & Toolbar Surfaces */
 .glass-header-prod {
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border-bottom: 1px solid #e2e8f0;
+  background-color: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid #d8e2f0;
+  box-shadow: 0 1px 2px rgba(11, 22, 44, 0.04);
 }
 
 .glass-header-eng {
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border-bottom: 1px solid #e2e8f0;
+  background-color: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid #d8e2f0;
+  box-shadow: 0 1px 2px rgba(11, 22, 44, 0.04);
 }
 
 .glass-subbar {
   position: relative;
   z-index: 30;
-  background: #ffffff;
-  border-bottom: 1px solid #e2e8f0;
+  background-color: #f8fafd;
+  border-bottom: 1px solid #d8e2f0;
 }
 
 .glass-panel {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
+  background-color: #ffffff;
+  border: 1px solid #d8e2f0;
+  box-shadow:
+    0 1px 2px rgba(11, 22, 44, 0.04),
+    0 4px 16px -4px rgba(11, 22, 44, 0.04);
 }
 
 .glass-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background-color: #ffffff;
+  border: 1px solid #d8e2f0;
 }
 
-/* Quiet Empty-State Surfaces */
+.endoc-modal-frame,
+.exhibition-frame {
+  background-color: #ffffff;
+  border: 1px solid #cfdced;
+  box-shadow:
+    0 20px 50px -12px rgba(11, 22, 44, 0.2),
+    0 4px 12px -2px rgba(11, 22, 44, 0.08);
+}
+
+/* Subtle Tinted Surfaces */
 .card-backdrop-orange {
-  background-color: #fffbf7;
+  background-color: #fffaf5;
 }
 
 .card-backdrop-blue {
-  background-color: #f8fbff;
+  background-color: #f4f8ff;
 }
 
 .card-backdrop-neutral {
-  background-color: #f8fafc;
+  background-color: #f8fafd;
 }
 
 .font-mono-tabular {
-  font-family: var(--font-mono);
+  font-family: "Public Sans", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  letter-spacing: 0.005em;
 }
 
 .tabular-nums-strict {
   font-variant-numeric: tabular-nums;
 }
 
-/* Thin precision scrollbars */
+/* Precision Cool-Navy Scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -98,11 +145,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.4);
+  background: rgba(11, 22, 44, 0.18);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.65);
+  background: rgba(29, 107, 255, 0.42);
 }
 
 @keyframes modalEnter {
@@ -162,41 +209,84 @@
   animation-play-state: paused;
 }
 
-/* PIC ENG Stacked Slanted Section Selector */
+/* PIC ENG Upright Elongated Hexagon Section Selector */
+@keyframes sectionBladeSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 56px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 .section-blade-deck {
   isolation: isolate;
 }
 
+.section-blade-slot {
+  will-change: transform, opacity;
+  animation: sectionBladeSlideIn 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.section-blade-slot:nth-child(1) {
+  animation-delay: 40ms;
+}
+.section-blade-slot:nth-child(2) {
+  animation-delay: 110ms;
+}
+.section-blade-slot:nth-child(3) {
+  animation-delay: 180ms;
+}
+.section-blade-slot:nth-child(4) {
+  animation-delay: 250ms;
+}
+.section-blade-slot:nth-child(5) {
+  animation-delay: 320ms;
+}
+.section-blade-slot:nth-child(6) {
+  animation-delay: 390ms;
+}
+.section-blade-slot:nth-child(7) {
+  animation-delay: 460ms;
+}
+.section-blade-slot:nth-child(8) {
+  animation-delay: 530ms;
+}
+.section-blade-slot:nth-child(9) {
+  animation-delay: 600ms;
+}
+
 .section-blade-trigger {
   transform: translate3d(0, 0, 0);
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  filter: drop-shadow(0 8px 16px rgba(11, 22, 44, 0.22));
+  will-change: transform, filter;
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .section-blade-trigger:hover,
 .section-blade-trigger:focus-visible {
   transform: translate3d(0, -18px, 0);
+  filter: drop-shadow(0 20px 30px rgba(29, 107, 255, 0.36));
 }
 
 .section-blade-bg {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: linear-gradient(168deg, #243f6e 0%, #1b3159 55%, #162849 100%);
-  border: 1px solid rgba(132, 173, 232, 0.58);
-  box-shadow:
-    -8px 10px 22px rgba(10, 22, 48, 0.34),
-    inset 1px 1px 0 rgba(255, 255, 255, 0.18);
-  transform: skewY(-16deg);
-  transition:
-    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: linear-gradient(180deg, #102849 0%, #0d2240 55%, #09182e 100%);
+  clip-path: polygon(50% 0%, 100% 5.5%, 100% 94.5%, 50% 100%, 0% 94.5%, 0% 5.5%);
+  transition: background 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .section-blade-bg::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(168deg, #fca130 0%, #f38b18 55%, #df740c 100%);
+  background: linear-gradient(180deg, #00b8f4 0%, #1d6bff 52%, #3b32b8 100%);
   opacity: 0;
   transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -206,23 +296,14 @@
   position: absolute;
   inset: 0;
   background: linear-gradient(
-    112deg,
+    115deg,
     transparent 20%,
-    rgba(255, 255, 255, 0.32) 48%,
+    rgba(255, 255, 255, 0.28) 48%,
     transparent 76%
   );
   transform: translate3d(-135%, 0, 0);
   transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
-}
-
-.section-blade-trigger:hover .section-blade-bg,
-.section-blade-trigger:focus-visible .section-blade-bg {
-  border-color: rgba(255, 232, 198, 0.94);
-  box-shadow:
-    -12px 18px 34px rgba(15, 23, 42, 0.36),
-    0 12px 28px rgba(234, 88, 12, 0.3),
-    inset 1px 1px 0 rgba(255, 255, 255, 0.42);
 }
 
 .section-blade-trigger:hover .section-blade-bg::before,
@@ -235,21 +316,56 @@
   transform: translate3d(135%, 0, 0);
 }
 
+.section-blade-content {
+  clip-path: polygon(50% 0%, 100% 5.5%, 100% 94.5%, 50% 100%, 0% 94.5%, 0% 5.5%);
+}
+
 .section-blade-vertical-title {
   writing-mode: vertical-rl;
   transform: rotate(180deg);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.36) 46%,
+    rgba(255, 255, 255, 0.78) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  transition:
+    background 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.section-blade-trigger:hover .section-blade-vertical-title,
+.section-blade-trigger:focus-visible .section-blade-vertical-title {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.64) 48%,
+    rgba(255, 255, 255, 0.96) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-modal-enter,
   .animate-toast-enter,
   .animate-dock-peek,
+  .section-blade-slot,
   .section-blade-trigger,
   .section-blade-bg,
   .section-blade-bg::before,
   .section-blade-bg::after {
     animation: none;
     transition: none;
+  }
+
+  .section-blade-slot {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 
   .section-blade-trigger:hover,

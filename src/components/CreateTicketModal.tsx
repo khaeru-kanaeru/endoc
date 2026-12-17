@@ -80,7 +80,7 @@ export function CreateTicketModal({
           try {
             const compressed = await compressImageFile(file);
             setProdPhoto(compressed);
-            onShowToast('Foto bukti produksi dikompres & siap dilampirkan.', 'success');
+            onShowToast('Foto bukti Customer dikompres & siap dilampirkan.', 'success');
           } catch (err) {
             onShowToast(err instanceof Error ? err.message : 'Gagal memproses foto.', 'error');
           }
@@ -111,7 +111,7 @@ export function CreateTicketModal({
     try {
       const compressed = await compressImageFile(file);
       setProdPhoto(compressed);
-      onShowToast('Foto bukti produksi dikompres & siap dilampirkan.', 'success');
+      onShowToast('Foto bukti Customer dikompres & siap dilampirkan.', 'success');
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Gagal memproses foto.', 'error');
     }
@@ -165,8 +165,8 @@ export function CreateTicketModal({
       }}
     >
       <div className="bg-white border border-slate-200 rounded-xl max-w-2xl w-full overflow-hidden shadow-xl animate-modal-enter my-auto">
-        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-4">
-          <h2 id="createTicketTitle" className="text-base font-bold text-slate-900">
+        <div className="px-5 py-3.5 bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] text-white border-b border-[#C2410C]/30 flex items-center justify-between gap-4">
+          <h2 id="createTicketTitle" className="text-base font-extrabold text-white">
             Input Laporan NG
           </h2>
           <button
@@ -174,7 +174,7 @@ export function CreateTicketModal({
             onClick={onClose}
             disabled={submitting}
             aria-label="Tutup"
-            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded-lg cursor-pointer transition-colors"
+            className="p-1.5 text-white bg-white/15 border border-white/25 hover:bg-white hover:text-[#0B162C] rounded-lg cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -341,7 +341,7 @@ export function CreateTicketModal({
               <div className="mt-2 relative inline-block border border-slate-300 rounded-lg overflow-hidden bg-slate-950">
                 <img
                   src={prodPhoto}
-                  alt="Preview Foto Bukti Produksi"
+                  alt="Preview Foto Bukti Customer"
                   referrerPolicy="no-referrer"
                   className="block max-h-[110px] max-w-full object-contain"
                 />

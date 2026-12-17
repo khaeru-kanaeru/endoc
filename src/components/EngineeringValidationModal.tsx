@@ -22,6 +22,7 @@ import {
   compressImageFile,
   FALLBACK_TAG,
   formatDateTime,
+  getDeptCategoryFlatList,
   groupMessagesIntoRounds,
   PRIORITY_META,
   TAG_RULES,
@@ -174,6 +175,11 @@ export function EngineeringValidationModal({
     return () => window.clearTimeout(focusTimer);
   }, [open, ticket?.id]);
 
+  useEffect(() => {
+    if (!open || !defaultEngPic) return;
+    setEngPic((prev) => (prev.trim() ? prev : defaultEngPic));
+  }, [open, defaultEngPic]);
+
   // Focus & select PIC input when the separate floating PIC confirmation modal opens
   useEffect(() => {
     if (!open || !picConfirmOpen) return;
@@ -243,7 +249,12 @@ export function EngineeringValidationModal({
     return () => window.removeEventListener('paste', handlePaste);
   }, [open, onShowToast]);
 
-  const allPresetTags = useMemo(() => [...TAG_RULES.map((r) => r.tag), FALLBACK_TAG], []);
+  const allPresetTags = useMemo(() => {
+    const deptTags = ticket?.prodDept
+      ? getDeptCategoryFlatList(ticket.prodDept).map((item) => item.value)
+      : [];
+    return Array.from(new Set([...deptTags, ...TAG_RULES.map((r) => r.tag), FALLBACK_TAG]));
+  }, [ticket?.prodDept]);
 
   if (!open || !ticket || !activeRound || ticket.status === 'solved') return null;
 
@@ -331,7 +342,7 @@ export function EngineeringValidationModal({
     const cleanPic = engPic.trim();
     const cleanBody = body.trim();
     if (!cleanPic) {
-      onShowToast('Nama PIC Engineering wajib diisi untuk konfirmasi pengiriman.', 'error');
+      onShowToast('Nama Admin ENG wajib diisi untuk konfirmasi pengiriman.', 'error');
       picConfirmInputRef.current?.focus();
       return;
     }
@@ -374,17 +385,17 @@ export function EngineeringValidationModal({
   return (
     <>
       <div
-        className="fixed inset-0 bg-slate-900/65 backdrop-blur-md z-120 flex flex-col p-2 sm:p-4 lg:p-5 overflow-hidden"
+        className="fixed inset-0 bg-[#0B162C]/60 backdrop-blur-[2px] z-120 flex flex-col p-2 sm:p-4 lg:p-5 overflow-hidden"
         role="dialog"
         aria-modal="true"
         aria-labelledby="engValidationComparisonTitle"
       >
-        <div className="w-full h-full max-w-[1680px] mx-auto glass-panel rounded-2xl overflow-hidden shadow-2xl animate-modal-enter flex flex-col border border-white/90">
-          {/* Top Full-Screen Header Bar */}
-          <div className="px-5 py-3 glass-header-eng border-b border-blue-200/80 flex items-center justify-between gap-3 flex-wrap shrink-0">
+        <div className="w-full h-full max-w-[1680px] mx-auto bg-white rounded-xl overflow-hidden endoc-modal-frame animate-modal-enter flex flex-col">
+          {/* Rich Colored Top Full-Screen Header Bar */}
+          <div className="px-5 py-3.5 bg-gradient-to-r from-[#0B162C] via-[#153166] to-[#1D6BFF] text-white border-b border-[#0B162C]/30 flex items-center justify-between gap-3 flex-wrap shrink-0">
             <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-              <span className="px-2.5 py-1 text-xs font-extrabold text-blue-900 bg-white/90 border border-blue-200/90 rounded-lg inline-flex items-center gap-1.5 shadow-2xs">
-                <Maximize2 className="w-3.5 h-3.5 text-blue-600" />
+              <span className="px-2.5 py-1 text-[0.7rem] font-extrabold uppercase tracking-wider text-white bg-white/15 border border-white/25 rounded-md inline-flex items-center gap-1.5">
+                <Maximize2 className="w-3.5 h-3.5 text-[#93C5FD]" />
                 {isRevisingSentEngAnswer
                   ? 'Edit & Komparasi Layar Penuh'
                   : 'Validasi & Komparasi Layar Penuh'}
@@ -392,21 +403,21 @@ export function EngineeringValidationModal({
 
               <h2
                 id="engValidationComparisonTitle"
-                className="font-mono-tabular text-sm sm:text-base font-extrabold text-slate-900"
+                className="font-mono-tabular text-sm sm:text-base font-extrabold text-white"
               >
                 {ticket.assyNo} · {ticket.cctNo}
                 {ticket.wpNo ? ` · WP ${ticket.wpNo}` : ''}
               </h2>
 
-              <span className={`font-mono-tabular text-xs font-bold ${pMeta.textClass}`}>
-                {pMeta.shortLabel}
+              <span className="font-mono-tabular text-xs font-bold uppercase text-white/85">
+                · {pMeta.shortLabel}
               </span>
 
               <span
-                className={`px-2.5 py-0.5 text-xs font-bold rounded-lg border ${
+                className={`px-2 py-0.5 rounded-md text-xs font-bold border ${
                   isNeedInfoAction
-                    ? 'bg-amber-50/90 text-amber-900 border-amber-300'
-                    : 'bg-emerald-50/90 text-emerald-900 border-emerald-300'
+                    ? 'bg-amber-400/25 border-amber-200/45 text-amber-100'
+                    : 'bg-emerald-400/25 border-emerald-200/45 text-emerald-100'
                 }`}
               >
                 {isNeedInfoAction
@@ -427,23 +438,23 @@ export function EngineeringValidationModal({
                 onClose();
               }}
               aria-label="Tutup modal validasi"
-              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-white/80 rounded-xl cursor-pointer transition-colors shrink-0"
+              className="p-1.5 text-white bg-white/12 border border-white/25 hover:bg-white hover:text-[#0B162C] rounded-lg cursor-pointer transition-colors shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
           {/* SYNCHRONIZED 2-COLUMN HEADERS */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 shrink-0">
+          <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[#D8E2F0] shrink-0">
             {/* Left Header: Produksi */}
-            <div className="px-5 h-11 bg-orange-50/85 border-t-2 border-t-orange-400 border-b border-b-orange-200/80 flex items-center justify-between gap-2">
+            <div className="px-5 h-11 bg-[#F8FAFD] border-t-[3px] border-t-[#EA580C] border-b border-b-[#D8E2F0] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <Factory className="w-4 h-4 text-orange-700 shrink-0" />
-                <span className="text-xs sm:text-sm font-extrabold text-orange-950 truncate">
-                  Kolom Produksi · Keluhan & Lampiran #{activeRound.roundNumber}
+                <Factory className="w-4 h-4 text-[#EA580C] shrink-0" />
+                <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B162C] truncate">
+                  Kolom Customer · <span className="normal-case font-bold text-[#EA580C]">Keluhan #{activeRound.roundNumber}</span>
                 </span>
               </div>
-              <span className="font-mono-tabular text-xs font-semibold text-orange-900/80 shrink-0">
+              <span className="font-mono-tabular text-xs font-semibold text-[#64748B] shrink-0">
                 {activeRound.prodMessages.length > 1
                   ? `${activeRound.prodMessages.length} Versi Input`
                   : formatDateTime(activeRound.prodMessages[0]?.sentAtMs || ticket.reportedAtMs)}
@@ -451,23 +462,23 @@ export function EngineeringValidationModal({
             </div>
 
             {/* Right Header: Engineering + Mode Switcher */}
-            <div className="px-5 h-11 bg-sky-50/85 border-t-2 border-t-blue-500 border-b border-b-blue-200/80 flex items-center justify-between gap-2">
+            <div className="px-5 h-11 bg-[#F8FAFD] border-t-[3px] border-t-[#1D6BFF] border-b border-b-[#D8E2F0] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <Cpu className="w-4 h-4 text-blue-700 shrink-0" />
-                <span className="text-xs sm:text-sm font-extrabold text-blue-950 truncate">
-                  Kolom Engineering · Edit Jawaban & Lampiran #{activeRound.roundNumber}
+                <Cpu className="w-4 h-4 text-[#1D6BFF] shrink-0" />
+                <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B162C] truncate">
+                  Kolom Engineering · <span className="normal-case font-bold text-[#1D6BFF]">Validasi #{activeRound.roundNumber}</span>
                 </span>
               </div>
 
               {!isSolved && (
-                <div className="flex items-center gap-1 p-0.5 bg-white/90 border border-blue-200 rounded-xl shrink-0">
+                <div className="flex items-center bg-[#EEF3FA]/80 border border-[#D8E2F0] rounded-lg p-0.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => handleModeSwitch('solution')}
-                    className={`px-2.5 py-1 text-[0.7rem] font-bold rounded-lg cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
                       actionMode === 'solution'
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#059669] text-white'
+                        : 'text-[#3B4B68] hover:text-[#0B162C]'
                     }`}
                   >
                     <Check className="w-3 h-3" />
@@ -476,10 +487,10 @@ export function EngineeringValidationModal({
                   <button
                     type="button"
                     onClick={() => handleModeSwitch('need_info')}
-                    className={`px-2.5 py-1 text-[0.7rem] font-bold rounded-lg cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
                       actionMode === 'need_info'
-                        ? 'bg-amber-600 text-white'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#D97706] text-white'
+                        : 'text-[#3B4B68] hover:text-[#0B162C]'
                     }`}
                   >
                     <MessageSquareWarning className="w-3 h-3" />
@@ -508,7 +519,7 @@ export function EngineeringValidationModal({
                         : activeRound.prodMessages.length === 2
                           ? 'Sebelum Revisi'
                           : `Sebelum Revisi #${idx + 1}`
-                      : 'Input Produksi';
+                      : 'Input Customer';
 
                     return (
                       <div
@@ -572,7 +583,7 @@ export function EngineeringValidationModal({
                               </div>
                               {er.prodMessages[0] && (
                                 <p className="text-slate-600 line-clamp-2">
-                                  <strong className="text-orange-800">Produksi:</strong>{' '}
+                                  <strong className="text-orange-800">Customer:</strong>{' '}
                                   {er.prodMessages[0].body}
                                 </p>
                               )}
@@ -595,7 +606,7 @@ export function EngineeringValidationModal({
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
                     <span className="font-bold text-orange-950 inline-flex items-center gap-1.5">
                       <Paperclip className="w-3.5 h-3.5 text-orange-600" />
-                      Lampiran Produksi
+                      Lampiran Customer
                     </span>
                     <span className="text-[0.7rem] text-slate-500">
                       Assy <strong className="text-slate-700">{ticket.assyNo}</strong> · CCT{' '}
@@ -609,11 +620,11 @@ export function EngineeringValidationModal({
                         <img
                           src={latestProdPhotoSrc}
                           referrerPolicy="no-referrer"
-                          alt={`Lampiran Produksi ${ticket.assyNo}`}
+                          alt={`Lampiran Customer ${ticket.assyNo}`}
                           onClick={() =>
                             onZoomImage(
                               latestProdPhotoSrc,
-                              `Lampiran Produksi #${activeRound.roundNumber} (${ticket.assyNo})`
+                              `Lampiran Customer #${activeRound.roundNumber} (${ticket.assyNo})`
                             )
                           }
                           className="block max-h-[96px] max-w-[160px] object-contain rounded-lg bg-slate-950 cursor-zoom-in shrink-0"
@@ -624,7 +635,7 @@ export function EngineeringValidationModal({
                             onClick={() =>
                               onZoomImage(
                                 latestProdPhotoSrc,
-                                `Lampiran Produksi #${activeRound.roundNumber} (${ticket.assyNo})`
+                                `Lampiran Customer #${activeRound.roundNumber} (${ticket.assyNo})`
                               )
                             }
                             className="text-xs font-bold text-orange-800 hover:underline cursor-pointer inline-flex items-center gap-1"
@@ -642,13 +653,13 @@ export function EngineeringValidationModal({
                         {latestProdPhotoMsg.photoId &&
                         latestProdPhotoMsg.photoId in photoCache &&
                         !photoCache[latestProdPhotoMsg.photoId]
-                          ? 'Foto lampiran Produksi tidak tersedia.'
-                          : 'Memuat gambar lampiran Produksi...'}
+                          ? 'Foto lampiran Customer tidak tersedia.'
+                          : 'Memuat gambar lampiran Customer...'}
                       </p>
                     )
                   ) : (
                     <p className="text-xs text-slate-400">
-                      Tidak ada foto lampiran Produksi pada putaran ini.
+                      Tidak ada foto lampiran Customer pada putaran ini.
                     </p>
                   )}
                 </div>
@@ -708,7 +719,7 @@ export function EngineeringValidationModal({
                         {isNeedInfoAction
                           ? isRevisingSentEngAnswer
                             ? 'Revisi Pesan Permintaan Info'
-                            : 'Pesan Permintaan Info ke Produksi'
+                            : 'Pesan Permintaan Info ke Customer'
                           : isRevisingSentEngAnswer
                             ? `Revisi Solusi Teknis & Validasi #${activeRound.roundNumber}`
                             : `Solusi Teknis & Validasi #${activeRound.roundNumber}`}{' '}
@@ -843,7 +854,7 @@ export function EngineeringValidationModal({
                       </div>
                     ) : (
                       <p className="text-[0.72rem] text-amber-800 font-semibold">
-                        Status pesan akan berubah menjadi Perlu Info di Kotak Masuk Produksi.
+                        Status pesan akan berubah menjadi Perlu Info di Kotak Masuk Customer.
                       </p>
                     )}
                   </div>
@@ -934,8 +945,8 @@ export function EngineeringValidationModal({
               className="hidden"
             />
 
-            {/* Clean Bottom Action Bar */}
-            <div className="px-5 py-3.5 bg-white/95 backdrop-blur-md border-t border-slate-200/90 flex items-center justify-between gap-3 flex-wrap shrink-0">
+            {/* Bottom Action Bar */}
+            <div className="px-5 py-3.5 bg-[#F8FAFD] border-t border-[#D8E2F0] flex items-center justify-between gap-3 flex-wrap shrink-0">
               <button
                 type="button"
                 disabled={submitting}
@@ -943,7 +954,7 @@ export function EngineeringValidationModal({
                   setPicConfirmOpen(false);
                   onClose();
                 }}
-                className="px-4 py-2 text-xs sm:text-sm font-bold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-100 cursor-pointer transition-colors"
+                className="px-4 py-2 text-xs font-semibold text-[#3B4B68] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer transition-colors"
               >
                 Batal
               </button>
@@ -951,16 +962,16 @@ export function EngineeringValidationModal({
               <button
                 type="submit"
                 disabled={submitting || !body.trim()}
-                className={`px-5 py-2.5 text-xs sm:text-sm font-extrabold text-white rounded-xl cursor-pointer inline-flex items-center gap-2 disabled:opacity-50 shadow-sm transition-all whitespace-nowrap ${
+                className={`px-5 py-2.5 text-xs font-bold text-white rounded-lg cursor-pointer inline-flex items-center gap-2 disabled:opacity-50 transition-colors whitespace-nowrap shadow-xs ${
                   isNeedInfoAction
-                    ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-500/20'
-                    : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/20'
+                    ? 'bg-[#D97706] hover:bg-[#B45309]'
+                    : 'bg-[#1D6BFF] hover:bg-[#1557D0]'
                 }`}
               >
                 <Send className="w-4 h-4" />
                 <span>
                   {submitting
-                    ? 'Mengirim ke Produksi...'
+                    ? 'Mengirim ke Customer...'
                     : isNeedInfoAction
                       ? 'Kirim Permintaan Info'
                       : isRevisingSentEngAnswer
@@ -973,10 +984,10 @@ export function EngineeringValidationModal({
         </div>
       </div>
 
-      {/* SEPARATE FLOATING CONFIRMATION MODAL FOR PIC ENGINEERING INPUT */}
+      {/* SEPARATE FLOATING CONFIRMATION MODAL FOR ADMIN ENG INPUT */}
       {picConfirmOpen && (
         <div
-          className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-130 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-[#0B162C]/55 backdrop-blur-[2px] z-130 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="picConfirmModalTitle"
@@ -988,24 +999,24 @@ export function EngineeringValidationModal({
         >
           <form
             onSubmit={handleFinalConfirmSubmit}
-            className="glass-panel border border-white/95 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl animate-modal-enter"
+            className="bg-white rounded-xl endoc-modal-frame max-w-md w-full overflow-hidden animate-modal-enter"
           >
-            <div className="px-5 py-3.5 glass-header-eng border-b border-blue-200/80 flex items-center justify-between gap-3">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#1D6BFF] via-[#2563EB] to-[#3B32B8] text-white border-b border-[#1D4ED8]/30 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
-                <UserCheck className="w-4 h-4 text-blue-700 shrink-0" />
+                <UserCheck className="w-4 h-4 text-white shrink-0" />
                 <h3
                   id="picConfirmModalTitle"
-                  className="text-sm font-extrabold text-slate-900 truncate"
+                  className="text-sm font-extrabold text-white truncate"
                 >
-                  Konfirmasi PIC Engineering
+                  Konfirmasi Admin ENG
                 </h3>
               </div>
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => setPicConfirmOpen(false)}
-                aria-label="Tutup konfirmasi PIC"
-                className="p-1 text-slate-500 hover:text-slate-900 hover:bg-white/80 rounded-lg cursor-pointer transition-colors"
+                aria-label="Tutup konfirmasi Admin ENG"
+                className="p-1 text-white/90 hover:text-[#0B162C] hover:bg-white rounded-lg cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1030,7 +1041,7 @@ export function EngineeringValidationModal({
                   </span>
                 </div>
                 <p className="text-slate-500">
-                  Masukkan nama PIC Engineering penanggung jawab sebelum mengirim ke Produksi.
+                  Masukkan nama Admin ENG penanggung jawab sebelum mengirim ke Customer.
                 </p>
               </div>
 
@@ -1040,7 +1051,7 @@ export function EngineeringValidationModal({
                     htmlFor="confirmEngPicInput"
                     className="text-xs font-extrabold text-slate-900"
                   >
-                    Nama PIC Engineering <span className="text-red-600">*</span>
+                    Nama Admin ENG <span className="text-red-600">*</span>
                   </label>
                   <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
                     <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">

@@ -79,12 +79,12 @@ export function ConfirmDeleteModal({
       }}
     >
       <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full overflow-hidden shadow-xl animate-modal-enter">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-5 py-4 bg-gradient-to-r from-[#991B1B] via-[#DC2626] to-[#EF4444] text-white border-b border-red-800/30 flex items-center justify-between gap-3">
           <h2
             id="confirmDeleteTitle"
-            className="text-base font-bold text-slate-900 inline-flex items-center gap-2"
+            className="text-base font-extrabold text-white inline-flex items-center gap-2"
           >
-            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-white shrink-0" />
             {title}
           </h2>
           <button
@@ -92,7 +92,7 @@ export function ConfirmDeleteModal({
             onClick={onCancel}
             disabled={deleting}
             aria-label="Batal"
-            className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg cursor-pointer"
+            className="p-1.5 text-white bg-white/15 border border-white/25 hover:bg-white hover:text-[#991B1B] rounded-lg cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" />
           </button>

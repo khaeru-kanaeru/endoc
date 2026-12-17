@@ -8,6 +8,7 @@ import {
   PRIORITY_META,
 } from '../utils/ngflow';
 import { MessageDeliveryBadge } from './MessageDeliveryBadge';
+import { StatusFilterBar } from './StatusFilterBar';
 import { TicketStatusMarker } from './TicketStatusMarker';
 
 type SearchScope = 'all' | 'solved' | 'open';
@@ -82,23 +83,33 @@ export function GlobalSearchModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="glass-panel bg-white/88 rounded-2xl w-full max-w-3xl max-h-[82vh] flex flex-col overflow-hidden shadow-2xl animate-modal-enter">
-        {/* Top Search Input Header */}
-        <div className="p-4 border-b border-white/85 space-y-3 shrink-0">
-          <div className="flex items-center justify-between gap-2">
-            <h2 id="globalSearchTitle" className="text-sm font-extrabold text-slate-900">
+      <div className="bg-white border border-[#CFDCEE] rounded-2xl w-full max-w-3xl max-h-[82vh] flex flex-col overflow-hidden shadow-2xl animate-modal-enter">
+        {/* Colored Top Header Strip */}
+        <div
+          className={`px-5 py-3.5 text-white flex items-center justify-between gap-3 shrink-0 ${
+            role === 'engineering'
+              ? 'bg-gradient-to-r from-[#0B162C] via-[#153166] to-[#1D6BFF]'
+              : 'bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Search className="w-4 h-4 text-white/90 shrink-0" />
+            <h2 id="globalSearchTitle" className="text-sm sm:text-base font-extrabold text-white truncate">
               Pencarian Global Semua Pesan &amp; Solusi
             </h2>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Tutup pencarian global"
-              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup pencarian global"
+            className="p-1.5 text-white bg-white/15 border border-white/25 hover:bg-white hover:text-[#0B162C] rounded-lg cursor-pointer transition-colors shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
+        {/* Search Input & Tactile Scope Filter */}
+        <div className="p-4 bg-[#F8FAFD] border-b border-[#D8E2F0] space-y-3 shrink-0">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -107,7 +118,7 @@ export function GlobalSearchModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Cari nama terminal, No. Assy, CCT, WP, keluhan, atau kata kunci solusi lama..."
-              className={`w-full pl-10 pr-10 py-2.5 text-sm border border-slate-300 rounded-lg bg-slate-50 text-slate-900 focus:outline-none focus:bg-white transition-colors ${accentFocus}`}
+              className={`w-full pl-10 pr-10 py-2.5 text-sm border border-[#CBD8EC] rounded-xl bg-white text-slate-900 focus:outline-none transition-colors ${accentFocus}`}
             />
             {query && (
               <button
@@ -124,36 +135,22 @@ export function GlobalSearchModal({
             )}
           </div>
 
-          {/* Segmented Scope Filter */}
+          {/* Tactile Color-Coded Scope Filter */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-              {(
-                [
-                  { key: 'all', label: 'Semua Pesan', count: matchedAll.length },
-                  { key: 'solved', label: 'Ada Solusi (Solved)', count: matchedSolvedCount },
-                  { key: 'open', label: 'Belum Solved', count: matchedOpenCount },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setScope(item.key)}
-                  className={`px-3 py-1 text-xs font-bold rounded-md cursor-pointer transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
-                    scope === item.key
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  <span className="font-mono-tabular text-[0.68rem] text-slate-400">
-                    {item.count}
-                  </span>
-                </button>
-              ))}
-            </div>
+            <StatusFilterBar
+              ariaLabel="Filter Lingkup Pencarian Global"
+              compact
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: 'all', label: 'Semua Pesan', count: matchedAll.length, tone: 'all' },
+                { value: 'solved', label: 'Ada Solusi (Solved)', count: matchedSolvedCount, tone: 'close' },
+                { value: 'open', label: 'Belum Solved', count: matchedOpenCount, tone: 'open' },
+              ]}
+            />
 
-            <span className="text-[0.7rem] text-slate-400 font-mono-tabular hidden sm:inline">
-              Mencari di seluruh Kotak Masuk &amp; Kotak Keluar · Esc untuk tutup
+            <span className="text-[0.7rem] text-slate-500 font-mono-tabular hidden sm:inline">
+              Seluruh Kotak Masuk &amp; Keluar · Esc tutup
             </span>
           </div>
         </div>
@@ -219,7 +216,7 @@ export function GlobalSearchModal({
 
                   {/* Row 2: Complaint snippet */}
                   <p className="text-xs text-slate-700 line-clamp-1">
-                    <span className="font-semibold text-orange-800">Produksi ({ticket.prodPic}):</span>{' '}
+                    <span className="font-semibold text-orange-800">Customer ({ticket.prodPic}):</span>{' '}
                     {ticket.rawText}
                   </p>
 

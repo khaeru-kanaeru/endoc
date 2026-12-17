@@ -4,7 +4,7 @@ import {
   HistorySearchResult,
   searchHistoryTicketsInFirestore,
 } from '../services/firestoreService';
-import { Role, Ticket, TicketPriority } from '../types/ngflow';
+import { ProdDept, Role, Ticket, TicketPriority } from '../types/ngflow';
 import {
   FALLBACK_TAG,
   formatPhaseDateTime,
@@ -17,6 +17,7 @@ interface HistorySearchModalProps {
   open: boolean;
   workspaceId: string;
   role: Role;
+  prodDept?: 'all' | ProdDept;
   liveBoardIds: string[];
   liveBoardCount: number;
   overflowHistoryCount: number;
@@ -29,6 +30,7 @@ export function HistorySearchModal({
   open,
   workspaceId,
   role,
+  prodDept = 'all',
   liveBoardIds,
   liveBoardCount,
   overflowHistoryCount,
@@ -107,6 +109,7 @@ export function HistorySearchModal({
         searchQuery: qText,
         priority,
         tag,
+        prodDept,
         scope: nextScope,
         liveBoardIds,
       });
@@ -170,20 +173,26 @@ export function HistorySearchModal({
       }}
     >
       <div className="glass-panel bg-white/92 rounded-2xl w-full max-w-3xl max-h-[84vh] flex flex-col overflow-hidden shadow-2xl animate-modal-enter">
-        {/* Header */}
-        <div className="px-5 py-3.5 bg-white/75 border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0">
+        {/* Colored Portal Header */}
+        <div
+          className={`px-5 py-3.5 text-white border-b flex items-center justify-between gap-3 shrink-0 ${
+            role === 'engineering'
+              ? 'bg-gradient-to-r from-[#0B162C] via-[#153166] to-[#1D6BFF] border-[#0B162C]/30'
+              : 'bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] border-[#C2410C]/30'
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-slate-100 border border-slate-200/80 flex items-center justify-center shrink-0">
-              <Archive className="w-4 h-4 text-slate-700" />
+            <div className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <Archive className="w-4 h-4 text-white" />
             </div>
             <div className="min-w-0">
               <h2
                 id="historyModalTitle"
-                className="text-sm font-extrabold text-slate-900 truncate"
+                className="text-sm font-extrabold text-white truncate"
               >
                 History · {columnSourceLabel}
               </h2>
-              <p className="text-[0.7rem] text-slate-500 truncate font-mono-tabular">
+              <p className="text-[0.7rem] text-white/85 truncate font-mono-tabular">
                 Kolom aktif: {liveBoardCount}/33 terbaru · Arsip terdeteksi: {overflowHistoryCount}
               </p>
             </div>
@@ -193,7 +202,7 @@ export function HistorySearchModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup modal History"
-            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
+            className="p-1.5 text-white bg-white/15 border border-white/25 hover:bg-white hover:text-[#0B162C] rounded-lg cursor-pointer shrink-0 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>

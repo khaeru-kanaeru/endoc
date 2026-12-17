@@ -3,21 +3,25 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
+  Columns3,
   Database,
   Keyboard,
+  List,
   LogOut,
   Paperclip,
   PauseCircle,
-  Search,
+  ShieldCheck,
   Trash2,
-  X,
 } from 'lucide-react';
 import endocWordmarkImg from '../assets/endoc-wordmark.png';
+import { GeneralSearchBar } from '../components/GeneralSearchBar';
 import { KebabMenu, KebabMenuGroup } from '../components/KebabMenu';
 import { PicSectionTaskModal } from '../components/PicSectionTaskModal';
+import { StatusFilterBar } from '../components/StatusFilterBar';
 import {
   ENG_SECTION_IDS,
   EngSectionId,
+  PicEngUser,
   SectionTaskStatus,
   Ticket,
   TicketPriority,
@@ -25,6 +29,7 @@ import {
 } from '../types/ngflow';
 import {
   ENG_SECTION_META,
+  extractCanonicalPicEngNames,
   formatDateTime,
   formatPhaseDateTime,
   getTicketSectionState,
@@ -36,6 +41,9 @@ import {
 
 interface PicEngPortalProps {
   defaultPicName: string;
+  defaultPicUserId?: string;
+  loggedInPicUser: PicEngUser | null;
+  picUsers: PicEngUser[];
   loading: boolean;
   syncError: string | null;
   allActiveTickets: Ticket[];
@@ -49,6 +57,7 @@ interface PicEngPortalProps {
     payload: {
       status: SectionTaskStatus;
       picName: string;
+      picUserId?: string;
       note: string;
       pendingReason: string;
       evidencePhotoDataUrl: string | null;
@@ -65,7 +74,6 @@ interface PicEngPortalProps {
 const SECTION_BLADE_TITLE: Record<EngSectionId, string> = {
   'Part List': 'PART LIST',
   WOS: 'WOS',
-  PPCS: 'PPCS',
   JointDrawing: 'JOINT DRAWING',
   HousingDrawing: 'HOUSING DRAWING',
   JigDrawing: 'JIG DRAWING',
@@ -76,6 +84,9 @@ const SECTION_BLADE_TITLE: Record<EngSectionId, string> = {
 
 export function PicEngPortal({
   defaultPicName,
+  defaultPicUserId = '',
+  loggedInPicUser,
+  picUsers,
   loading,
   syncError,
   allActiveTickets,
@@ -214,6 +225,11 @@ export function PicEngPortal({
     return found;
   }, [allActiveTickets, activeTaskTicketId, selectedSection]);
 
+  const knownPicNames = useMemo(
+    () => extractCanonicalPicEngNames(allActiveTickets),
+    [allActiveTickets]
+  );
+
   const [statusTab, setStatusTab] = useState<'all' | SectionTaskStatus>('all');
   const [boardLayout, setBoardLayout] = useState<'list' | 'kanban'>('list');
 
@@ -242,47 +258,50 @@ export function PicEngPortal({
             setActiveTaskTicketId(ticket.id);
           }
         }}
-        className="rounded-lg border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50 p-3.5 space-y-2 cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        className="rounded-lg border border-[#D8E2F0] bg-white hover:border-[#1D6BFF]/60 hover:shadow-xs p-3.5 space-y-2 cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D6BFF]"
       >
         <div className="flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 min-w-0 truncate">
-            <span className="font-mono-tabular font-bold text-slate-900 truncate">
+            <span className="font-mono-tabular text-[0.62rem] font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded leading-none shrink-0">
+              {ticket.prodDept}
+            </span>
+            <span className="font-mono-tabular font-bold text-[#0B162C] truncate">
               {ticket.assyNo} · {ticket.cctNo}
             </span>
             {ticket.wpNo && (
-              <span className="font-mono-tabular text-slate-500 shrink-0">
+              <span className="font-mono-tabular text-[#64748B] shrink-0">
                 · {ticket.wpNo.toUpperCase().startsWith('WP') ? ticket.wpNo : `WP ${ticket.wpNo}`}
               </span>
             )}
           </div>
           <span
             title={formatDateTime(st.closedAtMs || st.updatedAtMs || ticket.reportedAtMs)}
-            className="font-mono-tabular text-[0.7rem] text-slate-400 shrink-0"
+            className="font-mono-tabular text-[0.7rem] text-[#64748B] shrink-0"
           >
             {formatPhaseDateTime(st.closedAtMs || st.updatedAtMs || ticket.reportedAtMs)}
           </span>
         </div>
 
-        <p className="text-[0.8125rem] font-semibold text-slate-900 leading-snug line-clamp-2 break-words">
+        <p className="text-[0.8125rem] font-semibold text-[#0B162C] leading-snug line-clamp-2 break-words">
           {title}
         </p>
 
         {st.status === 'pending' && st.pendingReason && (
-          <p className="text-xs text-amber-800 line-clamp-1">
+          <p className="text-xs text-[#D97706] font-medium line-clamp-1">
             Pending: {st.pendingReason}
           </p>
         )}
 
-        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[0.72rem] text-slate-500">
+        <div className="pt-2 border-t border-[#E6EDF7] flex items-center justify-between gap-2 text-[0.72rem] text-[#64748B]">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className={`font-semibold ${pMeta.textClass}`}>{pMeta.shortLabel}</span>
+            <span className={`font-bold ${pMeta.textClass}`}>{pMeta.shortLabel}</span>
             <span aria-hidden="true">·</span>
             <span className="truncate">
               {st.picName || ticket.affectedSectionsBy || 'Admin ENG'}
             </span>
           </div>
           {st.hasEvidence && (
-            <span className="inline-flex items-center gap-1 text-emerald-700 font-medium shrink-0">
+            <span className="inline-flex items-center gap-1 text-[#059669] font-semibold shrink-0">
               <Paperclip className="w-3 h-3" />
               Evidence
             </span>
@@ -298,22 +317,25 @@ export function PicEngPortal({
         selectedSection && boardLayout === 'kanban' ? 'lg:h-screen lg:overflow-hidden ' : ''
       }min-h-screen app-canvas flex flex-col`}
     >
-      {/* TOP NAVIGATION BAR */}
-      <header className="sticky top-0 z-40 glass-header-eng text-slate-900 shrink-0">
+      {/* ENDOC HEADER */}
+      <header className="sticky top-0 z-40 glass-header-eng text-[#0B162C] shrink-0">
+        <div className="h-[2.5px] w-full endoc-gradient-bar" aria-hidden="true" />
         <div className="w-full px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex items-center gap-2 min-w-0" title="ENDOC — Engineering NG Document">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0" title="ENDOC — Engineering NG Document">
               <img
                 src={endocWordmarkImg}
                 alt="ENDOC"
                 className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
               />
-              <span className="text-slate-300 select-none" aria-hidden="true">/</span>
-              <span className="text-xs font-semibold text-indigo-700 whitespace-nowrap">PIC ENG</span>
+              <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />
+              <span className="font-display text-sm sm:text-[0.95rem] font-bold text-[#0B162C] whitespace-nowrap">
+                PIC ENG
+              </span>
               {selectedSection && (
                 <>
-                  <span className="text-slate-300 select-none" aria-hidden="true">/</span>
-                  <span className="text-xs font-semibold text-slate-900 truncate">
+                  <span className="text-[#CBD5E1] select-none" aria-hidden="true">/</span>
+                  <span className="text-xs sm:text-sm font-bold text-[#1D6BFF] truncate">
                     {ENG_SECTION_META[selectedSection].label}
                   </span>
                 </>
@@ -329,20 +351,33 @@ export function PicEngPortal({
                   setPriorityFilter('all');
                   setStatusTab('all');
                 }}
-                className="px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                className="h-9 px-3.5 text-xs font-bold text-white bg-[#0B162C] hover:bg-[#1D6BFF] rounded-lg cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors shadow-xs"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <ArrowLeft className="w-4 h-4 shrink-0" />
                 <span>Ganti Section</span>
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            {loggedInPicUser && (
+              <div
+                title={`Masuk dengan kode pribadi 00${loggedInPicUser.userCode}`}
+                className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-xs font-bold text-[#0B162C] whitespace-nowrap"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#1D6BFF] shrink-0" />
+                <span className="truncate max-w-[160px]">{loggedInPicUser.name}</span>
+                <span className="font-mono-tabular text-[0.68rem] text-[#1D6BFF]">
+                  00{loggedInPicUser.userCode}
+                </span>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={onSignOut}
               title="Keluar Portal PIC ENG"
-              className="h-8 px-2.5 text-xs font-semibold text-slate-600 hover:text-red-700 bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="h-8 px-2.5 text-xs font-semibold text-[#3B4B68] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#D8E2F0] hover:border-red-200 rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">Keluar</span>
@@ -352,7 +387,7 @@ export function PicEngPortal({
               variant="light"
               groups={headerUtilityGroups}
               ariaLabel="Menu Utilitas PIC ENG"
-              buttonClassName="h-8 w-8 bg-white border-slate-200 hover:bg-slate-50 rounded-lg"
+              buttonClassName="h-8 w-8 bg-white border-[#D8E2F0] hover:bg-[#EEF3FA] text-[#3B4B68] rounded-lg"
             />
           </div>
         </div>
@@ -360,12 +395,12 @@ export function PicEngPortal({
 
       {syncError && (
         <div className="bg-red-50 border-b border-red-200 px-4 sm:px-6 py-2 shrink-0">
-          <div className="w-full text-xs font-medium text-red-800 flex items-center justify-between gap-4">
+          <div className="w-full text-xs font-semibold text-[#991B1B] flex items-center justify-between gap-4">
             <span>Kendala sinkronisasi cloud: {syncError}</span>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="underline font-semibold cursor-pointer shrink-0"
+              className="underline font-bold cursor-pointer shrink-0"
             >
               Muat Ulang
             </button>
@@ -380,14 +415,12 @@ export function PicEngPortal({
         }`}
       >
         {loading ? (
-          <div className="flex-1 flex items-center justify-center py-8">
-            <div className="flex items-center justify-center">
-              {ENG_SECTION_IDS.map((secId, idx) => (
+          <div className="flex-1 w-full flex items-center justify-center py-6">
+            <div className="w-full flex items-center justify-center gap-2 sm:gap-2.5 lg:gap-3 px-4 sm:px-8 lg:px-12">
+              {ENG_SECTION_IDS.map((secId) => (
                 <div
                   key={secId}
-                  className={`relative w-[104px] sm:w-[122px] lg:w-[136px] h-[390px] sm:h-[450px] lg:h-[490px] ${
-                    idx > 0 ? '-ml-7 sm:-ml-9 lg:-ml-10' : ''
-                  }`}
+                  className="relative flex-1 min-w-[96px] sm:min-w-[116px] max-w-[190px] h-[460px] sm:h-[520px] lg:h-[580px]"
                 >
                   <div className="section-blade-bg opacity-60 animate-pulse" />
                 </div>
@@ -395,40 +428,51 @@ export function PicEngPortal({
             </div>
           </div>
         ) : !selectedSection ? (
-          /* 9-SECTION STACKED SLANTED BLADE SELECTOR */
-          <div className="flex-1 w-full flex flex-col items-center justify-center py-2">
-            <div className="w-full max-w-6xl mx-auto flex flex-col items-center">
-              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight text-center mb-1">
-                Pilih Section
-              </h1>
+          /* 8-SECTION FULL-WIDTH UPRIGHT ELONGATED HEXAGON SELECTOR */
+          <div className="flex-1 w-full flex flex-col items-center justify-center pt-6 sm:pt-8 pb-4">
+            <div className="w-full flex flex-col items-center">
+              <div className="text-center space-y-1.5 mb-8 sm:mb-10 lg:mb-12">
+                <p className="font-mono-tabular text-[0.72rem] font-semibold tracking-widest text-[#1D6BFF]">
+                  {loggedInPicUser
+                    ? `MODUL SECTION ENGINEERING · ${loggedInPicUser.name.toUpperCase()}`
+                    : 'MODUL SECTION ENGINEERING'}
+                </p>
+                <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-[#0B162C]">
+                  Pilih <span className="endoc-gradient-text">Section</span>
+                </h1>
+              </div>
 
               <div className="w-full overflow-x-auto overflow-y-visible">
-                <div className="section-blade-deck min-w-[740px] flex items-center justify-center px-6 sm:px-10 py-14 sm:py-16">
+                <div className="section-blade-deck w-full min-w-[860px] flex items-center justify-center gap-2 sm:gap-2.5 lg:gap-3 px-4 sm:px-8 lg:px-12 pt-8 pb-16">
                   {ENG_SECTION_IDS.map((secId, idx) => {
                     const orderNum = String(idx + 1).padStart(2, '0');
                     const verticalTitle = SECTION_BLADE_TITLE[secId];
 
                     return (
-                      <button
+                      <div
                         key={secId}
-                        type="button"
-                        onClick={() => setSelectedSection(secId)}
-                        aria-label={`${orderNum} ${ENG_SECTION_META[secId].label}`}
-                        className={`section-blade-trigger group relative shrink-0 w-[104px] sm:w-[122px] lg:w-[136px] h-[390px] sm:h-[450px] lg:h-[490px] ${
-                          idx > 0 ? '-ml-7 sm:-ml-9 lg:-ml-10' : ''
-                        } z-1 hover:z-50 focus-visible:z-50 focus:outline-none pointer-events-none cursor-pointer text-left`}
+                        className="section-blade-slot relative flex-1 min-w-[100px] sm:min-w-[122px] max-w-[196px] h-[500px] sm:h-[570px] lg:h-[630px] xl:h-[670px] z-1 hover:z-30 focus-within:z-30"
                       >
-                        <div className="section-blade-bg pointer-events-auto" aria-hidden="true" />
-                        <div className="pointer-events-none relative z-10 w-full h-full select-none">
-                          <span className="absolute top-6 sm:top-7 left-3.5 sm:left-4 text-[1.9rem] sm:text-[2.2rem] lg:text-[2.5rem] font-black leading-none tracking-tight text-white tabular-nums transition-transform duration-300 ease-out group-hover:translate-x-0.5">
-                            {orderNum}
-                          </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSection(secId)}
+                          aria-label={`${orderNum} ${ENG_SECTION_META[secId].label}`}
+                          className="section-blade-trigger group relative w-full h-full focus:outline-none cursor-pointer"
+                        >
+                          <div className="section-blade-bg" aria-hidden="true" />
+                          <div className="section-blade-content pointer-events-none relative z-10 w-full h-full flex flex-col items-center justify-between py-11 sm:py-12 lg:py-14 overflow-hidden select-none">
+                            <span className="text-[2rem] sm:text-[2.45rem] lg:text-[2.95rem] font-black leading-none tracking-tight text-white tabular-nums transition-transform duration-300 ease-out group-hover:scale-105 shrink-0">
+                              {orderNum}
+                            </span>
 
-                          <span className="section-blade-vertical-title absolute bottom-6 sm:bottom-7 left-4 sm:left-5 text-[1rem] sm:text-[1.15rem] lg:text-[1.28rem] font-extrabold tracking-[0.06em] text-white whitespace-nowrap leading-none">
-                            {verticalTitle}
-                          </span>
-                        </div>
-                      </button>
+                            <div className="flex-1 min-h-0 flex items-end justify-center w-full pt-3 overflow-hidden">
+                              <span className="section-blade-vertical-title font-display text-[1.95rem] sm:text-[2.3rem] lg:text-[2.6rem] xl:text-[2.95rem] font-black tracking-[-0.01em] whitespace-nowrap leading-[0.86] text-left">
+                                {verticalTitle}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -437,15 +481,40 @@ export function PicEngPortal({
           </div>
         ) : (
           /* SECTION WORKSPACE: CLEAN LIST (DEFAULT) OR 3-COLUMN KANBAN */
-          <div className="flex-1 min-h-0 flex flex-col gap-4 max-w-[1440px] w-full mx-auto">
-            {/* Single Clean Section Toolbar */}
-            <div className="flex items-center justify-between gap-3 flex-wrap shrink-0">
-              <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
+          <div className="flex-1 min-h-0 flex flex-col gap-3.5 w-full">
+            {/* Section Header & Prominent Action Controls */}
+            <div className="flex items-end justify-between gap-4 flex-wrap pb-3 border-b border-[#D8E2F0] shrink-0">
+              <div className="flex items-center gap-3 flex-wrap">
+                <div>
+                  <p className="font-mono-tabular text-[0.7rem] font-semibold text-[#1D6BFF]">
+                    ANTREAN SECTION PIC ENG
+                  </p>
+                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B162C] leading-tight">
+                    {ENG_SECTION_META[selectedSection].label}
+                  </h1>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSection(null);
+                    setSearchQuery('');
+                    setPriorityFilter('all');
+                    setStatusTab('all');
+                  }}
+                  className="h-9 px-3.5 text-xs font-bold text-[#0B162C] bg-white hover:bg-[#0B162C] hover:text-white border-2 border-[#0B162C]/20 hover:border-[#0B162C] rounded-xl cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shadow-xs"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                  <span>Ganti Section</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-wrap">
                 <select
                   aria-label="Pindah Section"
                   value={selectedSection}
                   onChange={(e) => setSelectedSection(e.target.value as EngSectionId)}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 cursor-pointer"
+                  className="h-9 px-3 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#1D6BFF] cursor-pointer"
                 >
                   {ENG_SECTION_IDS.map((secId) => {
                     const count = moduleStats.get(secId)?.total || 0;
@@ -457,110 +526,123 @@ export function PicEngPortal({
                   })}
                 </select>
 
-                <div className="relative flex-1 min-w-[180px] max-w-xs">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Cari Assy, CCT, WP, masalah..."
-                    className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-blue-500"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label="Hapus pencarian"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-800 cursor-pointer p-0.5"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
                 <select
                   aria-label="Filter Prioritas"
                   value={priorityFilter}
                   onChange={(e) => setPriorityFilter(e.target.value as 'all' | TicketPriority)}
-                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 cursor-pointer"
+                  className="h-9 px-3 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#1D6BFF] cursor-pointer"
                 >
                   <option value="all">Semua Prioritas</option>
                   <option value="critical">Kritis / Stop Line</option>
                   <option value="high">Prioritas Tinggi</option>
                   <option value="normal">Normal</option>
                 </select>
-              </div>
 
-              <div className="flex items-center gap-1 p-0.5 bg-slate-200/70 rounded-lg shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setBoardLayout('list')}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
-                    boardLayout === 'list'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                {/* Prominent Daftar / Kolom View Switcher */}
+                <div
+                  className="flex items-center bg-white border-2 border-[#0B162C]/20 rounded-xl p-1 gap-1 shrink-0 shadow-xs"
+                  role="group"
+                  aria-label="Mode Tampilan Section PIC ENG"
                 >
-                  Daftar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBoardLayout('kanban')}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
-                    boardLayout === 'kanban'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Kolom
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setBoardLayout('list')}
+                    className={`h-8 px-3.5 text-xs font-bold rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                      boardLayout === 'list'
+                        ? 'bg-[#0B162C] text-white shadow-xs'
+                        : 'text-[#3B4B68] hover:bg-[#EEF3FA] hover:text-[#0B162C]'
+                    }`}
+                  >
+                    <List className="w-3.5 h-3.5 shrink-0" />
+                    <span>Daftar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBoardLayout('kanban')}
+                    className={`h-8 px-3.5 text-xs font-bold rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                      boardLayout === 'kanban'
+                        ? 'bg-[#0B162C] text-white shadow-xs'
+                        : 'text-[#3B4B68] hover:bg-[#EEF3FA] hover:text-[#0B162C]'
+                    }`}
+                  >
+                    <Columns3 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Kolom</span>
+                  </button>
+                </div>
               </div>
+            </div>
+
+            {/* FULL-WIDTH GOOGLE-STYLE GENERAL SEARCH BAR */}
+            <div className="shrink-0">
+              <GeneralSearchBar
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder={`Cari umum di ${ENG_SECTION_META[selectedSection].label}: No Assy, CCT, WP, Dept (PP/HA/VCFP), PIC, atau isi masalah...`}
+                ariaLabel={`Pencarian umum ${ENG_SECTION_META[selectedSection].label}`}
+                accent="blue"
+                resultHint={
+                  searchQuery.trim()
+                    ? `${sectionBuckets.open.length + sectionBuckets.pending.length + sectionBuckets.close.length} tugas`
+                    : undefined
+                }
+              />
             </div>
 
             {boardLayout === 'list' ? (
               <div className="glass-panel rounded-xl overflow-hidden flex flex-col">
                 {/* Status Filter Tabs */}
-                <div className="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between gap-3 flex-wrap">
-                  <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg overflow-x-auto">
-                    {(
-                      [
-                        { key: 'all', label: 'Semua', count: sectionBuckets.open.length + sectionBuckets.pending.length + sectionBuckets.close.length },
-                        { key: 'open', label: 'Open', count: sectionBuckets.open.length },
-                        { key: 'pending', label: 'Pending', count: sectionBuckets.pending.length },
-                        { key: 'close', label: 'Close', count: sectionBuckets.close.length },
-                      ] as const
-                    ).map((tab) => (
-                      <button
-                        key={tab.key}
-                        type="button"
-                        onClick={() => setStatusTab(tab.key)}
-                        className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                          statusTab === tab.key
-                            ? 'bg-white text-slate-950 shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <span>{tab.label}</span>
-                        <span className="font-mono-tabular text-[0.7rem] text-slate-400">
-                          {tab.count}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  <span className="text-xs text-slate-500 font-mono-tabular">
+                <div className="px-4 py-2.5 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-3 flex-wrap">
+                  <StatusFilterBar
+                    ariaLabel="Filter Status Tugas Section"
+                    value={statusTab}
+                    onChange={setStatusTab}
+                    options={[
+                      {
+                        value: 'all',
+                        label: 'Semua',
+                        count:
+                          sectionBuckets.open.length +
+                          sectionBuckets.pending.length +
+                          sectionBuckets.close.length,
+                        tone: 'all',
+                      },
+                      {
+                        value: 'open',
+                        label: 'Open',
+                        count: sectionBuckets.open.length,
+                        tone: 'open',
+                      },
+                      {
+                        value: 'pending',
+                        label: 'Pending',
+                        count: sectionBuckets.pending.length,
+                        tone: 'pending',
+                      },
+                      {
+                        value: 'close',
+                        label: 'Close',
+                        count: sectionBuckets.close.length,
+                        tone: 'close',
+                      },
+                    ]}
+                  />
+                  <span className="text-xs font-semibold text-[#64748B] font-mono-tabular">
                     {filteredListTickets.length} tugas
                   </span>
                 </div>
 
                 {filteredListTickets.length === 0 ? (
-                  <div className="py-14 px-6 text-center space-y-1">
-                    <p className="text-sm font-semibold text-slate-700">Belum ada tugas di tampilan ini</p>
-                    <p className="text-xs text-slate-400">
-                      Report NG yang diarahkan Admin ENG ke section {ENG_SECTION_META[selectedSection].label} akan muncul di sini.
+                  <div className="py-16 px-6 text-center space-y-1.5 bg-white">
+                    <p className="font-display text-lg font-bold text-[#0B162C]">
+                      Belum ada tugas di tampilan ini
+                    </p>
+                    <p className="text-xs text-[#64748B]">
+                      Report NG yang diarahkan Admin ENG ke section{' '}
+                      {ENG_SECTION_META[selectedSection].label} akan muncul di sini.
                     </p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-[#E6EDF7] bg-white">
                     {filteredListTickets.map((ticket) => {
                       const st = getTicketSectionState(ticket, selectedSection);
                       const pMeta = PRIORITY_META[ticket.priority];
@@ -569,34 +651,39 @@ export function PicEngPortal({
                         st.status === 'close' ? 'Close' : st.status === 'pending' ? 'Pending' : 'Open';
                       const statusTone =
                         st.status === 'close'
-                          ? 'text-emerald-700'
+                          ? 'text-[#059669]'
                           : st.status === 'pending'
-                            ? 'text-amber-700'
-                            : 'text-orange-700';
+                            ? 'text-[#D97706]'
+                            : 'text-[#EA580C]';
 
                       return (
                         <button
                           key={ticket.id}
                           type="button"
                           onClick={() => setActiveTaskTicketId(ticket.id)}
-                          className="w-full text-left px-4 sm:px-5 py-3.5 hover:bg-slate-50 transition-colors cursor-pointer grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-center"
+                          className="w-full text-left px-4 sm:px-5 py-4 hover:bg-[#F4F8FF] transition-colors cursor-pointer grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-center"
                         >
                           <div className="md:col-span-3 min-w-0">
-                            <div className="font-mono-tabular text-xs font-bold text-slate-900 truncate">
-                              {ticket.assyNo}
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-mono-tabular text-[0.62rem] font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded leading-none shrink-0">
+                                {ticket.prodDept}
+                              </span>
+                              <span className="font-mono-tabular text-xs font-bold text-[#0B162C] truncate">
+                                {ticket.assyNo}
+                              </span>
                             </div>
-                            <div className="font-mono-tabular text-[0.7rem] text-slate-500 truncate">
+                            <div className="font-mono-tabular text-[0.7rem] text-[#64748B] truncate mt-0.5">
                               {ticket.cctNo}
                               {ticket.wpNo ? ` · ${ticket.wpNo}` : ''}
                             </div>
                           </div>
 
                           <div className="md:col-span-5 min-w-0 space-y-0.5">
-                            <p className="text-[0.8125rem] font-semibold text-slate-900 truncate">
+                            <p className="text-[0.84rem] font-semibold text-[#0B162C] truncate">
                               {title}
                             </p>
-                            <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
-                              <span className={`font-medium ${pMeta.textClass}`}>
+                            <div className="flex items-center gap-1.5 text-xs text-[#64748B] truncate">
+                              <span className={`font-semibold ${pMeta.textClass}`}>
                                 {pMeta.shortLabel}
                               </span>
                               <span aria-hidden="true">·</span>
@@ -606,7 +693,7 @@ export function PicEngPortal({
                               {st.hasEvidence && (
                                 <>
                                   <span aria-hidden="true">·</span>
-                                  <span className="text-emerald-700 font-medium inline-flex items-center gap-0.5">
+                                  <span className="text-[#059669] font-semibold inline-flex items-center gap-0.5">
                                     <Paperclip className="w-3 h-3" />
                                     Evidence
                                   </span>
@@ -616,12 +703,10 @@ export function PicEngPortal({
                           </div>
 
                           <div className="md:col-span-2 flex items-center md:justify-end">
-                            <span className={`text-xs font-semibold ${statusTone}`}>
-                              {statusLabel}
-                            </span>
+                            <span className={`text-xs font-bold ${statusTone}`}>{statusLabel}</span>
                           </div>
 
-                          <div className="md:col-span-2 text-left md:text-right font-mono-tabular text-xs text-slate-400">
+                          <div className="md:col-span-2 text-left md:text-right font-mono-tabular text-xs text-[#64748B]">
                             {formatPhaseDateTime(st.closedAtMs || st.updatedAtMs || ticket.reportedAtMs)}
                           </div>
                         </button>
@@ -631,32 +716,35 @@ export function PicEngPortal({
                 )}
               </div>
             ) : (
-              /* 3 FIXED-HEIGHT SCROLLABLE COLUMNS: OPEN / PENDING / CLOSE */
+              /* 3 CLEAN ENDOC COLUMNS: OPEN / PENDING / CLOSE */
               <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
                 {(
                   [
                     {
                       key: 'open',
+                      index: '01',
                       title: 'Open',
-                      topBarClass: 'bg-orange-500',
-                      countClass: 'text-orange-700',
-                      icon: <Clock className="w-3.5 h-3.5 text-orange-600 shrink-0" />,
+                      topBarClass: 'bg-[#EA580C]',
+                      countClass: 'text-[#EA580C]',
+                      icon: <Clock className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />,
                       items: sectionBuckets.open,
                     },
                     {
                       key: 'pending',
+                      index: '02',
                       title: 'Pending',
-                      topBarClass: 'bg-amber-500',
-                      countClass: 'text-amber-700',
-                      icon: <PauseCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />,
+                      topBarClass: 'bg-[#D97706]',
+                      countClass: 'text-[#D97706]',
+                      icon: <PauseCircle className="w-3.5 h-3.5 text-[#D97706] shrink-0" />,
                       items: sectionBuckets.pending,
                     },
                     {
                       key: 'close',
+                      index: '03',
                       title: 'Close',
-                      topBarClass: 'bg-emerald-600',
-                      countClass: 'text-emerald-700',
-                      icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />,
+                      topBarClass: 'bg-[#059669]',
+                      countClass: 'text-[#059669]',
+                      icon: <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] shrink-0" />,
                       items: sectionBuckets.close,
                     },
                   ] as const
@@ -666,21 +754,23 @@ export function PicEngPortal({
                     aria-label={col.title}
                     className="glass-panel rounded-xl overflow-hidden flex flex-col min-h-0 h-[440px] lg:h-full"
                   >
-                    <div className={`h-[2px] w-full shrink-0 ${col.topBarClass}`} aria-hidden="true" />
-                    <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                    <div className={`h-[3px] w-full shrink-0 ${col.topBarClass}`} aria-hidden="true" />
+                    <div className="px-4 py-3 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-2 shrink-0">
                       <div className="flex items-center gap-2 min-w-0">
                         {col.icon}
-                        <h2 className="text-xs font-bold text-slate-900 truncate">{col.title}</h2>
+                        <h2 className="font-display text-xs font-bold tracking-wide text-[#0B162C] truncate">
+                          {col.title}
+                        </h2>
                       </div>
                       <span className={`font-mono-tabular text-xs font-bold shrink-0 ${col.countClass}`}>
                         {col.items.length}
                       </span>
                     </div>
 
-                    <div className="p-3 space-y-2.5 flex-1 min-h-0 overflow-y-auto bg-slate-50/50">
+                    <div className="p-3 space-y-2.5 flex-1 min-h-0 overflow-y-auto bg-[#F4F7FC]/60">
                       {col.items.length === 0 ? (
                         <div className="h-full min-h-[160px] flex items-center justify-center p-4 text-center">
-                          <p className="text-xs text-slate-400">Belum ada item</p>
+                          <p className="text-xs text-[#64748B]">Belum ada item</p>
                         </div>
                       ) : (
                         col.items.map(renderQueueCard)
@@ -700,6 +790,10 @@ export function PicEngPortal({
         ticket={activeTaskTicket}
         sectionId={selectedSection}
         defaultPicName={defaultPicName}
+        defaultPicUserId={defaultPicUserId}
+        loggedInPicUser={loggedInPicUser}
+        knownPicNames={knownPicNames}
+        picUsers={picUsers}
         photoCache={photoCache}
         submitting={submitting}
         onClose={() => setActiveTaskTicketId(null)}

@@ -2,14 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
-  CheckCircle2,
   Eye,
   EyeOff,
-  FileCheck2,
-  KeyRound,
   Loader2,
   RotateCcw,
-  Wrench,
 } from 'lucide-react';
 import endocWordmarkImg from '../assets/endoc-wordmark.png';
 
@@ -146,151 +142,121 @@ export function PortalGate({
         onChange={(e) => handleDigitChange(idx, e.target.value)}
         onKeyDown={(e) => handleDigitKeyDown(idx, e)}
         onPaste={handlePaste}
-        className={`h-14 w-full text-center font-mono-tabular text-xl font-extrabold rounded-xl border transition-all duration-150 focus:outline-none ${
+        className={`h-14 w-full text-center font-mono-tabular text-xl font-bold rounded-lg border transition-all duration-150 focus:outline-none ${
           errorMessage
-            ? 'bg-red-50/75 border-red-300 text-red-900 focus:border-red-600 focus:ring-4 focus:ring-red-500/12'
+            ? 'bg-red-50 border-[#DC2626] text-[#991B1B] ring-2 ring-[#DC2626]/15'
             : isFocused
-              ? 'bg-white border-slate-900 text-slate-950 ring-4 ring-slate-900/10 shadow-sm'
+              ? 'bg-white border-[#1D6BFF] text-[#0B162C] ring-3 ring-[#1D6BFF]/18'
               : hasValue
-                ? 'bg-white/95 border-slate-300 text-slate-900 shadow-2xs'
-                : 'bg-white/70 border-slate-200/90 text-slate-900 hover:border-slate-300'
+                ? 'bg-white border-[#0B162C]/35 text-[#0B162C]'
+                : 'bg-[#F8FAFD] border-[#D8E2F0] text-[#0B162C] hover:border-[#94A9C8]'
         }`}
       />
     );
   };
 
   return (
-    <div className="min-h-screen app-canvas flex flex-col">
-      {/* Clean Single-Row Brand Top Bar */}
-      <header className="glass-subbar px-6 sm:px-10 h-16 flex items-center shrink-0">
-        <div className="max-w-[1200px] w-full mx-auto flex items-center justify-between gap-8">
+    <div className="min-h-screen app-canvas flex flex-col relative overflow-x-hidden">
+      {/* Subtle Logo-Matched Ambient Cyan/Azure Top Wash */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 h-[360px] bg-[radial-gradient(ellipse_70%_55%_at_50%_-10%,rgba(29,107,255,0.11),rgba(0,198,255,0.05)_48%,transparent_75%)]"
+      />
+
+      {/* Precision ENDOC Brand Accent Line */}
+      <div className="h-[3px] w-full endoc-gradient-bar shrink-0 relative z-20" aria-hidden="true" />
+
+      {/* Header */}
+      <header className="bg-white/90 backdrop-blur-md border-b border-[#D8E2F0] px-6 sm:px-10 h-16 flex items-center shrink-0 relative z-20">
+        <div className="max-w-[1200px] w-full mx-auto flex items-center justify-between gap-6">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src={endocWordmarkImg}
               alt="ENDOC"
               className="h-6 sm:h-7 w-auto object-contain shrink-0 select-none"
             />
-            <span className="text-slate-300 shrink-0" aria-hidden="true">
-              /
-            </span>
-            <span className="text-xs sm:text-sm font-medium text-slate-600 truncate">
+            <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />
+            <span className="text-xs sm:text-sm font-medium text-[#3B4B68] truncate">
               Engineering NG Document
             </span>
           </div>
-          <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-slate-500 whitespace-nowrap shrink-0">
-            <span>Portal Produksi</span>
-            <span aria-hidden="true">·</span>
-            <span>Admin ENG</span>
-            <span aria-hidden="true">·</span>
-            <span>PIC ENG</span>
+
+          <div className="hidden sm:flex items-center gap-3 text-xs font-semibold text-[#64748B] whitespace-nowrap shrink-0">
+            <span className="text-[#EA580C]">Customer</span>
+            <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+            <span className="text-[#1D6BFF]">Admin ENG</span>
+            <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+            <span className="text-[#0B162C]">PIC ENG</span>
           </div>
         </div>
       </header>
 
-      {/* Main Split Workspace Gate */}
-      <main className="flex-1 flex items-center justify-center px-6 sm:px-10 py-10 lg:py-14">
-        <div className="max-w-[1120px] w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
-          {/* Left Column: Editorial Overview & Department Routing */}
-          <section className="lg:col-span-7 space-y-8">
-            <div className="space-y-4">
-              <p className="text-xs font-semibold tracking-wide text-slate-500">
-                Sistem Dokumentasi &amp; Validasi NG
-              </p>
-              <h1
-                className="text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold tracking-tight text-slate-950 leading-[1.14]"
-                style={{ textWrap: 'balance' }}
-              >
-                Satu akses terkendali untuk laporan dan validasi temuan NG.
-              </h1>
-              <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
-                Masukkan 6 digit kode departemen untuk langsung terhubung ke ruang kerja
-                komunikasi lintas divisi antara lini Produksi dan tim Engineering secara
-                real-time.
-              </p>
-            </div>
+      {/* Main Layout */}
+      <main className="flex-1 flex items-center justify-center px-6 sm:px-10 py-10 lg:py-16 relative z-10">
+        <div className="max-w-[1200px] w-full grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
+          {/* Left Column: Clean Headline & Role/Purpose Overview */}
+          <section className="lg:col-span-7 space-y-10">
+            <h1
+              className="font-display text-4xl sm:text-5xl lg:text-[3.35rem] font-bold text-[#0B162C] leading-[1.08] tracking-tight"
+              style={{ textWrap: 'balance' }}
+            >
+              Satu ruang kerja presisi untuk{' '}
+              <span className="endoc-gradient-text">laporan &amp; validasi</span> temuan NG.
+            </h1>
 
-            {/* Department Channels — Hairline separated, zero card-in-card nesting */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pt-6 border-t border-slate-200/80">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <Wrench className="w-4 h-4 text-orange-600 shrink-0" />
-                  <span>Portal Produksi</span>
+            {/* Clean 3-Role Overview */}
+            <div className="border-t border-[#D8E2F0] pt-6 grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-0 sm:divide-x sm:divide-[#D8E2F0]">
+              <div className="sm:pr-5 space-y-1.5">
+                <div className="font-mono-tabular text-xs font-bold text-[#EA580C]">01</div>
+                <div className="font-display text-sm font-bold text-[#0B162C]">
+                  Customer
                 </div>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Input report document NG lengkap dengan Assy, CCT, WP &amp; foto serta
-                  klarifikasi langsung dengan Admin ENG.
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  Laporkan temuan NG baru, balas klarifikasi, dan terima hasil validasi sesuai departemen.
                 </p>
               </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <FileCheck2 className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>Admin ENG</span>
-                </div>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Filter section terdampak, monitor progres Open/On Progress/Close/Pending,
-                  serta kirim validasi ke Produksi.
+              <div className="sm:px-5 space-y-1.5">
+                <div className="font-mono-tabular text-xs font-bold text-[#1D6BFF]">02</div>
+                <div className="font-display text-sm font-bold text-[#0B162C]">Admin ENG</div>
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  Validasi laporan lintas departemen, tetapkan section terdampak, dan kelola PIC ENG.
                 </p>
               </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <KeyRound className="w-4 h-4 text-indigo-600 shrink-0" />
-                  <span>PIC ENG</span>
-                </div>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Kelola antrean khusus per modul section (Open / Pending / Close) dan unggah
-                  evidence untuk Admin ENG.
-                </p>
-              </div>
-            </div>
-
-            {/* Clean Editorial Flow List */}
-            <div className="pt-6 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-3 gap-5">
-              <div className="space-y-1">
-                <div className="font-mono-tabular text-xs font-bold text-slate-400">01</div>
-                <div className="text-xs font-bold text-slate-900">Input Temuan Lapangan</div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  Riwayat Assy, CCT, WP, dan PIC terekam otomatis untuk input berulang.
-                </p>
-              </div>
-              <div className="space-y-1">
-                <div className="font-mono-tabular text-xs font-bold text-slate-400">02</div>
-                <div className="text-xs font-bold text-slate-900">Komparasi &amp; Revisi</div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  Tinjau keluhan dan jawaban berdampingan sebelum keputusan dikirim.
-                </p>
-              </div>
-              <div className="space-y-1">
-                <div className="font-mono-tabular text-xs font-bold text-slate-400">03</div>
-                <div className="text-xs font-bold text-slate-900">Arsip Solusi Terpusat</div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  Seluruh riwayat thread dan foto tersinkronisasi aman di cloud.
+              <div className="sm:pl-5 space-y-1.5">
+                <div className="font-mono-tabular text-xs font-bold text-[#4338CA]">03</div>
+                <div className="font-display text-sm font-bold text-[#0B162C]">PIC ENG</div>
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  Tangani perbaikan dokumen per modul section dan perbarui status pengerjaan.
                 </p>
               </div>
             </div>
           </section>
 
-          {/* Right Column: Dominant Focal Anchor — 6-Digit Access Card */}
+          {/* Right Column: Dominant Focal Anchor — Precision ENDOC Access Card */}
           <section className="lg:col-span-5 flex justify-center lg:justify-end">
-            <div className="w-full max-w-[440px] glass-panel rounded-2xl overflow-hidden">
-              <form onSubmit={handleLoginSubmit} className="p-7 sm:p-8 space-y-6">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="inline-flex items-center gap-2 text-xs font-bold text-slate-700">
-                      <KeyRound className="w-4 h-4 text-slate-900 shrink-0" />
-                      <span>Verifikasi Akses</span>
-                    </div>
-                    <span className="font-mono-tabular text-xs font-semibold text-slate-500">
-                      {filledCount}/6 digit
-                    </span>
-                  </div>
-                  <h2 className="text-2xl font-extrabold tracking-tight text-slate-950">
+            <div className="w-full max-w-[440px] endoc-modal-frame rounded-xl overflow-hidden">
+              {/* Signature Logo Gradient Accent Strip */}
+              <div className="h-[3px] w-full endoc-gradient-bar" aria-hidden="true" />
+
+              {/* Midnight Navy Header Bar */}
+              <div className="bg-[#0B162C] text-white px-7 py-3.5 flex items-center justify-between gap-3">
+                <span className="text-xs font-semibold tracking-wide text-white/95">
+                  Akses Portal
+                </span>
+                <span className="font-mono-tabular text-xs font-semibold text-[#7DD3FC]">
+                  {filledCount}/6 digit
+                </span>
+              </div>
+
+              <form onSubmit={handleLoginSubmit} className="p-7 sm:p-8 space-y-6 bg-white">
+                <div className="space-y-1.5">
+                  <h2 className="font-display text-2xl font-bold text-[#0B162C] leading-tight">
                     Masukkan Kode Akses
                   </h2>
-                  <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">
-                    Ketik atau tempel 6 digit kode departemen Anda untuk masuk ke portal yang
-                    sesuai.
+                  <p className="text-xs sm:text-[13px] text-[#64748B] leading-relaxed">
+                    Masukkan 6 digit kode peran Customer, Admin ENG, atau PIC ENG.
                   </p>
                 </div>
 
@@ -303,10 +269,10 @@ export function PortalGate({
                       {renderDigitBox(2)}
                     </div>
                     <span
-                      className="text-slate-300 font-bold text-base select-none px-0.5"
+                      className="text-[#94A3B8] font-mono-tabular text-lg select-none px-0.5"
                       aria-hidden="true"
                     >
-                      –
+                      -
                     </span>
                     <div className="grid grid-cols-3 gap-2 flex-1">
                       {renderDigitBox(3)}
@@ -316,62 +282,45 @@ export function PortalGate({
                   </div>
 
                   {/* Functional Utility Row */}
-                  <div className="flex items-center justify-between gap-3 pt-0.5 flex-wrap">
+                  <div className="flex items-center justify-between gap-3 pt-1">
                     <button
                       type="button"
                       onClick={() => setMasked((prev) => !prev)}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer py-1"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#0B162C] transition-colors cursor-pointer py-1"
                     >
                       {masked ? (
                         <>
                           <Eye className="w-3.5 h-3.5" />
-                          <span>Tampilkan Digit</span>
+                          <span>Tampilkan</span>
                         </>
                       ) : (
                         <>
                           <EyeOff className="w-3.5 h-3.5" />
-                          <span>Sembunyikan Digit</span>
+                          <span>Sembunyikan</span>
                         </>
                       )}
                     </button>
 
-                    <div className="flex items-center gap-3">
-                      {filledCount > 0 ? (
-                        <button
-                          type="button"
-                          onClick={handleClearDigits}
-                          disabled={busy}
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer py-1 disabled:opacity-40"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Hapus Kode</span>
-                        </button>
-                      ) : (
-                        <span className="text-xs text-slate-400">
-                          Mendukung tempel (Ctrl+V)
-                        </span>
-                      )}
-
-                      <span
-                        className={`inline-flex items-center gap-1 text-[0.68rem] font-medium transition-colors ${
-                          isComplete ? 'text-slate-700 font-semibold' : 'text-slate-400'
-                        }`}
+                    {filledCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearDigits}
+                        disabled={busy}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#DC2626] transition-colors cursor-pointer py-1 disabled:opacity-40"
                       >
-                        <kbd className="px-1.5 py-0.5 font-mono-tabular font-semibold text-slate-600 bg-slate-100 border border-slate-200 rounded leading-none">
-                          Enter ↵
-                        </kbd>
-                        <span>Masuk</span>
-                      </span>
-                    </div>
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Hapus</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 {errorMessage && (
                   <div
                     role="alert"
-                    className="flex items-start gap-2.5 px-3.5 py-3 text-xs font-semibold text-red-800 bg-red-50/95 border border-red-200 rounded-xl leading-relaxed"
+                    className="flex items-start gap-2.5 px-3.5 py-3 text-xs font-semibold text-[#991B1B] bg-red-50 border border-red-200 rounded-lg leading-relaxed"
                   >
-                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
                     <span>{errorMessage}</span>
                   </div>
                 )}
@@ -379,7 +328,7 @@ export function PortalGate({
                 <button
                   type="submit"
                   disabled={!isComplete || busy}
-                  className="w-full h-12 px-5 bg-slate-950 hover:bg-slate-800 active:scale-[0.99] text-white text-sm font-bold rounded-xl cursor-pointer inline-flex items-center justify-center gap-2.5 disabled:opacity-45 disabled:cursor-not-allowed transition-all duration-150 shadow-sm"
+                  className="w-full h-12 px-5 endoc-gradient hover:brightness-105 active:translate-y-px text-white text-sm font-bold rounded-lg shadow-[0_6px_20px_-4px_rgba(29,107,255,0.45)] cursor-pointer inline-flex items-center justify-center gap-2.5 disabled:opacity-40 disabled:shadow-none disabled:cursor-not-allowed transition-all duration-150"
                 >
                   {busy ? (
                     <>
@@ -393,14 +342,6 @@ export function PortalGate({
                     </>
                   )}
                 </button>
-
-                <div className="pt-4 border-t border-slate-200/70 flex items-start gap-2 text-xs text-slate-500 leading-relaxed">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                  <span>
-                    Perutean halaman berlangsung otomatis berdasarkan kode Produksi, Admin ENG,
-                    atau PIC ENG yang terdaftar di workspace.
-                  </span>
-                </div>
               </form>
             </div>
           </section>

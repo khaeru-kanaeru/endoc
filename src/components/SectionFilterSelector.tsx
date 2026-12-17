@@ -67,7 +67,24 @@ export function SectionFilterSelector({
       prevSavedKeyRef.current = savedSectionsKey;
       setSelected(ticket.affectedSections || []);
     }
-  }, [ticket.id, ticket.affectedSections, ticket.affectedSectionsBy, ticket.engPic, defaultAdminPic, savedSectionsKey]);
+
+    if (
+      defaultAdminPic &&
+      adminPic.trim() === initialAdminPicRef.current.trim() &&
+      defaultAdminPic.trim() !== initialAdminPicRef.current.trim()
+    ) {
+      initialAdminPicRef.current = defaultAdminPic;
+      setAdminPic(defaultAdminPic);
+    }
+  }, [
+    ticket.id,
+    ticket.affectedSections,
+    ticket.affectedSectionsBy,
+    ticket.engPic,
+    defaultAdminPic,
+    savedSectionsKey,
+    adminPic,
+  ]);
 
   const savedSet = useMemo(
     () => new Set<EngSectionId>(ticket.affectedSections || []),
@@ -117,56 +134,54 @@ export function SectionFilterSelector({
     monitoringStatus === 'close'
       ? {
           label: `Semua Close (${closedCount}/${ticket.affectedSections.length})`,
-          cls: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+          cls: 'text-[#059669]',
         }
       : monitoringStatus === 'pending'
         ? {
             label: `Pending (Admin)`,
-            cls: 'bg-amber-50 text-amber-900 border-amber-300',
+            cls: 'text-[#D97706]',
           }
         : monitoringStatus === 'on_progress'
           ? {
               label: `On Progress (${closedCount}/${ticket.affectedSections.length} Close)`,
-              cls: 'bg-sky-50 text-blue-900 border-blue-200',
+              cls: 'text-[#1D6BFF]',
             }
           : monitoringStatus === 'open'
             ? {
                 label: `Open (0/${ticket.affectedSections.length} Close)`,
-                cls: 'bg-orange-50 text-orange-900 border-orange-200',
+                cls: 'text-[#EA580C]',
               }
             : {
                 label: 'Belum Difilter ke PIC Section',
-                cls: 'bg-slate-100 text-slate-600 border-slate-200',
+                cls: 'text-[#64748B]',
               };
 
   return (
     <form
       onSubmit={handleSave}
-      className={`glass-card rounded-2xl border border-blue-200/80 overflow-hidden shrink-0 ${
-        compact ? '' : 'shadow-2xs'
+      className={`bg-white rounded-xl border border-[#D8E2F0] overflow-hidden shrink-0 ${
+        compact ? '' : 'shadow-xs'
       }`}
     >
       {/* Top Bar */}
-      <div className="px-4 py-2.5 bg-sky-50/75 border-b border-blue-200/70 flex items-center justify-between gap-2 flex-wrap">
+      <div className="px-4 py-2.5 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 min-w-0">
-          <Layers className="w-4 h-4 text-blue-700 shrink-0" />
-          <span className="text-xs font-extrabold text-blue-950 truncate">
-            Filter Section Terdampak (PIC ENG)
+          <Layers className="w-4 h-4 text-[#1D6BFF] shrink-0" />
+          <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B162C] truncate">
+            Filter Section Terdampak untuk PIC ENG
           </span>
-          <span className="font-mono-tabular text-[0.7rem] font-bold px-2 py-0.5 rounded-md bg-white/90 border border-blue-200/80 text-blue-800 shrink-0">
-            {selected.length}/9 dipilih
+          <span className="font-mono-tabular text-[0.7rem] font-bold text-[#64748B] shrink-0">
+            · {selected.length}/{ENG_SECTION_IDS.length} dipilih
           </span>
         </div>
 
-        <span
-          className={`text-[0.7rem] font-extrabold px-2.5 py-0.5 rounded-lg border shrink-0 ${monitoringBadge.cls}`}
-        >
+        <span className={`text-xs font-bold shrink-0 ${monitoringBadge.cls}`}>
           {monitoringBadge.label}
         </span>
       </div>
 
       {/* Checkbox Matrix */}
-      <div className="p-3.5 sm:p-4 space-y-3 bg-white/60">
+      <div className="p-3.5 sm:p-4 space-y-3 bg-white">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {ENG_SECTION_IDS.map((secId) => {
             const meta = ENG_SECTION_META[secId];
@@ -177,19 +192,19 @@ export function SectionFilterSelector({
               savedState?.status === 'close'
                 ? {
                     text: 'Close',
-                    cls: 'bg-emerald-100 text-emerald-800',
+                    cls: isChecked ? 'text-emerald-300' : 'text-[#059669]',
                     icon: <CheckCircle2 className="w-3 h-3 shrink-0" />,
                   }
                 : savedState?.status === 'pending'
                   ? {
                       text: 'Pending',
-                      cls: 'bg-amber-100 text-amber-900',
+                      cls: isChecked ? 'text-amber-300' : 'text-[#D97706]',
                       icon: <PauseCircle className="w-3 h-3 shrink-0" />,
                     }
                   : savedState
                     ? {
                         text: 'Open',
-                        cls: 'bg-orange-100 text-orange-900',
+                        cls: isChecked ? 'text-orange-300' : 'text-[#EA580C]',
                         icon: <Clock className="w-3 h-3 shrink-0" />,
                       }
                     : null;
@@ -201,18 +216,18 @@ export function SectionFilterSelector({
                 onClick={() => toggleSection(secId)}
                 disabled={submitting}
                 aria-pressed={isChecked}
-                className={`text-left px-3 py-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 disabled:opacity-60 ${
+                className={`text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer flex items-center justify-between gap-2 disabled:opacity-60 ${
                   isChecked
-                    ? 'bg-sky-50/95 border-blue-400 text-blue-950 shadow-2xs ring-1 ring-blue-300/60'
-                    : 'bg-white/90 border-slate-200/90 text-slate-700 hover:bg-white hover:border-slate-300'
+                    ? 'bg-[#0B162C] border-[#0B162C] text-white'
+                    : 'bg-[#F8FAFD] border-[#D8E2F0] text-[#0B162C] hover:border-[#1D6BFF]/50 hover:bg-white'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span
-                    className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
                       isChecked
-                        ? 'bg-blue-600 border-blue-600 text-white'
-                        : 'bg-white border-slate-300'
+                        ? 'bg-[#1D6BFF] border-[#1D6BFF] text-white'
+                        : 'bg-white border-[#CBD5E1]'
                     }`}
                   >
                     {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
@@ -221,7 +236,11 @@ export function SectionFilterSelector({
                     <div className="text-xs font-extrabold leading-tight truncate">
                       {meta.label}
                     </div>
-                    <div className="text-[0.65rem] text-slate-500 leading-tight truncate">
+                    <div
+                      className={`text-[0.65rem] leading-tight truncate ${
+                        isChecked ? 'text-[#7DD3FC]/90' : 'text-[#64748B]'
+                      }`}
+                    >
                       {meta.shortTag}
                     </div>
                   </div>
@@ -234,7 +253,7 @@ export function SectionFilterSelector({
                         ? `${statusChip.text} oleh ${savedState.picName}`
                         : statusChip.text
                     }
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.65rem] font-extrabold shrink-0 ${statusChip.cls}`}
+                    className={`inline-flex items-center gap-1 text-[0.65rem] font-extrabold uppercase tracking-wider shrink-0 ${statusChip.cls}`}
                   >
                     {statusChip.icon}
                     <span>{statusChip.text}</span>
@@ -246,9 +265,12 @@ export function SectionFilterSelector({
         </div>
 
         {/* Footer Action Bar */}
-        <div className="pt-2 border-t border-slate-200/75 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2 text-xs text-slate-600 flex-wrap">
-            <label htmlFor={`sectionFilterAdminPic-${ticket.id}`} className="font-bold text-slate-700">
+        <div className="pt-3 border-t border-[#E6EDF7] flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2 text-xs text-[#64748B] flex-wrap">
+            <label
+              htmlFor={`sectionFilterAdminPic-${ticket.id}`}
+              className="font-bold uppercase tracking-wider text-[0.68rem] text-[#0B162C]"
+            >
               Admin ENG:
             </label>
             <input
@@ -258,10 +280,10 @@ export function SectionFilterSelector({
               onChange={(e) => setAdminPic(e.target.value)}
               maxLength={80}
               placeholder="Nama Admin ENG"
-              className="w-36 px-2.5 py-1 text-xs font-semibold border border-slate-200/90 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-blue-500"
+              className="w-36 px-2.5 py-1 text-xs font-semibold border border-[#D8E2F0] rounded-lg bg-white text-[#0B162C] focus:outline-none focus:border-[#1D6BFF]"
             />
             {ticket.affectedSectionsUpdatedAtMs && (
-              <span className="text-[0.68rem] text-slate-500 font-mono-tabular">
+              <span className="text-[0.68rem] text-[#64748B] font-mono-tabular">
                 Update terakhir: {formatPhaseDateTime(ticket.affectedSectionsUpdatedAtMs)}
                 {ticket.affectedSectionsBy ? ` (${ticket.affectedSectionsBy})` : ''}
               </span>
@@ -270,14 +292,14 @@ export function SectionFilterSelector({
 
           <div className="flex items-center gap-2 ml-auto">
             {isDirty && (
-              <span className="text-[0.68rem] font-bold text-amber-700">
+              <span className="text-xs font-semibold text-[#D97706]">
                 Perubahan belum disimpan
               </span>
             )}
             <button
               type="submit"
               disabled={submitting || !isDirty}
-              className="px-3.5 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs shadow-blue-500/20 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed transition-all whitespace-nowrap"
+              className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#1D6BFF] hover:bg-[#1557D0] rounded-lg cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shadow-xs"
             >
               <Save className="w-3.5 h-3.5 shrink-0" />
               <span>

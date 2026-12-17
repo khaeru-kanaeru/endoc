@@ -16,7 +16,7 @@ import {
   Send,
   Trash2,
   Upload,
-  X,
+  Users,
 } from 'lucide-react';
 import {
   computeAssyGroupMonitoringStatus,
@@ -25,9 +25,11 @@ import {
 } from '../utils/ngflow';
 import endocWordmarkImg from '../assets/endoc-wordmark.png';
 import { DesktopNotificationPermission } from '../utils/desktopNotifications';
+import { AdminPicUsersView } from '../components/AdminPicUsersView';
 import { AdminSectionMonitoringView } from '../components/AdminSectionMonitoringView';
 import { EngineeringDashboardView } from '../components/EngineeringDashboardView';
 import { FilterDropdown } from '../components/FilterDropdown';
+import { GeneralSearchBar } from '../components/GeneralSearchBar';
 import { KebabMenu, KebabMenuGroup } from '../components/KebabMenu';
 import { MailSidebarList } from '../components/MailSidebarList';
 import { MailThreadView } from '../components/MailThreadView';
@@ -37,6 +39,9 @@ import {
   DateRangeFilter,
   EngSectionId,
   MailFolder,
+  PicEngUser,
+  PROD_DEPTS,
+  ProdDept,
   QueueStatusFilter,
   ThreadMessage,
   Ticket,
@@ -72,6 +77,8 @@ interface EngineeringPortalProps {
   defaultEngPic: string;
   submitting: boolean;
   globalWorkspaceQuery: string;
+  prodDeptFilter: 'all' | ProdDept;
+  deptCounts: Record<ProdDept, number>;
   priorityFilter: 'all' | TicketPriority;
   queueStatusFilter: QueueStatusFilter;
   dateRangeFilter: DateRangeFilter;
@@ -108,6 +115,7 @@ interface EngineeringPortalProps {
   onImportJson: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onSignOut: () => void;
   onGlobalQueryChange: (q: string) => void;
+  onProdDeptFilterChange: (dept: 'all' | ProdDept) => void;
   onPriorityFilterChange: (p: 'all' | TicketPriority) => void;
   onQueueStatusFilterChange: (s: QueueStatusFilter) => void;
   onDateRangeFilterChange: (d: DateRangeFilter) => void;
@@ -118,6 +126,21 @@ interface EngineeringPortalProps {
   onEnsurePhoto: (photoId: string) => void;
   onZoomImage: (src: string, caption: string) => void;
   onShowToast: (message: string, type: ToastType) => void;
+  picUsers: PicEngUser[];
+  onCreatePicUser: (payload: {
+    name: string;
+    defaultSection: EngSectionId | '';
+  }) => Promise<PicEngUser | null>;
+  onUpdatePicUser: (
+    userId: string,
+    updates: {
+      name?: string;
+      defaultSection?: EngSectionId | '';
+      active?: boolean;
+      userCode?: string;
+    }
+  ) => Promise<void>;
+  onDeletePicUser: (user: PicEngUser) => Promise<void>;
 }
 
 export function EngineeringPortal(props: EngineeringPortalProps) {
@@ -144,6 +167,8 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
     defaultEngPic,
     submitting,
     globalWorkspaceQuery,
+    prodDeptFilter,
+    deptCounts,
     priorityFilter,
     queueStatusFilter,
     dateRangeFilter,
@@ -172,6 +197,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
     onImportJson,
     onSignOut,
     onGlobalQueryChange,
+    onProdDeptFilterChange,
     onPriorityFilterChange,
     onQueueStatusFilterChange,
     onDateRangeFilterChange,
@@ -182,7 +208,16 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
     onEnsurePhoto,
     onZoomImage,
     onShowToast,
+    picUsers,
+    onCreatePicUser,
+    onUpdatePicUser,
+    onDeletePicUser,
   } = props;
+
+  const activePicUsersCount = useMemo(
+    () => picUsers.filter((u) => u.active).length,
+    [picUsers]
+  );
 
   const headerUtilityGroups: KebabMenuGroup[] = [
     {
@@ -307,6 +342,52 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
   };
 
   const isBoardViewportLocked = activeView === 'grid' || activeView === 'monitoring';
+  const totalDeptCount = deptCounts.PP + deptCounts.HA + deptCounts.VCFP;
+
+  const renderDeptFilterTabs = () => (
+    <div
+      className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 shrink-0"
+      role="tablist"
+      aria-label="Filter Departemen Customer"
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={prodDeptFilter === 'all'}
+        onClick={() => onProdDeptFilterChange('all')}
+        className={`px-2.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+          prodDeptFilter === 'all'
+            ? 'bg-[#1D6BFF] text-white shadow-xs'
+            : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+        }`}
+      >
+        <span>Semua Dept</span>
+        <span className="font-mono-tabular text-[0.68rem] opacity-80">{totalDeptCount}</span>
+      </button>
+      {PROD_DEPTS.map((dept) => {
+        const isActive = prodDeptFilter === dept;
+        return (
+          <button
+            key={dept}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onProdDeptFilterChange(dept)}
+            className={`px-2.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+              isActive
+                ? 'bg-[#1D6BFF] text-white shadow-xs'
+                : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+            }`}
+          >
+            <span>{dept}</span>
+            <span className="font-mono-tabular text-[0.68rem] opacity-80">
+              {deptCounts[dept] || 0}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div
@@ -314,9 +395,10 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
         isBoardViewportLocked ? 'xl:h-screen xl:overflow-hidden ' : ''
       }min-h-screen app-canvas flex flex-col`}
     >
-      {/* TOP NAVIGATION BAR */}
-      <header className="sticky top-0 z-40 glass-header-eng text-slate-900 shrink-0">
-        <div className="w-full px-4 sm:px-6 h-14 flex items-center justify-between gap-6">
+      {/* ENDOC HEADER */}
+      <header className="sticky top-0 z-40 glass-header-eng text-[#0B162C] shrink-0">
+        <div className="h-[2.5px] w-full endoc-gradient-bar" aria-hidden="true" />
+        <div className="w-full px-4 sm:px-6 min-h-[60px] py-1.5 flex items-center justify-between gap-4">
           {/* Zone 1: Brand + Role */}
           <div className="flex items-center gap-2.5 shrink-0" title="ENDOC — Engineering NG Document">
             <img
@@ -324,96 +406,154 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
               alt="ENDOC"
               className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
             />
-            <span className="text-slate-300 select-none" aria-hidden="true">/</span>
-            <span className="text-xs font-semibold text-blue-700 whitespace-nowrap">Admin ENG</span>
+            <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />
+            <span className="font-display text-sm sm:text-[0.95rem] font-bold text-[#1D6BFF] whitespace-nowrap">
+              Admin ENG
+            </span>
           </div>
 
-          {/* Zone 2: Clean Single-Line Text Navigation */}
+          {/* Zone 2: Grouped Navigation Inside Bold Solid-Colored Container Cards */}
           <nav
-            className="flex items-center gap-1 sm:gap-5 h-full overflow-x-auto"
+            className="flex items-center gap-2.5 sm:gap-3 overflow-x-auto py-0.5"
             aria-label="Navigasi Portal Admin Engineering"
           >
-            <button
-              type="button"
-              onClick={() => onChangeView('mail')}
-              className={`relative h-full px-2 sm:px-1 text-xs sm:text-[0.8125rem] font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                activeView === 'mail'
-                  ? 'border-blue-600 text-slate-950'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
-              }`}
+            {/* Card Group 1: Admin ENG <-> Customer (Bold Industrial Orange Card) */}
+            <div
+              className="flex items-center gap-1 p-1 rounded-xl bg-[#EA580C] border border-[#C2410C] shadow-[0_3px_10px_rgba(234,88,12,0.28)] shrink-0"
+              role="group"
+              aria-label="Admin ENG ke Customer"
             >
-              <Mail className="w-3.5 h-3.5 shrink-0 opacity-75" />
-              <span>Mail</span>
-              {inboxUnreadCount > 0 ? (
-                <span className="font-mono-tabular text-[0.7rem] font-bold text-blue-600">
-                  {inboxUnreadCount}
-                </span>
-              ) : inboxTotalCount > 0 ? (
-                <span className="font-mono-tabular text-[0.7rem] text-slate-400">
-                  {inboxTotalCount}
-                </span>
-              ) : null}
-            </button>
+              <button
+                type="button"
+                onClick={() => onChangeView('mail')}
+                className={`h-8 px-2.5 sm:px-3 text-xs font-bold rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+                  activeView === 'mail'
+                    ? 'bg-white text-[#C2410C] shadow-xs'
+                    : 'text-white/95 hover:text-white hover:bg-white/15'
+                }`}
+              >
+                <Mail className="w-3.5 h-3.5 shrink-0" />
+                <span>Mail</span>
+                {inboxUnreadCount > 0 ? (
+                  <span
+                    className={`font-mono-tabular text-[0.68rem] font-extrabold px-1.5 py-0.2 rounded ${
+                      activeView === 'mail'
+                        ? 'bg-[#FFF7ED] text-[#EA580C]'
+                        : 'bg-white/20 text-white'
+                    }`}
+                  >
+                    {inboxUnreadCount}
+                  </span>
+                ) : inboxTotalCount > 0 ? (
+                  <span
+                    className={`font-mono-tabular text-[0.68rem] font-bold ${
+                      activeView === 'mail' ? 'text-[#EA580C]/80' : 'text-white/80'
+                    }`}
+                  >
+                    {inboxTotalCount}
+                  </span>
+                ) : null}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => onChangeView('grid')}
-              className={`relative h-full px-2 sm:px-1 text-xs sm:text-[0.8125rem] font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                activeView === 'grid'
-                  ? 'border-blue-600 text-slate-950'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5 shrink-0 opacity-75" />
-              <span>Board</span>
-              <span className="hidden sm:inline font-mono-tabular text-[0.7rem] text-slate-400">
-                {allActiveTickets.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onChangeView('monitoring')}
-              className={`relative h-full px-2 sm:px-1 text-xs sm:text-[0.8125rem] font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                activeView === 'monitoring'
-                  ? 'border-blue-600 text-slate-950'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5 shrink-0 opacity-75" />
-              <span>Monitoring</span>
-              {monitoringPendingCount > 0 && (
-                <span className="font-mono-tabular text-[0.7rem] font-bold text-blue-600">
-                  {monitoringPendingCount}
+              <button
+                type="button"
+                onClick={() => onChangeView('grid')}
+                className={`h-8 px-2.5 sm:px-3 text-xs font-bold rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+                  activeView === 'grid'
+                    ? 'bg-white text-[#C2410C] shadow-xs'
+                    : 'text-white/95 hover:text-white hover:bg-white/15'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                <span>Board</span>
+                <span
+                  className={`hidden sm:inline font-mono-tabular text-[0.68rem] font-bold ${
+                    activeView === 'grid' ? 'text-[#EA580C]/80' : 'text-white/80'
+                  }`}
+                >
+                  {allActiveTickets.length}
                 </span>
-              )}
-            </button>
+              </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => onChangeView('dashboard')}
-              className={`relative h-full px-2 sm:px-1 text-xs sm:text-[0.8125rem] font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                activeView === 'dashboard'
-                  ? 'border-blue-600 text-slate-950'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
-              }`}
+            {/* Card Group 2: Admin ENG -> PIC ENG (Bold Cobalt Blue Card) */}
+            <div
+              className="flex items-center gap-1 p-1 rounded-xl bg-[#1D6BFF] border border-[#1557D6] shadow-[0_3px_10px_rgba(29,107,255,0.28)] shrink-0"
+              role="group"
+              aria-label="Admin ENG ke PIC ENG"
             >
-              <BarChart3 className="w-3.5 h-3.5 shrink-0 opacity-75" />
-              <span>Dashboard</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => onChangeView('monitoring')}
+                className={`h-8 px-2.5 sm:px-3 text-xs font-bold rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+                  activeView === 'monitoring'
+                    ? 'bg-white text-[#1D6BFF] shadow-xs'
+                    : 'text-white/95 hover:text-white hover:bg-white/15'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span>Monitoring</span>
+                {monitoringPendingCount > 0 && (
+                  <span
+                    className={`font-mono-tabular text-[0.68rem] font-extrabold px-1.5 py-0.2 rounded ${
+                      activeView === 'monitoring'
+                        ? 'bg-[#EFF6FF] text-[#1D6BFF]'
+                        : 'bg-white/20 text-white'
+                    }`}
+                  >
+                    {monitoringPendingCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onChangeView('dashboard')}
+                className={`h-8 px-2.5 sm:px-3 text-xs font-bold rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+                  activeView === 'dashboard'
+                    ? 'bg-white text-[#1D6BFF] shadow-xs'
+                    : 'text-white/95 hover:text-white hover:bg-white/15'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+                <span>Dashboard</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onChangeView('pic_users')}
+                className={`h-8 px-2.5 sm:px-3 text-xs font-bold rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+                  activeView === 'pic_users'
+                    ? 'bg-white text-[#1D6BFF] shadow-xs'
+                    : 'text-white/95 hover:text-white hover:bg-white/15'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span>User PIC</span>
+                {activePicUsersCount > 0 && (
+                  <span
+                    className={`font-mono-tabular text-[0.68rem] font-bold ${
+                      activeView === 'pic_users' ? 'text-[#1D6BFF]/80' : 'text-white/80'
+                    }`}
+                  >
+                    {activePicUsersCount}
+                  </span>
+                )}
+              </button>
+            </div>
           </nav>
 
-          {/* Zone 3: Compact Search + Quiet Utilities */}
+          {/* Zone 3: Utilities */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => onOpenGlobalSearch('')}
               title="Cari global Assy, terminal, solusi lama (Ctrl+K)"
-              className="h-8 px-2.5 sm:px-3 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer inline-flex items-center gap-2 text-xs whitespace-nowrap shrink-0"
+              className="h-8 px-2.5 sm:px-3 rounded-lg bg-[#F8FAFD] hover:bg-[#EEF3FA] border border-[#D8E2F0] text-[#0B162C] transition-colors cursor-pointer inline-flex items-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              <Search className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">Cari...</span>
-              <kbd className="hidden lg:inline-flex items-center px-1 py-0.5 text-[0.62rem] font-mono-tabular font-semibold text-slate-400 bg-white border border-slate-200 rounded">
+              <Search className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+              <span className="hidden md:inline">Cari</span>
+              <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-semibold text-[#64748B] bg-white border border-[#D8E2F0] rounded">
                 Ctrl K
               </kbd>
             </button>
@@ -434,8 +574,8 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                 aria-label="Notifikasi Desktop"
                 className={`h-8 w-8 rounded-lg border cursor-pointer inline-flex items-center justify-center transition-colors shrink-0 ${
                   notificationPermission === 'granted' && desktopNotifEnabled
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-                    : 'bg-white border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+                    ? 'bg-[#059669] border-[#059669] text-white hover:bg-[#047857]'
+                    : 'bg-white border-[#D8E2F0] text-[#3B4B68] hover:bg-[#EEF3FA] hover:text-[#0B162C]'
                 }`}
               >
                 {notificationPermission === 'granted' && desktopNotifEnabled ? (
@@ -452,7 +592,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
               type="button"
               onClick={onSignOut}
               title="Keluar Portal Engineering"
-              className="h-8 px-2.5 text-xs font-semibold text-slate-600 hover:text-red-700 bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="h-8 px-2.5 text-xs font-semibold text-[#3B4B68] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#D8E2F0] hover:border-red-200 rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">Keluar</span>
@@ -462,7 +602,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
               variant="light"
               groups={headerUtilityGroups}
               ariaLabel="Menu Utilitas Engineering"
-              buttonClassName="h-8 w-8 bg-white border-slate-200 hover:bg-slate-50 rounded-lg"
+              buttonClassName="h-8 w-8 bg-white border-[#D8E2F0] hover:bg-[#EEF3FA] text-[#3B4B68] rounded-lg"
             />
           </div>
         </div>
@@ -478,12 +618,12 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
 
       {syncError && (
         <div className="bg-red-50 border-b border-red-200 px-4 sm:px-6 py-2 shrink-0">
-          <div className="w-full text-xs font-medium text-red-800 flex items-center justify-between gap-4">
+          <div className="w-full text-xs font-semibold text-[#991B1B] flex items-center justify-between gap-4">
             <span>Kendala sinkronisasi cloud: {syncError}</span>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="underline font-semibold cursor-pointer shrink-0"
+              className="underline font-bold cursor-pointer shrink-0"
             >
               Muat Ulang
             </button>
@@ -491,15 +631,15 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
         </div>
       )}
 
-      {/* SINGLE UNIFIED WORKSPACE TOOLBAR (MODE MAIL & MODE BOARD) */}
-      {activeView !== 'dashboard' && activeView !== 'monitoring' && (
+      {/* WORKSPACE TOOLBAR (MODE MAIL & MODE BOARD) */}
+      {activeView !== 'dashboard' && activeView !== 'monitoring' && activeView !== 'pic_users' && (
         <div className="glass-subbar shrink-0">
           <div className="w-full px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 flex-wrap">
             {activeView === 'mail' ? (
               <div className="flex items-center gap-3 flex-wrap flex-1 min-w-0">
-                {/* Folder Segmented Switch */}
+                {/* Midnight Navy Segmented Folder Switch */}
                 <div
-                  className="flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg overflow-x-auto shrink-0"
+                  className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 overflow-x-auto shrink-0"
                   role="tablist"
                   aria-label="Folder Pesan Engineering"
                 >
@@ -510,15 +650,19 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                     onClick={() => handleFolderTabClick('inbox')}
                     className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                       effectiveFolder === 'inbox'
-                        ? 'bg-white text-slate-950 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#0B162C] text-white shadow-xs'
+                        : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
                     }`}
                   >
-                    <Inbox className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                    <Inbox className="w-3.5 h-3.5 shrink-0 opacity-80" />
                     <span>Masuk</span>
                     <span
                       className={`font-mono-tabular text-[0.7rem] ${
-                        inboxUnreadCount > 0 ? 'font-bold text-blue-600' : 'text-slate-400'
+                        inboxUnreadCount > 0
+                          ? effectiveFolder === 'inbox'
+                            ? 'font-bold text-[#7DD3FC]'
+                            : 'font-bold text-[#1D6BFF]'
+                          : 'opacity-70'
                       }`}
                     >
                       {inboxUnreadCount > 0 ? `${inboxUnreadCount} baru` : inboxTotalCount}
@@ -532,13 +676,13 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                     onClick={() => handleFolderTabClick('outbox')}
                     className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                       effectiveFolder === 'outbox'
-                        ? 'bg-white text-slate-950 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#0B162C] text-white shadow-xs'
+                        : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
                     }`}
                   >
-                    <Send className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                    <Send className="w-3.5 h-3.5 shrink-0 opacity-80" />
                     <span>Keluar</span>
-                    <span className="font-mono-tabular text-[0.7rem] text-slate-400">
+                    <span className="font-mono-tabular text-[0.7rem] opacity-70">
                       {outboxTotalCount}
                     </span>
                   </button>
@@ -550,43 +694,20 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                     onClick={() => handleFolderTabClick('trash')}
                     className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                       effectiveFolder === 'trash'
-                        ? 'bg-white text-slate-950 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#0B162C] text-white shadow-xs'
+                        : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
                     }`}
                   >
-                    <Trash2 className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                    <Trash2 className="w-3.5 h-3.5 shrink-0 opacity-80" />
                     <span>Sampah</span>
-                    <span className="font-mono-tabular text-[0.7rem] text-slate-400">
+                    <span className="font-mono-tabular text-[0.7rem] opacity-70">
                       {trashTotalCount}
                     </span>
                   </button>
                 </div>
 
-                {/* Single Clean Inline Search & Category */}
-                <div className="relative flex-1 min-w-[180px] max-w-xs">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    ref={globalSearchRef}
-                    type="text"
-                    value={globalWorkspaceQuery}
-                    onChange={(e) => onGlobalQueryChange(e.target.value)}
-                    placeholder="Filter Assy, CCT, PIC... (/)"
-                    className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-900 focus:outline-none focus:bg-white focus:border-blue-500 transition-colors"
-                  />
-                  {globalWorkspaceQuery && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onGlobalQueryChange('');
-                        globalSearchRef.current?.focus();
-                      }}
-                      aria-label="Hapus pencarian"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-800 cursor-pointer p-0.5"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+                {/* Production Dept Filter */}
+                {renderDeptFilterTabs()}
 
                 {availableFolderTags.length > 0 && (
                   <select
@@ -594,7 +715,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                     aria-label="Filter Kategori"
                     value={selectedTagFilter}
                     onChange={(e) => onSelectTagFilter(e.target.value)}
-                    className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 cursor-pointer max-w-[180px] truncate"
+                    className="px-2.5 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#1D6BFF] cursor-pointer max-w-[210px] truncate"
                   >
                     <option value="ALL">Semua Kategori ({folderTotal})</option>
                     {availableFolderTags.map(({ tag, count }) => (
@@ -606,39 +727,16 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                 )}
               </div>
             ) : (
-              /* Shared Workspace Search & Category Filter (Mode Board) */
+              /* Mode Board: Dept Filter & Category */
               <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
-                <div className="relative flex-1 min-w-[200px] max-w-sm">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    ref={globalSearchRef}
-                    type="text"
-                    value={globalWorkspaceQuery}
-                    onChange={(e) => onGlobalQueryChange(e.target.value)}
-                    placeholder="Filter pesan aktif (Assy, CCT, PIC, isi)... (/)"
-                    className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-900 focus:outline-none focus:bg-white focus:border-blue-500 transition-colors"
-                  />
-                  {globalWorkspaceQuery && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onGlobalQueryChange('');
-                        globalSearchRef.current?.focus();
-                      }}
-                      aria-label="Hapus pencarian"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-800 cursor-pointer p-0.5"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+                {renderDeptFilterTabs()}
 
                 {availableGridTags.length > 0 && (
                   <select
                     aria-label="Filter Kategori Mode Board"
                     value={effectiveGridTag}
                     onChange={(e) => onSelectTagFilter(e.target.value)}
-                    className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 cursor-pointer max-w-[200px] truncate"
+                    className="px-2.5 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#1D6BFF] cursor-pointer max-w-[220px] truncate"
                   >
                     <option value="ALL">Semua Kategori ({allActiveTickets.length})</option>
                     {availableGridTags.map(({ tag, count }) => (
@@ -659,10 +757,10 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                   onClick={() =>
                     onPriorityFilterChange(priorityFilter === 'critical' ? 'all' : 'critical')
                   }
-                  className={`px-2.5 py-1.5 text-xs font-mono-tabular font-semibold rounded-lg border cursor-pointer transition-colors whitespace-nowrap ${
+                  className={`px-2.5 py-1.5 text-xs font-mono-tabular font-bold rounded-lg border cursor-pointer transition-colors whitespace-nowrap ${
                     priorityFilter === 'critical'
-                      ? 'bg-red-600 text-white border-red-600'
-                      : 'bg-white text-red-700 border-red-200 hover:bg-red-50'
+                      ? 'bg-[#DC2626] text-white border-[#DC2626]'
+                      : 'bg-red-50 text-[#DC2626] border-red-200 hover:bg-[#DC2626] hover:text-white'
                   }`}
                 >
                   {criticalCount} Kritis
@@ -687,7 +785,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                     onResetFilters();
                     onSelectTagFilter('ALL');
                   }}
-                  className="px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:underline cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1.5 text-xs font-semibold text-[#1D6BFF] hover:underline cursor-pointer whitespace-nowrap"
                 >
                   Reset
                 </button>
@@ -697,9 +795,9 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                 <button
                   type="button"
                   onClick={() => setHistoryModalOpen(true)}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="px-3 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                 >
-                  <Archive className="w-3.5 h-3.5 text-slate-500" />
+                  <Archive className="w-3.5 h-3.5 text-[#64748B]" />
                   <span>History</span>
                 </button>
               )}
@@ -714,9 +812,34 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
           isBoardViewportLocked ? 'xl:overflow-hidden' : ''
         }`}
       >
+        {(activeView === 'mail' || activeView === 'grid') && (
+          <div className="mb-3 shrink-0">
+            <GeneralSearchBar
+              ref={globalSearchRef}
+              value={globalWorkspaceQuery}
+              onChange={onGlobalQueryChange}
+              placeholder={
+                prodDeptFilter === 'all'
+                  ? 'Cari umum di semua departemen: No Assy, CCT, WP, PIC, kategori NG, atau isi pesan...'
+                  : `Cari umum di Dept ${prodDeptFilter}: No Assy, CCT, WP, PIC, kategori NG, atau isi pesan...`
+              }
+              ariaLabel="Pencarian umum Admin Engineering"
+              shortcutHint="/"
+              accent="blue"
+              resultHint={
+                globalWorkspaceQuery.trim()
+                  ? activeView === 'mail'
+                    ? `${folderTickets.length} pesan`
+                    : `${allActiveTickets.length} aktif`
+                  : undefined
+              }
+            />
+          </div>
+        )}
+
         {loading ? (
           <div className="flex flex-col flex-1">
-            <div className="h-[calc(100vh-142px)] min-h-[420px] glass-panel rounded-xl animate-pulse" />
+            <div className="h-[calc(100vh-196px)] min-h-[420px] glass-panel rounded-xl animate-pulse" />
           </div>
         ) : activeView === 'mail' ? (
           <div
@@ -728,8 +851,8 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
             <aside
               className={`glass-panel rounded-xl overflow-hidden flex-col min-w-0 ${
                 hasOpenRightPane
-                  ? 'hidden lg:flex w-full lg:w-[290px] xl:w-[320px] lg:shrink-0 lg:h-[calc(100vh-136px)] min-h-[420px]'
-                  : 'flex w-full h-[calc(100vh-136px)] min-h-[420px]'
+                  ? 'hidden lg:flex w-full lg:w-[290px] xl:w-[320px] lg:shrink-0 lg:h-[calc(100vh-196px)] min-h-[420px]'
+                  : 'flex w-full h-[calc(100vh-196px)] min-h-[420px]'
               }`}
             >
               <MailSidebarList
@@ -755,7 +878,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
 
             {/* RIGHT PANE: REVEALED MESSAGE DISPLAY */}
             {hasOpenRightPane && activeThreadTicket && (
-              <section className="glass-panel rounded-2xl overflow-hidden flex flex-col min-w-0 w-full lg:flex-1 min-h-[600px] lg:h-[calc(100vh-142px)] animate-modal-enter">
+              <section className="glass-panel rounded-xl overflow-hidden flex flex-col min-w-0 w-full lg:flex-1 min-h-[600px] lg:h-[calc(100vh-196px)] animate-modal-enter">
                 <MailThreadView
                   ticket={activeThreadTicket}
                   messages={activeThreadMessages}
@@ -780,6 +903,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
           <PhaseGridBoardView
             workspaceId={workspace?.id || allActiveTickets[0]?.workspaceId || ''}
             role="engineering"
+            prodDept={prodDeptFilter}
             tickets={allActiveTickets}
             nowMs={nowMs}
             selectedTicketId={activeThreadTicket?.id || null}
@@ -799,6 +923,9 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
             defaultAdminPic={defaultEngPic}
             photoCache={photoCache}
             submitting={submitting}
+            prodDeptFilter={prodDeptFilter}
+            deptCounts={deptCounts}
+            onProdDeptFilterChange={onProdDeptFilterChange}
             onEnsurePhoto={onEnsurePhoto}
             onZoomImage={onZoomImage}
             onSaveAffectedSections={onSaveAffectedSections}
@@ -806,12 +933,27 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
             onOpenTicketThread={onOpenTicket}
             onOpenEngValidationForTicket={onOpenEngValidationForTicket}
           />
+        ) : activeView === 'pic_users' ? (
+          <AdminPicUsersView
+            workspaceName={workspace?.name || 'Ruang Kerja Engineering'}
+            picUsers={picUsers}
+            tickets={allActiveTickets}
+            submitting={submitting}
+            onCreatePicUser={onCreatePicUser}
+            onUpdatePicUser={onUpdatePicUser}
+            onDeletePicUser={onDeletePicUser}
+            onShowToast={onShowToast}
+          />
         ) : (
           <EngineeringDashboardView
             workspaceName={workspace?.name || 'Ruang Kerja Engineering'}
             tickets={allActiveTickets}
+            picUsers={picUsers}
             nowMs={nowMs}
             dateRangeFilter={dateRangeFilter}
+            prodDeptFilter={prodDeptFilter}
+            deptCounts={deptCounts}
+            onProdDeptFilterChange={onProdDeptFilterChange}
             onDateRangeFilterChange={onDateRangeFilterChange}
             onOpenTicket={onOpenTicket}
             onOpenGlobalSearch={onOpenGlobalSearch}
@@ -823,7 +965,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
       {/* FLOATING THREAD DETAIL MODAL (WHEN OPENING A MESSAGE IN MODE GRID) */}
       {!loading && activeView === 'grid' && activeThreadTicket && (
         <div
-          className="fixed inset-0 z-60 bg-slate-950/45 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5"
+          className="fixed inset-0 z-60 bg-[#0B162C]/55 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-5"
           role="dialog"
           aria-modal="true"
           aria-label={`Detail Pesan ${activeThreadTicket.assyNo}`}
@@ -831,7 +973,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-6xl h-[90vh] max-h-[900px] min-h-[480px] glass-panel rounded-2xl overflow-hidden shadow-2xl border border-white/95 flex flex-col animate-modal-enter"
+            className="w-full max-w-6xl h-[90vh] max-h-[900px] min-h-[480px] endoc-modal-frame rounded-xl overflow-hidden flex flex-col animate-modal-enter"
           >
             <MailThreadView
               ticket={activeThreadTicket}

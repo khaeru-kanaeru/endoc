@@ -16,6 +16,7 @@ import {
   FALLBACK_TAG,
   formatAgingDuration,
   formatDateTime,
+  getDeptCategoryFlatList,
   PRIORITY_META,
   TAG_RULES,
 } from '../utils/ngflow';
@@ -133,7 +134,9 @@ export function ValidationModal({
     setEngSolution(ticket.engSolution || '');
     setCustomTag('');
     setTags(
-      ticket.tags && ticket.tags.length > 0 ? [...ticket.tags] : extractTagsFromText(ticket.rawText)
+      ticket.tags && ticket.tags.length > 0
+        ? [...ticket.tags]
+        : extractTagsFromText(ticket.rawText, ticket.prodDept)
     );
     setEngPhotoPreview(cachedEngPhoto);
     setEngPhotoChanged(false);
@@ -168,7 +171,7 @@ export function ValidationModal({
             if (isProdClarification) {
               setClarifyNewPhoto(compressed);
               setClarifyRemovePhoto(false);
-              onShowToast('Foto klarifikasi produksi siap dilampirkan.', 'success');
+              onShowToast('Foto klarifikasi Customer siap dilampirkan.', 'success');
             } else if (role === 'engineering' && engMode === 'solve') {
               setEngPhotoPreview(compressed);
               setEngPhotoChanged(true);
@@ -198,8 +201,13 @@ export function ValidationModal({
 
   const displayTags = tags.length > 0 ? tags : [FALLBACK_TAG];
   const primaryTag = displayTags[0];
-  const allPresetTags = [...TAG_RULES.map((r) => r.tag), FALLBACK_TAG];
-  const availablePresets = TAG_RULES.map((r) => r.tag).filter((t) => !displayTags.includes(t));
+  const deptPresetTags = ticket.prodDept
+    ? getDeptCategoryFlatList(ticket.prodDept).map((item) => item.value)
+    : [];
+  const allPresetTags = Array.from(
+    new Set([...deptPresetTags, ...TAG_RULES.map((r) => r.tag), FALLBACK_TAG])
+  );
+  const availablePresets = allPresetTags.filter((t) => t !== FALLBACK_TAG && !displayTags.includes(t));
   const priorityInfo = PRIORITY_META[ticket.priority];
   const aging = formatAgingDuration(ticket.reportedAtMs, nowMs);
 
@@ -265,7 +273,7 @@ export function ValidationModal({
     const cleanPic = engPic.trim();
     const cleanSolution = engSolution.trim();
     if (!cleanPic || !cleanSolution) {
-      onShowToast('Penjelasan/Solusi dan PIC Validator wajib diisi.', 'warning');
+      onShowToast('Penjelasan/Solusi dan nama Admin ENG wajib diisi.', 'warning');
       return;
     }
 
@@ -284,7 +292,7 @@ export function ValidationModal({
     const cleanPic = engPic.trim();
     const cleanNote = revisionNote.trim();
     if (!cleanPic || !cleanNote) {
-      onShowToast('PIC Engineering dan catatan pertanyaan ke Produksi wajib diisi.', 'warning');
+      onShowToast('Nama Admin ENG dan catatan pertanyaan ke Customer wajib diisi.', 'warning');
       return;
     }
 
@@ -304,7 +312,7 @@ export function ValidationModal({
       return;
     }
 
-    const updatedTags = extractTagsFromText(`${cleanRaw} ${cleanReply}`);
+    const updatedTags = extractTagsFromText(`${cleanRaw} ${cleanReply}`, ticket.prodDept);
     await onSubmitClarification({
       ticketId: ticket.id,
       rawText: cleanRaw.slice(0, 2000),
@@ -333,14 +341,24 @@ export function ValidationModal({
       }}
     >
       <div className="bg-white border border-slate-200 rounded-xl max-w-[1000px] w-full overflow-hidden shadow-xl animate-modal-enter my-auto">
-        {/* Clean Header */}
-        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-4">
+        {/* Context-Colored Floating Modal Header */}
+        <div
+          className={`px-5 py-3.5 text-white flex items-center justify-between gap-4 border-b ${
+            ticket.status === 'solved'
+              ? 'bg-gradient-to-r from-[#065F46] via-[#059669] to-[#10B981] border-[#047857]/30'
+              : role === 'produksi'
+                ? 'bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] border-[#C2410C]/30'
+                : 'bg-gradient-to-r from-[#0B162C] via-[#153166] to-[#1D6BFF] border-[#0B162C]/30'
+          }`}
+        >
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h2 id="valModalTitle" className="text-base font-bold text-slate-900">
+            <h2 id="valModalTitle" className="text-base font-extrabold text-white">
               {modalHeading}
             </h2>
-            <TicketStatusMarker status={ticket.status} />
-            <span className="font-mono-tabular text-xs font-semibold text-slate-700">
+            <span className="bg-white/95 rounded-md px-1.5 py-0.5 inline-flex items-center shadow-2xs">
+              <TicketStatusMarker status={ticket.status} compact />
+            </span>
+            <span className="font-mono-tabular text-xs sm:text-sm font-bold text-white/95">
               {ticket.assyNo} · {ticket.cctNo}
               {ticket.wpNo ? ` · WP ${ticket.wpNo}` : ''}
             </span>
@@ -350,7 +368,7 @@ export function ValidationModal({
             onClick={onClose}
             disabled={submitting}
             aria-label="Tutup"
-            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded-lg cursor-pointer transition-colors"
+            className="p-1.5 text-white bg-white/15 border border-white/25 hover:bg-white hover:text-[#0B162C] rounded-lg cursor-pointer transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -362,7 +380,7 @@ export function ValidationModal({
           <div className="p-5 bg-slate-50/55 flex flex-col gap-4">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="text-xs font-bold text-orange-700 uppercase tracking-wide">
-                Keluhan Produksi
+                Keluhan Customer
               </span>
               <div className="flex items-center gap-1.5 text-xs text-slate-500 font-mono-tabular">
                 <span className={`font-bold ${priorityInfo.textClass}`}>
@@ -402,15 +420,15 @@ export function ValidationModal({
                   <img
                     src={cachedProdPhoto}
                     referrerPolicy="no-referrer"
-                    alt="Lampiran Foto Produksi"
+                    alt="Lampiran Foto Customer"
                     onClick={() =>
-                      onZoomImage(cachedProdPhoto, `Lampiran Foto Produksi (${ticket.assyNo})`)
+                      onZoomImage(cachedProdPhoto, `Lampiran Foto Customer (${ticket.assyNo})`)
                     }
                     className="max-w-full max-h-[260px] object-contain rounded-lg border border-slate-200 cursor-zoom-in bg-slate-950"
                   />
                 ) : (
                   <div className="p-3 bg-white border border-slate-200 rounded-lg text-xs text-slate-500">
-                    Memuat lampiran foto produksi...
+                    Memuat lampiran foto Customer...
                   </div>
                 )}
               </div>
@@ -431,7 +449,7 @@ export function ValidationModal({
 
                 {ticket.revisionReply && (
                   <div className="p-3 bg-white border border-slate-200 rounded-lg text-xs space-y-1">
-                    <div className="font-bold text-slate-900">Klarifikasi Produksi</div>
+                    <div className="font-bold text-slate-900">Klarifikasi Customer</div>
                     <p className="text-slate-800 whitespace-pre-wrap">{ticket.revisionReply}</p>
                   </div>
                 )}
@@ -524,7 +542,7 @@ export function ValidationModal({
               /* Production Clarification Form (need_info -> pending) */
               <form onSubmit={handleClarificationSubmit} className="space-y-3.5 flex-1 flex flex-col">
                 <div className="text-xs font-bold text-amber-800 uppercase tracking-wide">
-                  Klarifikasi Produksi
+                  Klarifikasi Customer
                 </div>
 
                 <div>
@@ -664,7 +682,7 @@ export function ValidationModal({
               <form onSubmit={handleRevisionSubmit} className="space-y-4 flex-1 flex flex-col">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-amber-800 uppercase tracking-wide">
-                    Minta Info / Revisi ke Produksi
+                    Minta Info / Revisi ke Customer
                   </span>
                   <button
                     type="button"
@@ -699,7 +717,7 @@ export function ValidationModal({
                     htmlFor="revEngPic"
                     className="block text-xs font-bold text-slate-900 mb-1"
                   >
-                    PIC Engineering <span className="text-red-600">*</span>
+                    Admin ENG <span className="text-red-600">*</span>
                   </label>
                   <input
                     id="revEngPic"
@@ -848,7 +866,7 @@ export function ValidationModal({
                       htmlFor="inputEngPic"
                       className="block text-xs font-semibold text-slate-700 mb-1"
                     >
-                      PIC Validator <span className="text-red-600">*</span>
+                      Admin ENG <span className="text-red-600">*</span>
                     </label>
                     <input
                       id="inputEngPic"

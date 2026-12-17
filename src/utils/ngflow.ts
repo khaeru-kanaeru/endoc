@@ -4,6 +4,8 @@ import {
   DraftItem,
   ENG_SECTION_IDS,
   EngSectionId,
+  PROD_DEPTS,
+  ProdDept,
   Role,
   SectionTaskState,
   ThreadMessage,
@@ -13,6 +15,219 @@ import {
 } from '../types/ngflow';
 
 export const FALLBACK_TAG = 'Lainnya / Perlu Review';
+
+export const PROD_DEPT_META: Record<
+  ProdDept,
+  {
+    id: ProdDept;
+    code: string;
+    fullName: string;
+    description: string;
+    accentClass: string;
+    dotClass: string;
+  }
+> = {
+  PP: {
+    id: 'PP',
+    code: 'PP',
+    fullName: 'Pre-Processing (PP)',
+    description: 'Cutting, crimping, stripping, wire prep & dokumen pra-proses.',
+    accentClass: 'text-[#0284C7]',
+    dotClass: 'bg-[#0284C7]',
+  },
+  HA: {
+    id: 'HA',
+    code: 'HA',
+    fullName: 'Housing & Assembling (HA)',
+    description: 'Insert terminal housing, konektor, assembling jig & routing branch.',
+    accentClass: 'text-[#EA580C]',
+    dotClass: 'bg-[#EA580C]',
+  },
+  VCFP: {
+    id: 'VCFP',
+    code: 'VCFP',
+    fullName: 'Visual Check & Final Process (VCFP)',
+    description: 'Drawing visual, Job Station ACC (JSAcc) & Job Station Final (JSFin).',
+    accentClass: 'text-[#4338CA]',
+    dotClass: 'bg-[#4338CA]',
+  },
+};
+
+export function isValidProdDept(value: unknown): value is ProdDept {
+  return typeof value === 'string' && (PROD_DEPTS as readonly string[]).includes(value);
+}
+
+export interface DeptNgCategoryItem {
+  value: string;
+  label: string;
+  keywords: string[];
+}
+
+export interface DeptNgCategoryGroup {
+  group: string;
+  items: DeptNgCategoryItem[];
+}
+
+export const PROD_DEPT_NG_CATEGORIES: Record<ProdDept, DeptNgCategoryGroup[]> = {
+  PP: [
+    {
+      group: 'PREPARATION',
+      items: [
+        {
+          value: 'PREPARATION: Salah cutting length',
+          label: 'Salah cutting length',
+          keywords: ['cutting length', 'cutting', 'panjang potong', 'potong', 'kependekan', 'kepanjangan', 'pjg'],
+        },
+        {
+          value: 'PREPARATION: Salah color',
+          label: 'Salah color',
+          keywords: ['color', 'warna'],
+        },
+        {
+          value: 'PREPARATION: Salah kind',
+          label: 'Salah kind',
+          keywords: ['kind', 'jenis wire', 'jenis kabel', 'jenis material'],
+        },
+        {
+          value: 'PREPARATION: Salah size',
+          label: 'Salah size',
+          keywords: ['size', 'ukuran wire', 'ukuran kabel'],
+        },
+        {
+          value: 'PREPARATION: Salah initial joint',
+          label: 'Salah initial joint',
+          keywords: ['initial joint', 'joint', 'splice', 'sambungan'],
+        },
+        {
+          value: 'PREPARATION: Salah terminal',
+          label: 'Salah terminal',
+          keywords: ['terminal', 'pin'],
+        },
+        {
+          value: 'PREPARATION: Salah seal',
+          label: 'Salah seal',
+          keywords: ['seal', 'karet seal'],
+        },
+        {
+          value: 'PREPARATION: Salah std CHC/CHI',
+          label: 'Salah std CHC/CHI',
+          keywords: ['chc/chi', 'chc', 'chi', 'std chc', 'std chi', 'crimp', 'crimping'],
+        },
+        {
+          value: 'PREPARATION: Salah/kurang accecories',
+          label: 'Salah/kurang accecories',
+          keywords: ['accecories', 'accessories', 'aksesoris'],
+        },
+        {
+          value: 'PREPARATION: Salah/kurang tube',
+          label: 'Salah/kurang tube',
+          keywords: ['tube', 'selongsong', 'vo tube'],
+        },
+        {
+          value: 'PREPARATION: Salah/kurang twist',
+          label: 'Salah/kurang twist',
+          keywords: ['twist', 'pilinan'],
+        },
+        {
+          value: 'PREPARATION: Tidak ada keterangan S-D',
+          label: 'Tidak ada keterangan S-D',
+          keywords: ['s-d', 'keterangan s-d', 'sd'],
+        },
+        {
+          value: 'PREPARATION: Tidak ada keterangan J-D',
+          label: 'Tidak ada keterangan J-D',
+          keywords: ['j-d', 'keterangan j-d', 'jd'],
+        },
+      ],
+    },
+  ],
+  HA: [
+    {
+      group: 'Housing',
+      items: [
+        { value: 'Housing: Salah arah terminal', label: 'Salah arah terminal', keywords: ['arah terminal', 'terminal terbalik', 'arah pin'] },
+        { value: 'Housing: Salah color', label: 'Salah color', keywords: ['salah color', 'salah warna kabel', 'color'] },
+        { value: 'Housing: Salah size', label: 'Salah size', keywords: ['salah size', 'size', 'ukuran kabel'] },
+        { value: 'Housing: Salah cct', label: 'Salah cct', keywords: ['salah cct', 'cct'] },
+        { value: 'Housing: Salah from/to', label: 'Salah from/to', keywords: ['from/to', 'from to', 'dari ke'] },
+        { value: 'Housing: Salah part connector', label: 'Salah part connector', keywords: ['part connector', 'part konektor', 'salah connector'] },
+        { value: 'Housing: Salah foto connector', label: 'Salah foto connector', keywords: ['foto connector', 'foto konektor', 'gambar konektor'] },
+        { value: 'Housing: Salah tamplate connector', label: 'Salah tamplate connector', keywords: ['tamplate connector', 'template connector', 'tamplate', 'template'] },
+        { value: 'Housing: Salah initial terminal', label: 'Salah initial terminal', keywords: ['initial terminal', 'inisial terminal', 'initial'] },
+        { value: 'Housing: Salah warna connector', label: 'Salah warna connector', keywords: ['warna connector', 'warna konektor', 'warna housing'] },
+        { value: 'Housing: Salah dummy plug', label: 'Salah dummy plug', keywords: ['dummy plug', 'dummy'] },
+        { value: 'Housing: Perbedaan dengan drawing jig', label: 'Perbedaan dengan drawing jig', keywords: ['drawing jig', 'beda jig', 'dwg jig'] },
+      ],
+    },
+    {
+      group: 'ASSEMBLING',
+      items: [
+        { value: 'ASSEMBLING: Salah dimensi', label: 'Salah dimensi', keywords: ['dimensi', 'ukuran panjang', 'jarak'] },
+        { value: 'ASSEMBLING: Salah diameter cot', label: 'Salah diameter cot', keywords: ['diameter cot', 'cot'] },
+        { value: 'ASSEMBLING: Salah tape', label: 'Salah tape', keywords: ['salah tape', 'tape', 'taping'] },
+        { value: 'ASSEMBLING: Salah pengukuran', label: 'Salah pengukuran', keywords: ['pengukuran', 'ukur'] },
+        { value: 'ASSEMBLING: Salah spot color', label: 'Salah spot color', keywords: ['spot color', 'spot'] },
+        { value: 'ASSEMBLING: Salah jenis corugate', label: 'Salah jenis corugate', keywords: ['corugate', 'corrugate', 'corrugated', 'vo'] },
+        { value: 'ASSEMBLING: Salah perlakuan tape', label: 'Salah perlakuan tape', keywords: ['perlakuan tape', 'lilitan tape', 'cara tape'] },
+        { value: 'ASSEMBLING: Salah marker', label: 'Salah marker', keywords: ['marker', 'marking'] },
+        { value: 'ASSEMBLING: Salah arah branch/trunk', label: 'Salah arah branch/trunk', keywords: ['branch/trunk', 'branch', 'trunk', 'cabang'] },
+        { value: 'ASSEMBLING: Salah titik joint', label: 'Salah titik joint', keywords: ['titik joint', 'joint', 'splice'] },
+        { value: 'ASSEMBLING: Salah 3D', label: 'Salah 3D', keywords: ['3d', 'gambar 3d'] },
+        { value: 'ASSEMBLING: Perbedaan dengan drawing visual', label: 'Perbedaan dengan drawing visual', keywords: ['drawing visual', 'dwg visual', 'beda visual'] },
+        { value: 'ASSEMBLING: Perbedaan dengan drawing housing', label: 'Perbedaan dengan drawing housing', keywords: ['drawing housing', 'dwg housing', 'beda housing'] },
+      ],
+    },
+  ],
+  VCFP: [
+    {
+      group: 'DRAWING VISUAL',
+      items: [
+        { value: 'DRAWING VISUAL: Salah dimensi', label: 'Salah dimensi', keywords: ['dimensi', 'jarak'] },
+        { value: 'DRAWING VISUAL: Salah diameter cot', label: 'Salah diameter cot', keywords: ['diameter cot', 'cot'] },
+        { value: 'DRAWING VISUAL: Salah tape', label: 'Salah tape', keywords: ['salah tape', 'tape', 'taping'] },
+        { value: 'DRAWING VISUAL: Salah pengukuran', label: 'Salah pengukuran', keywords: ['pengukuran', 'ukur'] },
+        { value: 'DRAWING VISUAL: Salah spot color', label: 'Salah spot color', keywords: ['spot color', 'spot'] },
+        { value: 'DRAWING VISUAL: Salah jenis corugate', label: 'Salah jenis corugate', keywords: ['corugate', 'corrugate', 'corrugated'] },
+        { value: 'DRAWING VISUAL: Salah perlakuan tape', label: 'Salah perlakuan tape', keywords: ['perlakuan tape', 'lilitan'] },
+        { value: 'DRAWING VISUAL: Salah marker', label: 'Salah marker', keywords: ['marker', 'marking'] },
+        { value: 'DRAWING VISUAL: Salah arah branch/trunk', label: 'Salah arah branch/trunk', keywords: ['branch/trunk', 'branch', 'trunk', 'cabang'] },
+        { value: 'DRAWING VISUAL: Salah titik joint', label: 'Salah titik joint', keywords: ['titik joint', 'joint', 'splice'] },
+        { value: 'DRAWING VISUAL: Perbedaan dengan drawing jig', label: 'Perbedaan dengan drawing jig', keywords: ['drawing jig', 'dwg jig'] },
+        { value: 'DRAWING VISUAL: Salah 3D', label: 'Salah 3D', keywords: ['3d'] },
+        { value: 'DRAWING VISUAL: Salah perlakuan solder', label: 'Salah perlakuan solder', keywords: ['solder', 'perlakuan solder'] },
+        { value: 'DRAWING VISUAL: Salah pasang cover', label: 'Salah pasang cover', keywords: ['pasang cover', 'cover'] },
+        { value: 'DRAWING VISUAL: Perbedaan posisi NP/BARCODE', label: 'Perbedaan posisi NP/BARCODE', keywords: ['np/barcode', 'barcode', 'posisi np', 'label'] },
+      ],
+    },
+    {
+      group: 'JSAcc',
+      items: [
+        { value: 'JSAcc: Salah retainer', label: 'Salah retainer', keywords: ['retainer'] },
+        { value: 'JSAcc: Salah dummy plug', label: 'Salah dummy plug', keywords: ['dummy plug', 'dummy'] },
+        { value: 'JSAcc: Salah joint connector', label: 'Salah joint connector', keywords: ['joint connector', 'joint konektor'] },
+        { value: 'JSAcc: Salah foto', label: 'Salah foto', keywords: ['salah foto', 'foto'] },
+        { value: 'JSAcc: Salah drawing', label: 'Salah drawing', keywords: ['salah drawing', 'drawing', 'dwg'] },
+        { value: 'JSAcc: Salah part', label: 'Salah part', keywords: ['salah part', 'part'] },
+        { value: 'JSAcc: Kurang point', label: 'Kurang point', keywords: ['kurang point', 'point'] },
+        { value: 'JSAcc: Lebih/kurang Retainer & Dummy Plug', label: 'Lebih/kurang Retainer & Dummy Plug', keywords: ['lebih/kurang retainer', 'retainer & dummy', 'lebih retainer', 'kurang retainer'] },
+      ],
+    },
+    {
+      group: 'JSFin',
+      items: [
+        { value: 'JSFin: Salah foto', label: 'Salah foto', keywords: ['jsfin foto', 'foto final'] },
+        { value: 'JSFin: Salah drawing', label: 'Salah drawing', keywords: ['jsfin drawing', 'drawing final'] },
+        { value: 'JSFin: Kurang point', label: 'Kurang point', keywords: ['jsfin point', 'kurang point final'] },
+        { value: 'JSFin: Salah Pemakaian Tape', label: 'Salah Pemakaian Tape', keywords: ['pemakaian tape', 'pakai tape'] },
+        { value: 'JSFin: Kurang penambahan Detail', label: 'Kurang penambahan Detail', keywords: ['penambahan detail', 'kurang detail', 'detail'] },
+      ],
+    },
+  ],
+};
+
+export function getDeptCategoryFlatList(prodDept: ProdDept): DeptNgCategoryItem[] {
+  return PROD_DEPT_NG_CATEGORIES[prodDept].flatMap((g) => g.items);
+}
 
 export interface TagRule {
   tag: string;
@@ -215,9 +430,30 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function extractTagsFromText(rawText: string): string[] {
+export function extractTagsFromText(rawText: string, prodDept?: ProdDept): string[] {
   const norm = ' ' + normalizeText(rawText) + ' ';
   const matchedTags: string[] = [];
+
+  if (prodDept && PROD_DEPT_NG_CATEGORIES[prodDept]) {
+    const deptItems = getDeptCategoryFlatList(prodDept);
+    deptItems.forEach((item) => {
+      const isMatch = item.keywords.some((kw) => {
+        const kwNorm = normalizeText(kw);
+        if (!kwNorm) return false;
+        if (kwNorm.length <= 3) {
+          const regex = new RegExp(`(?:^|\\s|\\-|\\/)${escapeRegex(kwNorm)}(?:$|\\s|\\-|\\/)`, 'i');
+          return regex.test(norm);
+        }
+        return norm.includes(kwNorm);
+      });
+      if (isMatch && !matchedTags.includes(item.value)) {
+        matchedTags.push(item.value);
+      }
+    });
+    if (matchedTags.length > 0) {
+      return matchedTags.slice(0, 6);
+    }
+  }
 
   TAG_RULES.forEach((rule) => {
     const isMatch = rule.keywords.some((kw) => {
@@ -249,7 +485,7 @@ export function summarizeComplaintTitle(rawText: string | null | undefined, fall
     .trim();
 
   if (!cleaned) {
-    return fallbackTag || 'Keluhan NG Produksi';
+    return fallbackTag || 'Keluhan NG Customer';
   }
 
   // Take primary sentence or clause before period/semicolon/comma
@@ -309,6 +545,7 @@ export function matchesSmartQuery(ticket: Ticket, query: string): boolean {
 
   const combinedField = normalizeText(
     [
+      ticket.prodDept || '',
       ticket.assyNo,
       ticket.cctNo,
       ticket.wpNo || '',
@@ -521,6 +758,9 @@ export function formatPhaseDelta(
 
 export const DEFAULT_WORKSPACE_ID = 'WS-NGFLOW-LINE01';
 export const DEFAULT_PROD_CODE = '102030';
+export const DEFAULT_PROD_PP_CODE = '102031';
+export const DEFAULT_PROD_HA_CODE = '102032';
+export const DEFAULT_PROD_VCFP_CODE = '102033';
 export const DEFAULT_ENG_CODE = '405060';
 export const DEFAULT_PIC_ENG_CODE = '708090';
 
@@ -544,12 +784,6 @@ export const ENG_SECTION_META: Record<
     label: 'WOS',
     shortTag: 'Work Sheet',
     description: 'Work Operation Sheet & standar urutan proses',
-  },
-  PPCS: {
-    id: 'PPCS',
-    label: 'PPCS',
-    shortTag: 'Process Plan',
-    description: 'Process Plan & Control Sheet inspeksi lini',
   },
   JointDrawing: {
     id: 'JointDrawing',
@@ -671,11 +905,119 @@ export function computeAssyGroupMonitoringStatus(
 export function getRoleDisplayLabel(role: Role): string {
   if (role === 'engineering') return 'Admin ENG';
   if (role === 'pic_eng') return 'PIC ENG';
-  return 'Produksi';
+  return 'Customer';
+}
+
+const SECTION_PARENTHETICAL_RE =
+  /\s*\((?:pic\b|mp\b|section\b|sec\b|eng\b|wos\b|ppcs\b|part\s*list\b|joint\s*drawing\b|housing\s*drawing\b|jig\s*drawing\b|drawing\s*visual\b|job\s*station)[^)]*\)/gi;
+
+const LEADING_ROLE_PREFIX_RE = /^(?:pic|mp)\s*[:.-]?\s+(?=[a-z0-9])/i;
+
+function stripMpNameNoise(raw: string | null | undefined): string {
+  if (!raw) return '';
+  let text = raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(SECTION_PARENTHETICAL_RE, ' ')
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim();
+
+  text = text.replace(LEADING_ROLE_PREFIX_RE, '');
+  // Normalize glued initials like "M.Rizki" -> "M. Rizki"
+  text = text.replace(/([a-zA-Z])\.([a-zA-Z])/g, '$1. $2');
+  // Replace underscores & stray separators with spaces
+  text = text.replace(/[_/|,;:]+/g, ' ');
+  // Strip stray leading/trailing dashes or dots (keeping single-letter initial dots like "M.")
+  text = text.replace(/^[-.\s]+/, '').replace(/[-\s]+$/, '');
+  text = text.replace(/\s{2,}/g, ' ').trim();
+  return text;
+}
+
+/**
+ * Produces a canonical comparison key for an MP / PIC ENG name so that
+ * casing ("BUDI", "budi", "Budi"), extra spaces, dots/punctuation, or
+ * role/section suffixes ("Budi (PIC WOS)") all resolve to the same person.
+ */
+export function normalizeMpNameKey(raw: string | null | undefined): string {
+  const cleaned = stripMpNameNoise(raw);
+  if (!cleaned) return '';
+  return cleaned
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function titleCaseToken(token: string): string {
+  if (!token) return '';
+  // Remove trailing dot for regular words (length > 2) like "Budi." -> "Budi"
+  let cleanToken = token;
+  if (cleanToken.length > 2 && cleanToken.endsWith('.')) {
+    cleanToken = cleanToken.replace(/\.+$/, '');
+  }
+  return cleanToken
+    .split('-')
+    .map((part) =>
+      part
+        .split("'")
+        .map((seg) => (seg ? seg.charAt(0).toUpperCase() + seg.slice(1).toLowerCase() : ''))
+        .join("'")
+    )
+    .join('-');
+}
+
+/**
+ * Formats an MP / PIC ENG name into consistent Title Case without redundant
+ * spaces or role suffixes (e.g. "BUDI  SANTOSO" -> "Budi Santoso").
+ */
+export function formatCanonicalMpName(raw: string | null | undefined): string {
+  const cleaned = stripMpNameNoise(raw);
+  if (!cleaned) return '';
+  return cleaned
+    .split(' ')
+    .map(titleCaseToken)
+    .filter(Boolean)
+    .join(' ');
+}
+
+/**
+ * Extracts a sorted, deduplicated list of canonical PIC ENG / MP names
+ * observed across workspace tickets (used for autocomplete and filters).
+ */
+export function extractCanonicalPicEngNames(tickets: Ticket[]): string[] {
+  const map = new Map<string, string>();
+  for (const t of tickets) {
+    if (!t.sectionStates) continue;
+    for (const sec of ENG_SECTION_IDS) {
+      const st = t.sectionStates[sec];
+      if (!st?.picName) continue;
+      const key = normalizeMpNameKey(st.picName);
+      if (!key) continue;
+      if (!map.has(key)) {
+        map.set(key, formatCanonicalMpName(st.picName));
+      }
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'id'));
 }
 
 export function generateSixDigitPin(): string {
   return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+export function generateFourDigitUserCode(existingCodes?: Iterable<string>): string {
+  const taken = new Set<string>(existingCodes ? Array.from(existingCodes) : []);
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const candidate = String(Math.floor(1000 + Math.random() * 9000));
+    if (!taken.has(candidate)) return candidate;
+  }
+  // Fallback sequential scan across 4-digit range 0000-9999 if almost saturated
+  for (let n = 1000; n <= 9999; n++) {
+    const candidate = String(n);
+    if (!taken.has(candidate)) return candidate;
+  }
+  return String(Math.floor(Math.random() * 10000)).padStart(4, '0');
 }
 
 export function generateWorkspaceId(): string {

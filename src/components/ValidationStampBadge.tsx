@@ -84,7 +84,7 @@ export function ValidationStampBadge({
           PERLU INFO LANJUTAN
         </span>
         <span className="text-[0.52rem] sm:text-[0.58rem] font-extrabold uppercase tracking-[0.18em] leading-none mt-1.5">
-          KLARIFIKASI PRODUKSI
+          KLARIFIKASI CUSTOMER
         </span>
       </div>
     </div>

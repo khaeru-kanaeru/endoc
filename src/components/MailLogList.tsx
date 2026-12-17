@@ -7,6 +7,8 @@ import {
   ExternalLink,
   Image as ImageIcon,
   Inbox,
+  Mail,
+  MailOpen,
   MessageSquare,
   Plus,
   Send,
@@ -244,9 +246,9 @@ export function MailLogList({
                 className={`transition-colors ${
                   isUnread
                     ? role === 'engineering'
-                      ? 'bg-blue-50/35 hover:bg-blue-50/60'
-                      : 'bg-orange-50/35 hover:bg-orange-50/60'
-                    : 'bg-white hover:bg-slate-50/80'
+                      ? 'bg-[#E9F2FF] hover:bg-[#DCEBFF]'
+                      : 'bg-[#FFF0E2] hover:bg-[#FFE3C7]'
+                    : 'bg-[#F8FAFC] hover:bg-[#EDF2F7]'
                 }`}
               >
                 {/* Primary 1-line Email Log Row */}
@@ -278,14 +280,24 @@ export function MailLogList({
                         )}
                       </button>
 
-                      {/* Mobile From + Status */}
+                      {/* Mobile From + Status + Read/Unread */}
                       <div className="flex lg:hidden items-center gap-2 min-w-0">
                         <span
                           className={`w-2.5 h-2.5 rounded-[3px] shrink-0 ${statusDotColor}`}
                         />
+                        {isInbox &&
+                          (isUnread ? (
+                            <Mail
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                role === 'engineering' ? 'text-blue-700' : 'text-orange-600'
+                              }`}
+                            />
+                          ) : (
+                            <MailOpen className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                          ))}
                         <span
                           className={`text-sm truncate ${
-                            isUnread ? 'font-extrabold text-slate-950' : 'font-semibold text-slate-800'
+                            isUnread ? 'font-extrabold text-slate-950' : 'font-normal text-slate-600'
                           }`}
                         >
                           {partyDisplay}
@@ -313,8 +325,8 @@ export function MailLogList({
                     </div>
                   </div>
 
-                  {/* Col 2 (Desktop): Status Square + From/To */}
-                  <div className="hidden lg:flex items-center gap-2.5 min-w-0">
+                  {/* Col 2 (Desktop): Status Square + Read/Unread + From/To */}
+                  <div className="hidden lg:flex items-center gap-2 min-w-0">
                     <span
                       className={`w-2.5 h-2.5 rounded-[3px] shrink-0 ${statusDotColor}`}
                       title={
@@ -325,9 +337,23 @@ export function MailLogList({
                             : 'Belum Solved'
                       }
                     />
+                    {isInbox &&
+                      (isUnread ? (
+                        <Mail
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            role === 'engineering' ? 'text-blue-700' : 'text-orange-600'
+                          }`}
+                          aria-label="Belum dibaca"
+                        />
+                      ) : (
+                        <MailOpen
+                          className="w-3.5 h-3.5 shrink-0 text-slate-400"
+                          aria-label="Sudah dibaca"
+                        />
+                      ))}
                     <span
                       className={`text-sm truncate ${
-                        isUnread ? 'font-extrabold text-slate-950' : 'font-medium text-slate-700'
+                        isUnread ? 'font-extrabold text-slate-950' : 'font-normal text-slate-600'
                       }`}
                     >
                       {partyDisplay}
@@ -338,19 +364,27 @@ export function MailLogList({
                   <div className="pl-7 lg:pl-0 flex items-center flex-wrap gap-x-1.5 gap-y-0.5 min-w-0">
                     <span
                       className={`font-mono-tabular text-sm ${
-                        isUnread ? 'font-extrabold text-slate-950' : 'font-bold text-slate-900'
+                        isUnread ? 'font-extrabold text-slate-950' : 'font-semibold text-slate-600'
                       }`}
                     >
                       {ticket.assyNo}
                     </span>
                     <span className="text-slate-300">·</span>
-                    <span className="font-mono-tabular text-xs font-semibold text-slate-700">
+                    <span
+                      className={`font-mono-tabular text-xs ${
+                        isUnread ? 'font-bold text-slate-800' : 'font-normal text-slate-500'
+                      }`}
+                    >
                       {ticket.cctNo}
                     </span>
                     {ticket.wpNo && (
                       <>
                         <span className="text-slate-300">·</span>
-                        <span className="font-mono-tabular text-xs font-semibold text-blue-700">
+                        <span
+                          className={`font-mono-tabular text-xs font-semibold ${
+                            isUnread ? 'text-blue-700' : 'text-blue-700/75'
+                          }`}
+                        >
                           WP {ticket.wpNo}
                         </span>
                       </>
@@ -381,7 +415,15 @@ export function MailLogList({
 
                   {/* Col 5: Waktu (+ Aging if not solved) */}
                   <div className="pl-7 lg:pl-0 flex lg:flex-col lg:items-start items-center gap-x-2 gap-y-0.5 text-xs font-mono-tabular">
-                    <span className={isUnread ? 'font-bold text-slate-900' : 'text-slate-600'}>
+                    <span
+                      className={
+                        isUnread
+                          ? role === 'engineering'
+                            ? 'font-extrabold text-blue-700'
+                            : 'font-extrabold text-orange-700'
+                          : 'font-normal text-slate-400'
+                      }
+                    >
                       {formatDateTime(ticket.lastMessageAtMs)}
                     </span>
                     {!isSolved && (

@@ -2,7 +2,7 @@ export type Role = 'produksi' | 'engineering' | 'pic_eng';
 
 export type ThreadParticipantRole = 'produksi' | 'engineering';
 
-export type ActiveView = 'mail' | 'grid' | 'monitoring' | 'dashboard';
+export type ActiveView = 'mail' | 'grid' | 'monitoring' | 'dashboard' | 'pic_users';
 
 export type MailFolder = 'inbox' | 'outbox' | 'drafts' | 'trash';
 
@@ -16,10 +16,13 @@ export type QueueStatusFilter = 'all' | 'pending' | 'need_info';
 
 export type ThreadMessageKind = 'report' | 'reply' | 'need_info' | 'solution';
 
+export const PROD_DEPTS = ['PP', 'HA', 'VCFP'] as const;
+
+export type ProdDept = (typeof PROD_DEPTS)[number];
+
 export const ENG_SECTION_IDS = [
   'Part List',
   'WOS',
-  'PPCS',
   'JointDrawing',
   'HousingDrawing',
   'JigDrawing',
@@ -37,6 +40,7 @@ export type AdminMonitoringStatus = 'open' | 'on_progress' | 'close' | 'pending'
 export interface SectionTaskState {
   status: SectionTaskStatus;
   picName: string;
+  picUserId?: string;
   note: string;
   pendingReason: string;
   hasEvidence: boolean;
@@ -45,10 +49,25 @@ export interface SectionTaskState {
   closedAtMs: number | null;
 }
 
+export interface PicEngUser {
+  id: string;
+  workspaceId: string;
+  name: string;
+  nameKey: string;
+  userCode: string;
+  defaultSection: EngSectionId | '';
+  active: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
 export interface Workspace {
   id: string;
   name: string;
   prodCode: string;
+  prodCodePP?: string;
+  prodCodeHA?: string;
+  prodCodeVCFP?: string;
   engCode: string;
   picEngCode: string;
   createdAtMs: number;
@@ -56,11 +75,15 @@ export interface Workspace {
 
 export interface CredentialSession {
   code: string;
+  loginCode?: string;
   role: Role;
   workspaceId: string;
   displayName: string;
   savedPic: string;
   sessionId: string;
+  prodDept?: ProdDept;
+  picUserId?: string;
+  picUserCode?: string;
 }
 
 export interface WorkspaceMember {
@@ -95,6 +118,7 @@ export interface ThreadRound {
 export interface DraftItem {
   id: string;
   workspaceId: string;
+  prodDept?: ProdDept;
   assyNo: string;
   cctNo: string;
   wpNo: string;
@@ -109,6 +133,7 @@ export interface DraftItem {
 export interface Ticket {
   id: string;
   workspaceId: string;
+  prodDept: ProdDept;
   assyNo: string;
   cctNo: string;
   wpNo: string;
@@ -168,6 +193,7 @@ export interface LightboxState {
 
 export interface BackupTicketRecord {
   id?: string;
+  prodDept?: ProdDept;
   assyNo: string;
   cctNo: string;
   wpNo?: string;

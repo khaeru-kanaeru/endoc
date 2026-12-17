@@ -114,10 +114,10 @@ export function PairCard({
                 ? [
                     {
                       id: 'zoom-prod',
-                      label: 'Lihat Foto Produksi',
+                      label: 'Lihat Foto Customer',
                       icon: <ZoomIn className="w-3.5 h-3.5" />,
                       onClick: () =>
-                        onZoomImage(prodPhotoSrc, `Foto Bukti Produksi (${ticket.assyNo})`),
+                        onZoomImage(prodPhotoSrc, `Foto Bukti Customer (${ticket.assyNo})`),
                     },
                   ]
                 : []),
@@ -243,7 +243,7 @@ export function PairCard({
           {/* Production Column */}
           <div className="p-4 flex flex-col gap-2 bg-white">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-orange-700">Keluhan Produksi</span>
+              <span className="font-bold text-orange-700">Keluhan Customer</span>
               <span className="font-mono-tabular text-slate-400">
                 {formatDateTime(ticket.reportedAtMs)}
               </span>
@@ -261,7 +261,7 @@ export function PairCard({
                 </div>
                 {ticket.revisionReply && (
                   <div>
-                    <span className="font-semibold text-slate-900">Klarifikasi Produksi:</span>{' '}
+                    <span className="font-semibold text-slate-900">Klarifikasi Customer:</span>{' '}
                     {ticket.revisionReply}
                   </div>
                 )}
@@ -274,15 +274,15 @@ export function PairCard({
                   src={prodPhotoSrc}
                   referrerPolicy="no-referrer"
                   onClick={() =>
-                    onZoomImage(prodPhotoSrc, `Foto Bukti Produksi (${ticket.assyNo})`)
+                    onZoomImage(prodPhotoSrc, `Foto Bukti Customer (${ticket.assyNo})`)
                   }
-                  alt={`Foto Bukti Produksi ${ticket.assyNo}`}
+                  alt={`Foto Bukti Customer ${ticket.assyNo}`}
                   className="mt-1 max-h-[108px] max-w-[176px] object-cover rounded-lg border border-slate-200 cursor-zoom-in self-start hover:opacity-90 transition-opacity"
                 />
               ) : (
                 <div className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-400">
                   <ImageIcon className="w-3.5 h-3.5" />
-                  <span>Memuat foto produksi...</span>
+                  <span>Memuat foto Customer...</span>
                 </div>
               ))}
           </div>

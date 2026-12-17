@@ -22,6 +22,8 @@ import {
   BackupTicketRecord,
   CredentialSession,
   EngSectionId,
+  PicEngUser,
+  ProdDept,
   Role,
   SectionTaskState,
   SectionTaskStatus,
@@ -39,15 +41,22 @@ import {
   DEFAULT_ENG_CODE,
   DEFAULT_PIC_ENG_CODE,
   DEFAULT_PROD_CODE,
+  DEFAULT_PROD_HA_CODE,
+  DEFAULT_PROD_PP_CODE,
+  DEFAULT_PROD_VCFP_CODE,
   DEFAULT_WORKSPACE_ID,
   extractTagsFromText,
   FALLBACK_TAG,
+  formatCanonicalMpName,
   generateEntityId,
+  generateFourDigitUserCode,
   generateSixDigitPin,
   generateWorkspaceId,
   groupMessagesIntoRounds,
   isValidEngSectionId,
+  isValidProdDept,
   matchesSmartQuery,
+  normalizeMpNameKey,
   parseRevisionBody,
   REVISION_BODY_PREFIX,
   sanitizeId,
@@ -66,6 +75,158 @@ function timestampToMs(val: unknown): number | null {
 
 function makePreview(text: string): string {
   return text.replace(/\s+/g, ' ').trim().slice(0, 260);
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err) return false;
+  const code =
+    typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  if (code === 'permission-denied' || code.includes('permission-denied')) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('missing or insufficient permissions') ||
+    lower.includes('permission-denied')
+  );
+}
+
+async function getWorkspaceActorCodes(
+  workspaceId: string,
+  fallbackCode: string
+): Promise<{ prodCode: string; engCode: string }> {
+  let prodCode = fallbackCode;
+  let engCode = fallbackCode;
+  try {
+    const wsSnap = await getDoc(doc(db, 'workspaces', workspaceId));
+    if (wsSnap.exists()) {
+      const wsData = wsSnap.data();
+      if (typeof wsData.prodCode === 'string' && wsData.prodCode) prodCode = wsData.prodCode;
+      if (typeof wsData.engCode === 'string' && wsData.engCode) engCode = wsData.engCode;
+    }
+  } catch {
+    // fallback to provided code
+  }
+  return { prodCode, engCode };
+}
+
+async function recreateTicketAsPendingKeepingSubcollections(
+  workspaceId: string,
+  sessionId: string,
+  fallbackActorCode: string,
+  fallbackTicket: Ticket,
+  overrides?: {
+    affectedSections?: EngSectionId[];
+    sectionStates?: Partial<Record<EngSectionId, SectionTaskState>>;
+    affectedSectionsBy?: string;
+    unreadForEng?: boolean;
+    tags?: string[];
+    priority?: TicketPriority;
+    rawText?: string;
+    hasProdPhoto?: boolean;
+    prodPhotoId?: string;
+    attachmentCount?: number;
+    messageCount?: number;
+  }
+): Promise<{ currentTicket: Ticket; prodCode: string; engCode: string }> {
+  const ticketRef = doc(db, 'workspaces', workspaceId, 'tickets', fallbackTicket.id);
+  const { prodCode, engCode } = await getWorkspaceActorCodes(workspaceId, fallbackActorCode);
+
+  let currentTicket = fallbackTicket;
+  let existingCreatedByUid = fallbackTicket.createdByUid || sessionId || 'system';
+  try {
+    const snap = await getDoc(ticketRef);
+    if (snap.exists()) {
+      const data = snap.data();
+      currentTicket = mapTicketDoc(data);
+      if (typeof data.createdByUid === 'string' && data.createdByUid.trim()) {
+        existingCreatedByUid = data.createdByUid.trim().slice(0, 128);
+      }
+    }
+  } catch {
+    // proceed with fallback ticket snapshot
+  }
+
+  if (currentTicket.status === 'solved' && !currentTicket.isDeleted) {
+    await updateDoc(ticketRef, {
+      isDeleted: true,
+      deletedAtMs: Date.now(),
+      actorCode: fallbackActorCode,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await deleteDoc(ticketRef);
+
+  const nextSections = (
+    overrides?.affectedSections ?? currentTicket.affectedSections ?? []
+  ).slice(0, 9);
+  const nextStates = overrides?.sectionStates ?? currentTicket.sectionStates ?? {};
+  const baseTags =
+    overrides?.tags && overrides.tags.length > 0 ? overrides.tags : currentTicket.tags;
+  const cleanTags =
+    baseTags.length > 0
+      ? baseTags.slice(0, 10).map((t) => t.trim().slice(0, 60)).filter(Boolean)
+      : [FALLBACK_TAG];
+  const nextRawText = (overrides?.rawText ?? currentTicket.rawText).trim().slice(0, 2000) || '-';
+  const nextProdPic = currentTicket.prodPic.trim().slice(0, 80) || 'Customer';
+  const nextReportedAtMs = currentTicket.reportedAtMs || Date.now();
+
+  await setDoc(ticketRef, {
+    id: currentTicket.id,
+    workspaceId,
+    prodDept: isValidProdDept(currentTicket.prodDept) ? currentTicket.prodDept : 'HA',
+    assyNo: currentTicket.assyNo.slice(0, 60) || '-',
+    cctNo: currentTicket.cctNo.slice(0, 60) || '-',
+    wpNo: currentTicket.wpNo.slice(0, 40),
+    priority: overrides?.priority ?? currentTicket.priority,
+    prodPic: nextProdPic,
+    rawText: nextRawText,
+    hasProdPhoto: overrides?.hasProdPhoto ?? currentTicket.hasProdPhoto,
+    prodPhotoId: (overrides?.prodPhotoId ?? currentTicket.prodPhotoId).slice(0, 128),
+    status: 'pending',
+    tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
+    revisionNote: '',
+    revisionReply: currentTicket.revisionReply.slice(0, 1500),
+    revisionRequestedBy: '',
+    revisionRequestedAt: null,
+    engPic: '',
+    engSolution: '',
+    hasEngPhoto: false,
+    engPhotoId: '',
+    reportedAtMs: nextReportedAtMs,
+    engViewedAtMs: null,
+    validatedAtMs: null,
+    validatedAt: null,
+    prodReceivedAtMs: null,
+    lastSenderRole: 'produksi',
+    lastSenderName: nextProdPic,
+    lastMessagePreview: makePreview(currentTicket.revisionReply || nextRawText),
+    lastMessageAtMs: currentTicket.lastMessageAtMs || nextReportedAtMs,
+    messageCount: Math.max(1, Math.min(500, overrides?.messageCount ?? currentTicket.messageCount ?? 1)),
+    solveCount: 0,
+    attachmentCount: Math.max(
+      0,
+      Math.min(200, overrides?.attachmentCount ?? currentTicket.attachmentCount ?? 0)
+    ),
+    unreadForProd: false,
+    unreadForEng: overrides?.unreadForEng ?? true,
+    isDeleted: false,
+    deletedAtMs: null,
+    affectedSections: nextSections,
+    sectionStates: nextStates,
+    affectedSectionsUpdatedAtMs: null,
+    affectedSectionsBy: (
+      overrides?.affectedSectionsBy ?? currentTicket.affectedSectionsBy ?? ''
+    ).slice(0, 80),
+    adminSectionMonitoringPending: Boolean(currentTicket.adminSectionMonitoringPending),
+    adminSectionPendingNote: (currentTicket.adminSectionPendingNote || '').slice(0, 500),
+    actorCode: prodCode,
+    createdByUid: existingCreatedByUid.slice(0, 128) || 'system',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  return { currentTicket, prodCode, engCode };
 }
 
 function mapTicketDoc(data: DocumentData): Ticket {
@@ -104,7 +265,7 @@ function mapTicketDoc(data: DocumentData): Ticket {
       ? data.lastSenderName
       : inferredSenderRole === 'engineering'
         ? engPic || revisionRequestedBy || 'Engineering'
-        : prodPic || 'Produksi';
+        : prodPic || 'Customer';
 
   const inferredPreview =
     typeof data.lastMessagePreview === 'string' && data.lastMessagePreview.trim()
@@ -160,6 +321,7 @@ function mapTicketDoc(data: DocumentData): Ticket {
       sectionStates[sec] = {
         status: secStatus,
         picName: String(raw.picName || ''),
+        picUserId: typeof raw.picUserId === 'string' && raw.picUserId ? raw.picUserId : undefined,
         note: String(raw.note || ''),
         pendingReason: String(raw.pendingReason || ''),
         hasEvidence: Boolean(raw.hasEvidence && evidencePhotoId),
@@ -179,6 +341,7 @@ function mapTicketDoc(data: DocumentData): Ticket {
   return {
     id: String(data.id || ''),
     workspaceId: String(data.workspaceId || ''),
+    prodDept: isValidProdDept(data.prodDept) ? data.prodDept : 'HA',
     assyNo: String(data.assyNo || ''),
     cctNo: String(data.cctNo || ''),
     wpNo: String(data.wpNo || ''),
@@ -269,26 +432,29 @@ function mapThreadMessageDoc(data: DocumentData): ThreadMessage {
 function mapWorkspaceDoc(data: DocumentData): Workspace {
   return {
     id: String(data.id || ''),
-    name: String(data.name || 'Tim Pabrik NG-Flow'),
+    name: String(data.name || 'Tim Pabrik ENDOC'),
     prodCode: String(data.prodCode || ''),
+    prodCodePP: String(data.prodCodePP || ''),
+    prodCodeHA: String(data.prodCodeHA || ''),
+    prodCodeVCFP: String(data.prodCodeVCFP || ''),
     engCode: String(data.engCode || ''),
     picEngCode: String(data.picEngCode || ''),
     createdAtMs: timestampToMs(data.createdAt) || Date.now(),
   };
 }
 
-function normalizeDisplayName(raw: string, role: Role): string {
+function normalizeDisplayName(raw: string, role: Role, prodDept?: ProdDept): string {
   const cleaned = raw.trim().slice(0, 80);
   if (cleaned) return cleaned;
   if (role === 'engineering') return 'Admin ENG';
   if (role === 'pic_eng') return 'PIC Engineering';
-  return 'Operator Produksi';
+  return prodDept ? `Customer ${prodDept}` : 'Customer';
 }
 
 export async function ensureDefaultWorkspaceExists(): Promise<void> {
   const wsRef = doc(db, 'workspaces', DEFAULT_WORKSPACE_ID);
   const wsSnap = await getDoc(wsRef);
-  const defaultName = 'Line 01 — Produksi & Engineering';
+  const defaultName = 'Line 01 — Customer & Engineering';
 
   if (!wsSnap.exists()) {
     const batch = writeBatch(db);
@@ -296,6 +462,9 @@ export async function ensureDefaultWorkspaceExists(): Promise<void> {
       id: DEFAULT_WORKSPACE_ID,
       name: defaultName,
       prodCode: DEFAULT_PROD_CODE,
+      prodCodePP: DEFAULT_PROD_PP_CODE,
+      prodCodeHA: DEFAULT_PROD_HA_CODE,
+      prodCodeVCFP: DEFAULT_PROD_VCFP_CODE,
       engCode: DEFAULT_ENG_CODE,
       picEngCode: DEFAULT_PIC_ENG_CODE,
       createdAt: serverTimestamp(),
@@ -304,6 +473,31 @@ export async function ensureDefaultWorkspaceExists(): Promise<void> {
       code: DEFAULT_PROD_CODE,
       workspaceId: DEFAULT_WORKSPACE_ID,
       role: 'produksi',
+      prodDept: 'HA',
+      workspaceName: defaultName,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'credentials', DEFAULT_PROD_PP_CODE), {
+      code: DEFAULT_PROD_PP_CODE,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'produksi',
+      prodDept: 'PP',
+      workspaceName: defaultName,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'credentials', DEFAULT_PROD_HA_CODE), {
+      code: DEFAULT_PROD_HA_CODE,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'produksi',
+      prodDept: 'HA',
+      workspaceName: defaultName,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'credentials', DEFAULT_PROD_VCFP_CODE), {
+      code: DEFAULT_PROD_VCFP_CODE,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'produksi',
+      prodDept: 'VCFP',
       workspaceName: defaultName,
       createdAt: serverTimestamp(),
     });
@@ -325,22 +519,44 @@ export async function ensureDefaultWorkspaceExists(): Promise<void> {
     return;
   }
 
-  // Legacy upgrade: backfill picEngCode on existing default workspace if missing
+  // Legacy upgrade: backfill missing picEngCode & per-department Customer codes (PP, HA, VCFP)
   const existingData = wsSnap.data();
-  const currentPicCode = String(existingData.picEngCode || '');
-  if (!currentPicCode) {
-    const picCredSnap = await getDoc(doc(db, 'credentials', DEFAULT_PIC_ENG_CODE));
+  const wsName = String(existingData.name || defaultName);
+  const wsPatch: Record<string, string> = {};
+  if (!String(existingData.picEngCode || '')) wsPatch.picEngCode = DEFAULT_PIC_ENG_CODE;
+  if (!String(existingData.prodCodePP || '')) wsPatch.prodCodePP = DEFAULT_PROD_PP_CODE;
+  if (!String(existingData.prodCodeHA || '')) wsPatch.prodCodeHA = DEFAULT_PROD_HA_CODE;
+  if (!String(existingData.prodCodeVCFP || '')) wsPatch.prodCodeVCFP = DEFAULT_PROD_VCFP_CODE;
+
+  const neededCreds: Array<{ code: string; role: Role; prodDept?: ProdDept }> = [
+    { code: DEFAULT_PIC_ENG_CODE, role: 'pic_eng' },
+    { code: DEFAULT_PROD_PP_CODE, role: 'produksi', prodDept: 'PP' },
+    { code: DEFAULT_PROD_HA_CODE, role: 'produksi', prodDept: 'HA' },
+    { code: DEFAULT_PROD_VCFP_CODE, role: 'produksi', prodDept: 'VCFP' },
+  ];
+
+  const credSnaps = await Promise.all(
+    neededCreds.map((item) => getDoc(doc(db, 'credentials', item.code)))
+  );
+  const hasMissingCred = credSnaps.some((snap) => !snap.exists());
+
+  if (Object.keys(wsPatch).length > 0 || hasMissingCred) {
     const batch = writeBatch(db);
-    batch.update(wsRef, { picEngCode: DEFAULT_PIC_ENG_CODE });
-    if (!picCredSnap.exists()) {
-      batch.set(doc(db, 'credentials', DEFAULT_PIC_ENG_CODE), {
-        code: DEFAULT_PIC_ENG_CODE,
-        workspaceId: DEFAULT_WORKSPACE_ID,
-        role: 'pic_eng',
-        workspaceName: String(existingData.name || defaultName),
-        createdAt: serverTimestamp(),
-      });
+    if (Object.keys(wsPatch).length > 0) {
+      batch.update(wsRef, wsPatch);
     }
+    neededCreds.forEach((item, idx) => {
+      if (!credSnaps[idx].exists()) {
+        batch.set(doc(db, 'credentials', item.code), {
+          code: item.code,
+          workspaceId: DEFAULT_WORKSPACE_ID,
+          role: item.role,
+          ...(item.prodDept ? { prodDept: item.prodDept } : {}),
+          workspaceName: wsName,
+          createdAt: serverTimestamp(),
+        });
+      }
+    });
     await batch.commit();
   }
 }
@@ -389,6 +605,9 @@ export async function authenticateWithCredentialCode(
   try {
     if (
       code === DEFAULT_PROD_CODE ||
+      code === DEFAULT_PROD_PP_CODE ||
+      code === DEFAULT_PROD_HA_CODE ||
+      code === DEFAULT_PROD_VCFP_CODE ||
       code === DEFAULT_ENG_CODE ||
       code === DEFAULT_PIC_ENG_CODE
     ) {
@@ -399,7 +618,45 @@ export async function authenticateWithCredentialCode(
     }
 
     const credSnap = await getDoc(doc(db, 'credentials', code));
+
+    // Support personal PIC ENG login via 00 + 4-digit userCode
     if (!credSnap.exists()) {
+      if (code.startsWith('00')) {
+        const fourDigit = code.slice(2);
+        await ensureDefaultWorkspaceExists();
+        const defaultWsSnap = await getDoc(doc(db, 'workspaces', DEFAULT_WORKSPACE_ID));
+        if (!defaultWsSnap.exists()) return null;
+        const workspace = mapWorkspaceDoc(defaultWsSnap.data());
+        const usersSnap = await getDocs(
+          query(
+            collection(db, 'workspaces', workspace.id, 'picUsers'),
+            where('workspaceId', '==', workspace.id),
+            limit(200)
+          )
+        );
+        const matchedDoc = usersSnap.docs
+          .map((d) => mapPicEngUserDoc(d.data(), d.id, workspace.id))
+          .find((u) => u.active && u.userCode === fourDigit);
+        if (!matchedDoc || !workspace.picEngCode) {
+          return null;
+        }
+        const displayName = matchedDoc.name;
+        await upsertWorkspaceMember(workspace.id, sessionId, displayName, 'pic_eng', workspace.picEngCode);
+        return {
+          workspace,
+          session: {
+            code: workspace.picEngCode,
+            loginCode: code,
+            role: 'pic_eng',
+            workspaceId: workspace.id,
+            displayName,
+            savedPic: matchedDoc.name,
+            sessionId,
+            picUserId: matchedDoc.id,
+            picUserCode: matchedDoc.userCode,
+          },
+        };
+      }
       return null;
     }
 
@@ -418,14 +675,84 @@ export async function authenticateWithCredentialCode(
     }
 
     let workspace = mapWorkspaceDoc(wsSnap.data());
-    if (!workspace.picEngCode && workspace.id === DEFAULT_WORKSPACE_ID) {
+    if (
+      workspace.id === DEFAULT_WORKSPACE_ID &&
+      (!workspace.picEngCode || !workspace.prodCodePP || !workspace.prodCodeHA || !workspace.prodCodeVCFP)
+    ) {
       await ensureDefaultWorkspaceExists();
       const refreshedWs = await getDoc(doc(db, 'workspaces', workspaceId));
       if (refreshedWs.exists()) {
         workspace = mapWorkspaceDoc(refreshedWs.data());
       }
     }
-    const displayName = normalizeDisplayName(displayNameInput, role);
+
+    // Personal PIC ENG credential (00XXXX): validate referenced PicEngUser is still active and code matches
+    const credPicUserId = typeof credData.picUserId === 'string' ? credData.picUserId : '';
+    if (role === 'pic_eng' && code.startsWith('00') && credPicUserId) {
+      const expectedFourDigit = code.slice(2);
+      const picUserSnap = await getDoc(
+        doc(db, 'workspaces', workspace.id, 'picUsers', credPicUserId)
+      );
+      let resolvedPicUser: PicEngUser | null = null;
+      if (picUserSnap.exists()) {
+        const candidate = mapPicEngUserDoc(picUserSnap.data(), picUserSnap.id, workspace.id);
+        if (candidate.active && candidate.userCode === expectedFourDigit) {
+          resolvedPicUser = candidate;
+        }
+      }
+      // Fallback scan in same workspace in case code was reassigned to another active user
+      if (!resolvedPicUser) {
+        const usersSnap = await getDocs(
+          query(
+            collection(db, 'workspaces', workspace.id, 'picUsers'),
+            where('workspaceId', '==', workspace.id),
+            limit(200)
+          )
+        );
+        resolvedPicUser =
+          usersSnap.docs
+            .map((d) => mapPicEngUserDoc(d.data(), d.id, workspace.id))
+            .find((u) => u.active && u.userCode === expectedFourDigit) || null;
+      }
+      if (!resolvedPicUser || !workspace.picEngCode) {
+        return null;
+      }
+
+      const displayName = resolvedPicUser.name;
+      await upsertWorkspaceMember(workspace.id, sessionId, displayName, 'pic_eng', workspace.picEngCode);
+      return {
+        workspace,
+        session: {
+          code: workspace.picEngCode,
+          loginCode: code,
+          role: 'pic_eng',
+          workspaceId: workspace.id,
+          displayName,
+          savedPic: resolvedPicUser.name,
+          sessionId,
+          picUserId: resolvedPicUser.id,
+          picUserCode: resolvedPicUser.userCode,
+        },
+      };
+    }
+
+    // Resolve Customer department (PP, HA, VCFP) directly from credential code — no manual picker
+    let resolvedProdDept: ProdDept | undefined = undefined;
+    if (role === 'produksi') {
+      if (isValidProdDept(credData.prodDept)) {
+        resolvedProdDept = credData.prodDept;
+      } else if (workspace.prodCodePP && code === workspace.prodCodePP) {
+        resolvedProdDept = 'PP';
+      } else if (workspace.prodCodeHA && code === workspace.prodCodeHA) {
+        resolvedProdDept = 'HA';
+      } else if (workspace.prodCodeVCFP && code === workspace.prodCodeVCFP) {
+        resolvedProdDept = 'VCFP';
+      } else {
+        resolvedProdDept = 'HA';
+      }
+    }
+
+    const displayName = normalizeDisplayName(displayNameInput, role, resolvedProdDept);
 
     await upsertWorkspaceMember(workspace.id, sessionId, displayName, role, code);
 
@@ -433,11 +760,13 @@ export async function authenticateWithCredentialCode(
       workspace,
       session: {
         code,
+        loginCode: code,
         role,
         workspaceId: workspace.id,
         displayName,
         savedPic: '',
         sessionId,
+        prodDept: resolvedProdDept,
       },
     };
   } catch (error) {
@@ -628,6 +957,208 @@ export function subscribeWorkspaceMembers(
   );
 }
 
+function mapPicEngUserDoc(data: DocumentData, fallbackId: string, fallbackWorkspaceId: string): PicEngUser {
+  const rawSection = typeof data.defaultSection === 'string' ? data.defaultSection : '';
+  const defaultSection: EngSectionId | '' = isValidEngSectionId(rawSection) ? rawSection : '';
+  const name = String(data.name || '').trim() || 'PIC ENG';
+  return {
+    id: String(data.id || fallbackId),
+    workspaceId: String(data.workspaceId || fallbackWorkspaceId),
+    name,
+    nameKey: String(data.nameKey || normalizeMpNameKey(name)),
+    userCode: String(data.userCode || ''),
+    defaultSection,
+    active: data.active !== false,
+    createdAtMs: timestampToMs(data.createdAt) || Date.now(),
+    updatedAtMs: timestampToMs(data.updatedAt) || timestampToMs(data.createdAt) || Date.now(),
+  };
+}
+
+export function subscribeWorkspacePicUsers(
+  workspaceId: string,
+  onUsers: (users: PicEngUser[]) => void
+): () => void {
+  const path = `workspaces/${workspaceId}/picUsers`;
+  const q = query(
+    collection(db, 'workspaces', workspaceId, 'picUsers'),
+    where('workspaceId', '==', workspaceId),
+    limit(200)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((d) => mapPicEngUserDoc(d.data(), d.id, workspaceId))
+        .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, 'id'));
+      onUsers(list);
+    },
+    (error) => {
+      console.error('PicUsers listener error at', path, error);
+    }
+  );
+}
+
+async function syncPersonalPicCredential(
+  workspaceId: string,
+  workspaceName: string,
+  actorCode: string,
+  picUserId: string,
+  userCode: string
+): Promise<void> {
+  if (!/^[0-9]{4}$/.test(userCode)) return;
+  const fullCode = `00${userCode}`;
+  try {
+    const credRef = doc(db, 'credentials', fullCode);
+    const existing = await getDoc(credRef);
+    const payload = {
+      code: fullCode,
+      workspaceId,
+      role: 'pic_eng',
+      workspaceName: (workspaceName || 'ENDOC Workspace').trim().slice(0, 80),
+      picUserId,
+      actorCode,
+      createdAt: serverTimestamp(),
+    };
+    if (!existing.exists()) {
+      await setDoc(credRef, payload);
+    } else if (existing.data().workspaceId === workspaceId) {
+      await updateDoc(credRef, payload);
+    }
+  } catch (err) {
+    // Non-blocking: picUsers lookup still serves as fallback on default workspace
+    console.warn('Could not sync 00XXXX credential index:', err);
+  }
+}
+
+export async function createPicEngUserInFirestore(
+  workspaceId: string,
+  actorCode: string,
+  payload: {
+    name: string;
+    defaultSection: EngSectionId | '';
+    existingCodes?: string[];
+    workspaceName?: string;
+  }
+): Promise<PicEngUser> {
+  const cleanName = (formatCanonicalMpName(payload.name) || payload.name.trim()).slice(0, 80);
+  const nameKey = normalizeMpNameKey(cleanName).slice(0, 80);
+  const picUserId = generateEntityId('PIC');
+  const userCode = generateFourDigitUserCode(payload.existingCodes);
+  const defaultSection: EngSectionId | '' =
+    payload.defaultSection && isValidEngSectionId(payload.defaultSection)
+      ? payload.defaultSection
+      : '';
+  const path = `workspaces/${workspaceId}/picUsers/${picUserId}`;
+
+  try {
+    await setDoc(doc(db, 'workspaces', workspaceId, 'picUsers', picUserId), {
+      id: picUserId,
+      workspaceId,
+      name: cleanName,
+      nameKey,
+      userCode,
+      defaultSection,
+      active: true,
+      actorCode,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await syncPersonalPicCredential(
+      workspaceId,
+      payload.workspaceName || 'ENDOC Workspace',
+      actorCode,
+      picUserId,
+      userCode
+    );
+    const now = Date.now();
+    return {
+      id: picUserId,
+      workspaceId,
+      name: cleanName,
+      nameKey,
+      userCode,
+      defaultSection,
+      active: true,
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updatePicEngUserInFirestore(
+  workspaceId: string,
+  actorCode: string,
+  picUserId: string,
+  updates: {
+    name?: string;
+    defaultSection?: EngSectionId | '';
+    active?: boolean;
+    userCode?: string;
+    workspaceName?: string;
+  }
+): Promise<void> {
+  const path = `workspaces/${workspaceId}/picUsers/${picUserId}`;
+  const patch: Record<string, unknown> = {
+    actorCode,
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof updates.name === 'string') {
+    const cleanName = (formatCanonicalMpName(updates.name) || updates.name.trim()).slice(0, 80);
+    patch.name = cleanName;
+    patch.nameKey = normalizeMpNameKey(cleanName).slice(0, 80);
+  }
+  if (typeof updates.defaultSection === 'string') {
+    patch.defaultSection = isValidEngSectionId(updates.defaultSection)
+      ? updates.defaultSection
+      : '';
+  }
+  if (typeof updates.active === 'boolean') {
+    patch.active = updates.active;
+  }
+  if (typeof updates.userCode === 'string' && /^[0-9]{4}$/.test(updates.userCode)) {
+    patch.userCode = updates.userCode;
+  }
+
+  try {
+    await updateDoc(doc(db, 'workspaces', workspaceId, 'picUsers', picUserId), patch);
+    if (typeof updates.userCode === 'string' && /^[0-9]{4}$/.test(updates.userCode)) {
+      await syncPersonalPicCredential(
+        workspaceId,
+        updates.workspaceName || 'ENDOC Workspace',
+        actorCode,
+        picUserId,
+        updates.userCode
+      );
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePicEngUserInFirestore(
+  workspaceId: string,
+  actorCode: string,
+  user: PicEngUser
+): Promise<void> {
+  const path = `workspaces/${workspaceId}/picUsers/${user.id}`;
+  const docRef = doc(db, 'workspaces', workspaceId, 'picUsers', user.id);
+  try {
+    if (user.active) {
+      await updateDoc(docRef, {
+        active: false,
+        actorCode,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await deleteDoc(docRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function fetchTicketPhoto(
   workspaceId: string,
   photoId: string
@@ -721,6 +1252,7 @@ export async function createTicketInFirestore(
   sessionId: string,
   actorCode: string,
   payload: {
+    prodDept: ProdDept;
     assyNo: string;
     cctNo: string;
     wpNo: string;
@@ -748,6 +1280,7 @@ export async function createTicketInFirestore(
     );
   }
 
+  const cleanDept: ProdDept = isValidProdDept(payload.prodDept) ? payload.prodDept : 'HA';
   const cleanTags =
     payload.tags.length > 0
       ? payload.tags.slice(0, 10).map((t) => t.trim().slice(0, 60)).filter(Boolean)
@@ -760,6 +1293,7 @@ export async function createTicketInFirestore(
     batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId), {
       id: ticketId,
       workspaceId,
+      prodDept: cleanDept,
       assyNo: payload.assyNo.trim().slice(0, 60),
       cctNo: payload.cctNo.trim().slice(0, 60),
       wpNo: payload.wpNo.trim().slice(0, 40),
@@ -879,20 +1413,19 @@ export async function requestTicketRevision(
   );
   const addedMessageCount = shouldBackfillLegacyNeedInfo ? 2 : 1;
 
-  try {
+  const commitRevisionBatch = async (baseMessageCount: number, baseAttachmentCount: number) => {
     const batch = writeBatch(db);
     batch.update(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id), {
       status: 'need_info',
       revisionNote: cleanNote,
       revisionRequestedBy: cleanSender,
       revisionRequestedAt: serverTimestamp(),
-      engViewedAtMs: ticket.engViewedAtMs || now,
       lastSenderRole: 'engineering',
       lastSenderName: cleanSender,
       lastMessagePreview: makePreview(cleanNote),
       lastMessageAtMs: now,
-      messageCount: Math.min(500, (ticket.messageCount || 1) + addedMessageCount),
-      attachmentCount: Math.min(200, (ticket.attachmentCount || 0) + (newPhotoId ? 1 : 0)),
+      messageCount: Math.min(500, (baseMessageCount || 1) + addedMessageCount),
+      attachmentCount: Math.min(200, (baseAttachmentCount || 0) + (newPhotoId ? 1 : 0)),
       unreadForProd: true,
       unreadForEng: false,
       actorCode,
@@ -933,8 +1466,29 @@ export async function requestTicketRevision(
     });
 
     await batch.commit();
+  };
+
+  try {
+    await commitRevisionBatch(ticket.messageCount || 1, ticket.attachmentCount || 0);
     return { newPhotoId };
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        const { currentTicket } = await recreateTicketAsPendingKeepingSubcollections(
+          workspaceId,
+          sessionId,
+          actorCode,
+          ticket
+        );
+        await commitRevisionBatch(
+          currentTicket.messageCount || ticket.messageCount || 1,
+          currentTicket.attachmentCount || ticket.attachmentCount || 0
+        );
+        return { newPhotoId };
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -988,7 +1542,7 @@ export async function submitProductionClarification(
       ? payload.tags.slice(0, 10).map((t) => t.trim().slice(0, 60)).filter(Boolean)
       : [FALLBACK_TAG];
   const cleanReply = payload.revisionReply.trim().slice(0, 1500);
-  const cleanSender = (payload.senderName || ticket.prodPic || 'Produksi').trim().slice(0, 80);
+  const cleanSender = (payload.senderName || ticket.prodPic || 'Customer').trim().slice(0, 80);
   const nextAttachmentCount = Math.min(
     200,
     (ticket.attachmentCount || 0) + (newProdPhotoId ? 1 : 0)
@@ -1017,9 +1571,9 @@ export async function submitProductionClarification(
     : prodPhotoId;
   const msgPhotoId = newProdPhotoId || (markAsRevision && effectiveHasProdPhoto ? effectiveProdPhotoId : '');
 
-  try {
+  const commitClarificationBatch = async (useReopenUpdate: boolean) => {
     const batch = writeBatch(db);
-    if (isReopenFromSolved) {
+    if (useReopenUpdate) {
       batch.update(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id), {
         status: 'pending',
         revisionReply: cleanReply,
@@ -1043,14 +1597,18 @@ export async function submitProductionClarification(
     } else {
       batch.update(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id), {
         status: 'pending',
-        rawText: isLockedAfterEngResponse
+        rawText: isReopenFromSolved || isLockedAfterEngResponse
           ? ticket.rawText
           : payload.rawText.trim().slice(0, 2000),
         revisionReply: cleanReply,
-        priority: isLockedAfterEngResponse ? ticket.priority : payload.priority,
+        priority: isReopenFromSolved
+          ? payload.priority
+          : isLockedAfterEngResponse
+            ? ticket.priority
+            : payload.priority,
         tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
-        hasProdPhoto: effectiveHasProdPhoto,
-        prodPhotoId: effectiveProdPhotoId,
+        hasProdPhoto: isReopenFromSolved ? hasProdPhoto : effectiveHasProdPhoto,
+        prodPhotoId: isReopenFromSolved ? prodPhotoId : effectiveProdPhotoId,
         lastSenderRole: 'produksi',
         lastSenderName: cleanSender,
         lastMessagePreview: makePreview(cleanReply || payload.rawText),
@@ -1073,7 +1631,7 @@ export async function submitProductionClarification(
           workspaceId,
           ticketId: ticket.id,
           senderRole: 'produksi',
-          senderName: (ticket.prodPic || 'Produksi').slice(0, 80),
+          senderName: (ticket.prodPic || 'Customer').slice(0, 80),
           body: ticket.rawText.trim().slice(0, 3000),
           kind: 'report',
           hasPhoto: Boolean(ticket.hasProdPhoto && ticket.prodPhotoId),
@@ -1101,8 +1659,40 @@ export async function submitProductionClarification(
     });
 
     await batch.commit();
+  };
+
+  try {
+    await commitClarificationBatch(isReopenFromSolved);
     return { newProdPhotoId };
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        await recreateTicketAsPendingKeepingSubcollections(
+          workspaceId,
+          sessionId,
+          actorCode,
+          ticket,
+          {
+            priority: isReopenFromSolved
+              ? payload.priority
+              : isLockedAfterEngResponse
+                ? ticket.priority
+                : payload.priority,
+            tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
+            rawText:
+              isReopenFromSolved || isLockedAfterEngResponse
+                ? ticket.rawText
+                : payload.rawText.trim().slice(0, 2000),
+            hasProdPhoto: isReopenFromSolved ? hasProdPhoto : effectiveHasProdPhoto,
+            prodPhotoId: isReopenFromSolved ? prodPhotoId : effectiveProdPhotoId,
+          }
+        );
+        await commitClarificationBatch(false);
+        return { newProdPhotoId };
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -1181,7 +1771,6 @@ export async function validateAndSolveTicket(
     hasEngPhoto,
     engPhotoId,
     validatedAt: serverTimestamp(),
-    validatedAtMs: now,
     prodReceivedAtMs: null,
     lastSenderRole: 'engineering',
     lastSenderName: cleanEngPic,
@@ -1196,12 +1785,12 @@ export async function validateAndSolveTicket(
     updatedAt: serverTimestamp(),
   };
 
-  try {
+  const commitSolveBatch = async (solveCountOverride?: number) => {
     const batch = writeBatch(db);
     batch.update(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id), {
       status: 'solved',
-      engViewedAtMs: ticket.engViewedAtMs || now,
       ...baseFields,
+      solveCount: solveCountOverride ?? nextSolveCount,
     });
 
     if (shouldBackfillLegacySolution) {
@@ -1238,8 +1827,30 @@ export async function validateAndSolveTicket(
     });
 
     await batch.commit();
+  };
+
+  try {
+    await commitSolveBatch();
     return { newEngPhotoId };
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        const { currentTicket } = await recreateTicketAsPendingKeepingSubcollections(
+          workspaceId,
+          sessionId,
+          actorCode,
+          ticket
+        );
+        const resolvedSolveCount = Math.min(
+          100,
+          Math.max(ticket.solveCount || 0, currentTicket.solveCount || 0) + 1
+        );
+        await commitSolveBatch(resolvedSolveCount);
+        return { newEngPhotoId };
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -1252,6 +1863,7 @@ export async function assignTicketAffectedSectionsInFirestore(
   selectedSections: EngSectionId[]
 ): Promise<void> {
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
+  const ticketRef = doc(db, 'workspaces', workspaceId, 'tickets', ticket.id);
   const now = Date.now();
   const dedupedSections: EngSectionId[] = Array.from(
     new Set(selectedSections.filter(isValidEngSectionId))
@@ -1268,7 +1880,7 @@ export async function assignTicketAffectedSectionsInFirestore(
   const cleanAdminPic = adminPicName.trim().slice(0, 80) || ticket.engPic || 'Admin ENG';
 
   try {
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id), {
+    await updateDoc(ticketRef, {
       affectedSections: dedupedSections,
       sectionStates: nextSectionStates,
       affectedSectionsUpdatedAtMs: now,
@@ -1279,6 +1891,85 @@ export async function assignTicketAffectedSectionsInFirestore(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        const { currentTicket, prodCode, engCode } =
+          await recreateTicketAsPendingKeepingSubcollections(
+            workspaceId,
+            ticket.createdByUid || actorCode || 'admin-eng',
+            actorCode,
+            ticket,
+            {
+              affectedSections: dedupedSections,
+              sectionStates: nextSectionStates,
+              affectedSectionsBy: cleanAdminPic,
+              unreadForEng: false,
+            }
+          );
+
+        if (currentTicket.status === 'need_info' && currentTicket.revisionNote.trim()) {
+          await updateDoc(ticketRef, {
+            status: 'need_info',
+            revisionNote: currentTicket.revisionNote.slice(0, 1000),
+            revisionRequestedBy: (currentTicket.revisionRequestedBy || 'Engineering').slice(0, 80),
+            revisionRequestedAt: serverTimestamp(),
+            lastSenderRole: currentTicket.lastSenderRole,
+            lastSenderName: currentTicket.lastSenderName.slice(0, 80),
+            lastMessagePreview: currentTicket.lastMessagePreview.slice(0, 260),
+            lastMessageAtMs: currentTicket.lastMessageAtMs || Date.now(),
+            messageCount: Math.max(1, Math.min(500, currentTicket.messageCount || 1)),
+            attachmentCount: Math.max(0, Math.min(200, currentTicket.attachmentCount || 0)),
+            unreadForProd: currentTicket.unreadForProd,
+            unreadForEng: false,
+            actorCode: engCode,
+            updatedAt: serverTimestamp(),
+          });
+        } else if (
+          currentTicket.status === 'solved' &&
+          currentTicket.engPic.trim() &&
+          currentTicket.engSolution.trim()
+        ) {
+          const cleanTags =
+            currentTicket.tags.length > 0 ? currentTicket.tags.slice(0, 10) : [FALLBACK_TAG];
+          await updateDoc(ticketRef, {
+            status: 'solved',
+            engPic: currentTicket.engPic.slice(0, 80),
+            engSolution: currentTicket.engSolution.slice(0, 3000),
+            tags: cleanTags,
+            hasEngPhoto: currentTicket.hasEngPhoto,
+            engPhotoId: currentTicket.engPhotoId,
+            validatedAt: serverTimestamp(),
+            prodReceivedAtMs: null,
+            lastSenderRole: currentTicket.lastSenderRole,
+            lastSenderName: currentTicket.lastSenderName.slice(0, 80),
+            lastMessagePreview: currentTicket.lastMessagePreview.slice(0, 260),
+            lastMessageAtMs: currentTicket.lastMessageAtMs || Date.now(),
+            messageCount: Math.max(1, Math.min(500, currentTicket.messageCount || 1)),
+            solveCount: Math.max(1, Math.min(100, currentTicket.solveCount || 1)),
+            attachmentCount: Math.max(0, Math.min(200, currentTicket.attachmentCount || 0)),
+            unreadForProd: currentTicket.prodReceivedAtMs ? false : currentTicket.unreadForProd,
+            unreadForEng: false,
+            actorCode: engCode,
+            updatedAt: serverTimestamp(),
+          });
+          if (currentTicket.prodReceivedAtMs) {
+            await updateDoc(ticketRef, {
+              unreadForProd: false,
+              prodReceivedAtMs: currentTicket.prodReceivedAtMs,
+              actorCode: prodCode,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        if (currentTicket.isDeleted) {
+          await moveTicketToTrashInFirestore(workspaceId, ticket.id, actorCode);
+        }
+        return;
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -1312,6 +2003,7 @@ export async function updatePicSectionTaskInFirestore(
   payload: {
     status: SectionTaskStatus;
     picName: string;
+    picUserId?: string;
     note: string;
     pendingReason: string;
     evidencePhotoDataUrl: string | null;
@@ -1339,9 +2031,11 @@ export async function updatePicSectionTaskInFirestore(
     newEvidencePhotoId = evidencePhotoId;
   }
 
+  const canonicalPic = (formatCanonicalMpName(payload.picName) || payload.picName.trim()).slice(0, 80);
   const nextState: SectionTaskState = {
     status: payload.status,
-    picName: payload.picName.trim().slice(0, 80),
+    picName: canonicalPic,
+    ...(payload.picUserId ? { picUserId: payload.picUserId } : {}),
     note: payload.note.trim().slice(0, 1500),
     pendingReason: payload.status === 'pending' ? payload.pendingReason.trim().slice(0, 500) : '',
     hasEvidence,
@@ -1447,10 +2141,28 @@ export async function restoreDeletedTicketInFirestore(
   ticket: Ticket
 ): Promise<void> {
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
+  const ticketRef = doc(db, 'workspaces', workspaceId, 'tickets', ticket.id);
+  let engCode = actorCode;
+  let prodCode = actorCode;
   try {
-    await setDoc(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id), {
+    const wsSnap = await getDoc(doc(db, 'workspaces', workspaceId));
+    if (wsSnap.exists()) {
+      const wsData = wsSnap.data();
+      if (typeof wsData.engCode === 'string' && wsData.engCode) engCode = wsData.engCode;
+      if (typeof wsData.prodCode === 'string' && wsData.prodCode) prodCode = wsData.prodCode;
+    }
+  } catch {
+    // fallback to actorCode
+  }
+
+  const targetStatus = ticket.status;
+  const cleanTags = ticket.tags.length > 0 ? ticket.tags.slice(0, 10) : [FALLBACK_TAG];
+
+  try {
+    await setDoc(ticketRef, {
       id: ticket.id,
       workspaceId,
+      prodDept: isValidProdDept(ticket.prodDept) ? ticket.prodDept : 'HA',
       assyNo: ticket.assyNo.slice(0, 60),
       cctNo: ticket.cctNo.slice(0, 60),
       wpNo: ticket.wpNo.slice(0, 40),
@@ -1459,43 +2171,92 @@ export async function restoreDeletedTicketInFirestore(
       rawText: ticket.rawText.slice(0, 2000),
       hasProdPhoto: ticket.hasProdPhoto,
       prodPhotoId: ticket.prodPhotoId,
-      status: ticket.status,
-      tags: ticket.tags.length > 0 ? ticket.tags.slice(0, 10) : [FALLBACK_TAG],
-      revisionNote: ticket.revisionNote.slice(0, 1000),
+      status: 'pending',
+      tags: cleanTags,
+      revisionNote: '',
       revisionReply: ticket.revisionReply.slice(0, 1500),
-      revisionRequestedBy: ticket.revisionRequestedBy.slice(0, 80),
+      revisionRequestedBy: '',
       revisionRequestedAt: null,
-      engPic: ticket.engPic.slice(0, 80),
-      engSolution: ticket.engSolution.slice(0, 3000),
-      hasEngPhoto: ticket.hasEngPhoto,
-      engPhotoId: ticket.engPhotoId,
+      engPic: '',
+      engSolution: '',
+      hasEngPhoto: false,
+      engPhotoId: '',
       reportedAtMs: ticket.reportedAtMs || Date.now(),
-      engViewedAtMs: ticket.engViewedAtMs,
-      validatedAtMs: ticket.validatedAtMs,
+      engViewedAtMs: null,
+      validatedAtMs: null,
       validatedAt: null,
-      prodReceivedAtMs: ticket.prodReceivedAtMs,
-      lastSenderRole: ticket.lastSenderRole,
-      lastSenderName: ticket.lastSenderName.slice(0, 80),
-      lastMessagePreview: ticket.lastMessagePreview.slice(0, 260),
-      lastMessageAtMs: ticket.lastMessageAtMs || Date.now(),
+      prodReceivedAtMs: null,
+      lastSenderRole: 'produksi',
+      lastSenderName: ticket.prodPic.slice(0, 80),
+      lastMessagePreview: makePreview(ticket.rawText),
+      lastMessageAtMs: ticket.reportedAtMs || Date.now(),
       messageCount: Math.max(1, Math.min(500, ticket.messageCount || 1)),
-      solveCount: Math.max(0, Math.min(100, ticket.solveCount || 0)),
+      solveCount: 0,
       attachmentCount: Math.max(0, Math.min(200, ticket.attachmentCount || 0)),
-      unreadForProd: ticket.unreadForProd,
-      unreadForEng: ticket.unreadForEng,
+      unreadForProd: false,
+      unreadForEng: targetStatus === 'pending' ? ticket.unreadForEng : true,
       isDeleted: false,
       deletedAtMs: null,
-      affectedSections: ticket.affectedSections || [],
-      sectionStates: ticket.sectionStates || {},
-      affectedSectionsUpdatedAtMs: ticket.affectedSectionsUpdatedAtMs || null,
-      affectedSectionsBy: (ticket.affectedSectionsBy || '').slice(0, 80),
+      affectedSections: targetStatus === 'solved' ? [] : (ticket.affectedSections || []),
+      sectionStates: targetStatus === 'solved' ? {} : (ticket.sectionStates || {}),
+      affectedSectionsUpdatedAtMs: null,
+      affectedSectionsBy: targetStatus === 'solved' ? '' : (ticket.affectedSectionsBy || '').slice(0, 80),
       adminSectionMonitoringPending: Boolean(ticket.adminSectionMonitoringPending),
       adminSectionPendingNote: (ticket.adminSectionPendingNote || '').slice(0, 500),
-      actorCode,
+      actorCode: prodCode,
       createdByUid: sessionId,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    if (targetStatus === 'need_info' && ticket.revisionNote.trim()) {
+      await updateDoc(ticketRef, {
+        status: 'need_info',
+        revisionNote: ticket.revisionNote.slice(0, 1000),
+        revisionRequestedBy: (ticket.revisionRequestedBy || 'Engineering').slice(0, 80),
+        revisionRequestedAt: serverTimestamp(),
+        lastSenderRole: ticket.lastSenderRole,
+        lastSenderName: ticket.lastSenderName.slice(0, 80),
+        lastMessagePreview: ticket.lastMessagePreview.slice(0, 260),
+        lastMessageAtMs: ticket.lastMessageAtMs || Date.now(),
+        messageCount: Math.max(1, Math.min(500, ticket.messageCount || 1)),
+        attachmentCount: Math.max(0, Math.min(200, ticket.attachmentCount || 0)),
+        unreadForProd: ticket.unreadForProd,
+        unreadForEng: ticket.unreadForEng,
+        actorCode: engCode,
+        updatedAt: serverTimestamp(),
+      });
+    } else if (targetStatus === 'solved' && ticket.engPic.trim() && ticket.engSolution.trim()) {
+      await updateDoc(ticketRef, {
+        status: 'solved',
+        engPic: ticket.engPic.slice(0, 80),
+        engSolution: ticket.engSolution.slice(0, 3000),
+        tags: cleanTags,
+        hasEngPhoto: ticket.hasEngPhoto,
+        engPhotoId: ticket.engPhotoId,
+        validatedAt: serverTimestamp(),
+        prodReceivedAtMs: null,
+        lastSenderRole: ticket.lastSenderRole,
+        lastSenderName: ticket.lastSenderName.slice(0, 80),
+        lastMessagePreview: ticket.lastMessagePreview.slice(0, 260),
+        lastMessageAtMs: ticket.lastMessageAtMs || Date.now(),
+        messageCount: Math.max(1, Math.min(500, ticket.messageCount || 1)),
+        solveCount: Math.max(1, Math.min(100, ticket.solveCount || 1)),
+        attachmentCount: Math.max(0, Math.min(200, ticket.attachmentCount || 0)),
+        unreadForProd: ticket.prodReceivedAtMs ? false : ticket.unreadForProd,
+        unreadForEng: false,
+        actorCode: engCode,
+        updatedAt: serverTimestamp(),
+      });
+      if (ticket.prodReceivedAtMs) {
+        await updateDoc(ticketRef, {
+          unreadForProd: false,
+          prodReceivedAtMs: ticket.prodReceivedAtMs,
+          actorCode: prodCode,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -1511,20 +2272,31 @@ export async function loadSampleTicketsInFirestore(
   const now = Date.now();
   let prodCode = workspaceProdCode || '';
   let engCode = workspaceEngCode || '';
+  const validCustomerCodes = new Set<string>();
+  if (prodCode) validCustomerCodes.add(prodCode);
 
-  if (!prodCode || !engCode) {
-    try {
-      const wsSnap = await getDoc(doc(db, 'workspaces', workspaceId));
-      if (wsSnap.exists()) {
-        const wsData = wsSnap.data();
-        prodCode = String(wsData.prodCode || prodCode || actorCode);
-        engCode = String(wsData.engCode || engCode || actorCode);
+  try {
+    const wsSnap = await getDoc(doc(db, 'workspaces', workspaceId));
+    if (wsSnap.exists()) {
+      const wsData = wsSnap.data();
+      if (typeof wsData.prodCode === 'string' && wsData.prodCode) {
+        prodCode = wsData.prodCode;
+        validCustomerCodes.add(wsData.prodCode);
       }
-    } catch {
-      // fallback to actorCode
+      for (const key of ['prodCodePP', 'prodCodeHA', 'prodCodeVCFP'] as const) {
+        const val = wsData[key];
+        if (typeof val === 'string' && val) {
+          validCustomerCodes.add(val);
+        }
+      }
+      if (typeof wsData.engCode === 'string' && wsData.engCode) {
+        engCode = wsData.engCode;
+      }
     }
+  } catch {
+    // fallback to passed workspace codes
   }
-  prodCode = prodCode || actorCode;
+  prodCode = prodCode || Array.from(validCustomerCodes)[0] || actorCode;
   engCode = engCode || actorCode;
 
   interface SampleSeed {
@@ -1532,6 +2304,7 @@ export async function loadSampleTicketsInFirestore(
     cctNo: string;
     wpNo: string;
     priority: TicketPriority;
+    prodDept: ProdDept;
     prodPic: string;
     rawText: string;
     tags: string[];
@@ -1565,14 +2338,15 @@ export async function loadSampleTicketsInFirestore(
 
   const seeds: SampleSeed[] = [
     {
+      prodDept: 'HA',
       assyNo: '82111-0K240',
       cctNo: 'CCT-102B',
       wpNo: 'WP-04',
       priority: 'critical',
       prodPic: 'Rina (Line A)',
       rawText:
-        'Posisi taping cabang bergeser 15mm dari titik standar dan panjang kabel sub-assy kependekan sekitar 10mm.',
-      tags: ['Dimensi / Panjang Kabel', 'Posisi Taping / Clamp'],
+        'Posisi taping cabang bergeser 15mm dari titik standar dan dimensi sub-assy kependekan sekitar 10mm.',
+      tags: ['ASSEMBLING: Salah dimensi', 'ASSEMBLING: Salah tape'],
       status: 'pending',
       reportedAgoMin: 25,
       unreadForProd: false,
@@ -1580,14 +2354,15 @@ export async function loadSampleTicketsInFirestore(
       affectedSections: [],
     },
     {
+      prodDept: 'HA',
       assyNo: '82121-0K510',
       cctNo: 'CCT-208D',
       wpNo: 'WP-07',
       priority: 'high',
       prodPic: 'Dedi Kurniawan',
       rawText:
-        'Terminal pin nomor 6 tidak mengunci sempurna di housing konektor 12-pin, klip pengunci patah saat insert.',
-      tags: ['Konektor / Housing', 'Kerusakan Fisik / Cacat'],
+        'Arah terminal pin nomor 6 tidak sesuai pada housing konektor 12-pin dan warna connector berbeda dengan drawing jig.',
+      tags: ['Housing: Salah arah terminal', 'Housing: Perbedaan dengan drawing jig'],
       status: 'pending',
       reportedAgoMin: 55,
       unreadForProd: false,
@@ -1596,14 +2371,15 @@ export async function loadSampleTicketsInFirestore(
       affectedSectionsBy: 'Ir. Hendra (PE)',
     },
     {
+      prodDept: 'VCFP',
       assyNo: '82132-0D410',
       cctNo: 'CCT-019C',
       wpNo: 'WP-02',
       priority: 'normal',
       prodPic: 'Sari Wulandari',
       rawText:
-        'Label marker barcode pada cabang C3 hasil cetak buram dan posisi tempel miring 5mm dari titik jig.',
-      tags: ['Label / Marking', 'Posisi Taping / Clamp'],
+        'Posisi NP/BARCODE pada cabang C3 miring 5mm dari titik jig dan marker kurang jelas pada drawing visual.',
+      tags: ['DRAWING VISUAL: Perbedaan posisi NP/BARCODE', 'DRAWING VISUAL: Salah marker'],
       status: 'pending',
       reportedAgoMin: 110,
       unreadForProd: false,
@@ -1613,53 +2389,55 @@ export async function loadSampleTicketsInFirestore(
       sectionOverrides: {
         DrawingVisual: {
           status: 'close',
-          picName: 'Dimas (PIC Visual)',
+          picName: 'Dimas',
           note: 'Revisi toleransi posisi label pada DrawingVisual Rev. B telah diterbitkan.',
         },
       },
     },
     {
+      prodDept: 'PP',
       assyNo: '82141-0K910',
       cctNo: 'CCT-311A',
       wpNo: 'WP-09',
       priority: 'critical',
       prodPic: 'Agus Pratama',
       rawText:
-        'Ketegangan grommet karet di titik splice utama terlalu longgar dan mudah bergeser saat uji tarik ringan.',
-      tags: ['Splice / Joint', 'Kekuatan Tarik / Crimp'],
+        'Titik joint splice utama bergeser dan hasil crimping std CHC/CHI terminal terlalu longgar pada batch kabel baru.',
+      tags: ['PREPARATION: Salah initial joint', 'PREPARATION: Salah std CHC/CHI'],
       status: 'need_info',
       reportedAgoMin: 150,
       revisionRequestedBy: 'Ir. Hendra (PE)',
       revisionNote:
-        'Mohon lampirkan foto pengukuran diameter luar kabel + kode lot grommet karet yang terpasang pada batch ini.',
+        'Mohon lampirkan foto pengukuran diameter luar kabel + kode lot terminal yang terpasang pada batch ini.',
       revisionAgoMin: 40,
       unreadForProd: true,
       unreadForEng: false,
-      affectedSections: ['JointDrawing', 'PPCS', 'JobStationACC'],
+      affectedSections: ['JointDrawing', 'WOS', 'JobStationACC'],
       affectedSectionsBy: 'Ir. Hendra (PE)',
       sectionOverrides: {
         JointDrawing: {
           status: 'pending',
-          picName: 'Raka (PIC Joint)',
+          picName: 'Raka',
           note: 'Menunggu konfirmasi diameter kabel aktual dari sample lot baru.',
-          pendingReason: 'Menunggu foto pengukuran diameter luar kabel dari Produksi.',
+          pendingReason: 'Menunggu foto pengukuran diameter luar kabel dari Customer.',
         },
-        PPCS: {
+        WOS: {
           status: 'close',
-          picName: 'Tania (PIC PPCS)',
-          note: 'Checksheet torsi & tarik splice di PPCS telah ditambahkan langkah verifikasi ganda.',
+          picName: 'Sinta',
+          note: 'Checksheet torsi & tarik splice di WOS telah ditambahkan langkah verifikasi ganda.',
         },
       },
     },
     {
+      prodDept: 'PP',
       assyNo: '82165-0L120',
       cctNo: 'CCT-074B',
       wpNo: 'WP-05',
       priority: 'high',
       prodPic: 'Rina (Line A)',
       rawText:
-        'Warna isolasi kabel ground berubah kusam dan permukaan agak lengket pada gulungan baru.',
-      tags: ['Salah Material / Part'],
+        'Warna isolasi kabel ground berbeda dengan part list dan ukuran size wire tidak sesuai spek.',
+      tags: ['PREPARATION: Salah color', 'PREPARATION: Salah size'],
       status: 'need_info',
       reportedAgoMin: 210,
       revisionRequestedBy: 'Nadia (QE)',
@@ -1668,25 +2446,26 @@ export async function loadSampleTicketsInFirestore(
       revisionAgoMin: 75,
       unreadForProd: true,
       unreadForEng: false,
-      affectedSections: ['Part List', 'PPCS'],
+      affectedSections: ['Part List', 'WOS'],
       affectedSectionsBy: 'Nadia (QE)',
       adminSectionMonitoringPending: true,
       adminSectionPendingNote: 'Ditahan Admin ENG sambil menunggu hasil lab incoming material dari supplier.',
     },
     {
+      prodDept: 'VCFP',
       assyNo: '82151-0D880',
       cctNo: 'CCT-049A',
       wpNo: 'WP-12',
       priority: 'high',
       prodPic: 'Budi Santoso',
       rawText:
-        'Material terminal nomor 3 beda part dengan drawing std, warna housing juga agak buram.',
-      tags: ['Salah Standar / Spec', 'Salah Material / Part'],
+        'Retainer & dummy plug pada konektor cabang utama kurang 1 point dibanding standar JSAcc.',
+      tags: ['JSAcc: Lebih/kurang Retainer & Dummy Plug', 'JSAcc: Kurang point'],
       status: 'solved',
       reportedAgoMin: 240,
       engPic: 'Ir. Hendra (PE)',
       engSolution:
-        'Sesuai ECN #402 revisi terbaru, terminal 90980-11245 diganti ke 90980-11249 (gold plated). Instruksi kerja di jig Line B sudah diperbarui.',
+        'Sesuai ECN #402 revisi terbaru, posisi retainer & dummy plug 90980-11249 sudah diperbarui pada lembar JSAcc & JobStationFin.',
       validatedAgoMin: 90,
       unreadForProd: true,
       unreadForEng: false,
@@ -1695,18 +2474,18 @@ export async function loadSampleTicketsInFirestore(
       sectionOverrides: {
         'Part List': {
           status: 'close',
-          picName: 'Bayu (PIC Part List)',
-          note: 'BOM part terminal updated ke 90980-11249 sesuai ECN #402.',
+          picName: 'Bayu',
+          note: 'BOM part retainer & dummy plug updated sesuai ECN #402.',
         },
         WOS: {
           status: 'close',
-          picName: 'Sinta (PIC WOS)',
+          picName: 'Sinta',
           note: 'WOS station 2 sudah disesuaikan part number terbaru.',
         },
         HousingDrawing: {
           status: 'close',
-          picName: 'Arif (PIC Housing)',
-          note: 'HousingDrawing cavity 3 dikonfirmasi kompatibel dengan pin gold plated.',
+          picName: 'Arif',
+          note: 'HousingDrawing cavity 3 dikonfirmasi kompatibel dengan retainer baru.',
         },
         JobStationFin: {
           status: 'open',
@@ -1716,14 +2495,15 @@ export async function loadSampleTicketsInFirestore(
       },
     },
     {
+      prodDept: 'HA',
       assyNo: '82177-0K305',
       cctNo: 'CCT-155E',
       wpNo: 'WP-03',
       priority: 'normal',
       prodPic: 'Dedi Kurniawan',
       rawText:
-        'Posisi clamp clip mounting terbalik 180 derajat dibanding titik acuan di papan assembly.',
-      tags: ['Posisi Taping / Clamp', 'Salah Standar / Spec'],
+        'Arah branch/trunk terbalik dibanding papan jig dan perbedaan dengan drawing visual.',
+      tags: ['ASSEMBLING: Salah arah branch/trunk', 'ASSEMBLING: Perbedaan dengan drawing visual'],
       status: 'solved',
       reportedAgoMin: 360,
       engPic: 'Fajar (PE)',
@@ -1738,65 +2518,67 @@ export async function loadSampleTicketsInFirestore(
       sectionOverrides: {
         JigDrawing: {
           status: 'close',
-          picName: 'Galih (PIC Jig)',
+          picName: 'Galih',
           note: 'Pin stopper baru ditambahkan di JigDrawing rev. C.',
         },
         DrawingVisual: {
           status: 'close',
-          picName: 'Dimas (PIC Visual)',
+          picName: 'Dimas',
           note: 'Foto orientasi clip terbaru ditempel pada DrawingVisual.',
         },
         WOS: {
           status: 'close',
-          picName: 'Sinta (PIC WOS)',
+          picName: 'Sinta',
           note: 'Urutan pemasangan clamp di WOS station 4 sudah diperbarui.',
         },
       },
     },
     {
+      prodDept: 'VCFP',
       assyNo: '82190-0K770',
       cctNo: 'CCT-402F',
       wpNo: 'WP-14',
       priority: 'critical',
       prodPic: 'Agus Pratama',
       rawText:
-        'Terjadi hubung singkat intermittent saat uji hi-pot pada sirkuit heater setelah proses ultrasonic splice.',
-      tags: ['Splice / Joint', 'Uji Kontinuitas / Elektrik'],
+        'Pemakaian tape pada area final kurang detail dan foto acuan JSFin belum menampilkan urutan lilitan terbaru.',
+      tags: ['JSFin: Salah Pemakaian Tape', 'JSFin: Kurang penambahan Detail'],
       status: 'solved',
       reportedAgoMin: 480,
       engPic: 'Ir. Hendra (PE)',
       engSolution:
-        'Panjang stripping kabel disesuaikan menjadi 7.5mm dan crimp height diatur ke 1.42mm ±0.03mm. Ulangi hi-pot test 100% sebelum packing.',
+        'Detail pemakaian tape dan foto step-by-step telah ditambahkan pada lembar JSFin & JointDrawing rev. D.',
       validatedAgoMin: 300,
       unreadForProd: true,
       unreadForEng: false,
-      affectedSections: ['JointDrawing', 'PPCS', 'JobStationFin'],
+      affectedSections: ['JointDrawing', 'JobStationFin'],
       affectedSectionsBy: 'Ir. Hendra (PE)',
       sectionOverrides: {
         JointDrawing: {
           status: 'close',
-          picName: 'Raka (PIC Joint)',
-          note: 'Panjang stripping 7.5mm diperjelas pada detail JointDrawing.',
-        },
-        PPCS: {
-          status: 'close',
-          picName: 'Tania (PIC PPCS)',
-          note: 'Spesifikasi crimp height 1.42mm ±0.03mm dikunci di PPCS.',
+          picName: 'Raka',
+          note: 'Detail area splice & taping diperjelas pada JointDrawing.',
         },
         JobStationFin: {
           status: 'close',
-          picName: 'Yusuf (PIC JS Fin)',
-          note: 'Instruksi hi-pot test 100% aktif pada JobStationFin.',
+          picName: 'Yusuf',
+          note: 'Foto detail pemakaian tape baru sudah aktif pada JobStationFin.',
         },
       },
     },
   ];
 
-  try {
-    const batch = writeBatch(db);
+  const ticketActorCode = validCustomerCodes.has(actorCode) ? actorCode : prodCode;
+  let lastTicketPath = `workspaces/${workspaceId}/tickets`;
 
+  try {
+    // Commit ticket creation in 'pending' state + initial report message first,
+    // then transition 'need_info' / 'solved' tickets via authorized updates so every
+    // rule invariant holds across strict create guards.
     for (const seed of seeds) {
       const ticketId = generateEntityId('NG');
+      const ticketRef = doc(db, 'workspaces', workspaceId, 'tickets', ticketId);
+      lastTicketPath = `workspaces/${workspaceId}/tickets/${ticketId}`;
       const reportedAtMs = now - seed.reportedAgoMin * 60 * 1000;
       const revisionRequestedAtMs =
         seed.status === 'need_info' && seed.revisionAgoMin
@@ -1831,8 +2613,8 @@ export async function loadSampleTicketsInFirestore(
         seed.status === 'solved' && seed.prodReceived && validatedAtMs
           ? validatedAtMs + 10 * 60 * 1000
           : null;
-      const messageCount = seed.status === 'pending' ? 1 : 2;
-      const assignedSections = seed.affectedSections || [];
+      const isPendingSeed = seed.status === 'pending';
+      const assignedSections = seed.status === 'solved' ? [] : seed.affectedSections || [];
       const affectedSectionsUpdatedAtMs =
         assignedSections.length > 0 ? reportedAtMs + 8 * 60 * 1000 : null;
       const sectionStates: Partial<Record<EngSectionId, SectionTaskState>> = {};
@@ -1857,9 +2639,11 @@ export async function loadSampleTicketsInFirestore(
         }
       }
 
-      batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId), {
+      const createBatch = writeBatch(db);
+      createBatch.set(ticketRef, {
         id: ticketId,
         workspaceId,
+        prodDept: seed.prodDept,
         assyNo: seed.assyNo,
         cctNo: seed.cctNo,
         wpNo: seed.wpNo,
@@ -1868,46 +2652,46 @@ export async function loadSampleTicketsInFirestore(
         rawText: seed.rawText,
         hasProdPhoto: false,
         prodPhotoId: '',
-        status: seed.status,
+        status: 'pending',
         tags: seed.tags,
-        revisionNote: seed.revisionNote || '',
+        revisionNote: '',
         revisionReply: '',
-        revisionRequestedBy: seed.revisionRequestedBy || '',
-        revisionRequestedAt: seed.status === 'need_info' ? serverTimestamp() : null,
-        engPic: seed.engPic || '',
-        engSolution: seed.engSolution || '',
+        revisionRequestedBy: '',
+        revisionRequestedAt: null,
+        engPic: '',
+        engSolution: '',
         hasEngPhoto: false,
         engPhotoId: '',
         reportedAtMs,
-        engViewedAtMs,
-        validatedAtMs,
-        validatedAt: seed.status === 'solved' ? serverTimestamp() : null,
-        prodReceivedAtMs,
-        lastSenderRole,
-        lastSenderName,
-        lastMessagePreview: makePreview(lastText),
-        lastMessageAtMs,
-        messageCount,
-        solveCount: seed.status === 'solved' ? 1 : 0,
+        engViewedAtMs: null,
+        validatedAtMs: null,
+        validatedAt: null,
+        prodReceivedAtMs: null,
+        lastSenderRole: 'produksi',
+        lastSenderName: seed.prodPic,
+        lastMessagePreview: makePreview(seed.rawText),
+        lastMessageAtMs: reportedAtMs,
+        messageCount: 1,
+        solveCount: 0,
         attachmentCount: 0,
-        unreadForProd: seed.unreadForProd,
-        unreadForEng: seed.unreadForEng,
+        unreadForProd: false,
+        unreadForEng: isPendingSeed ? seed.unreadForEng : true,
         isDeleted: false,
         deletedAtMs: null,
         affectedSections: assignedSections,
         sectionStates,
-        affectedSectionsUpdatedAtMs,
-        affectedSectionsBy: seed.affectedSectionsBy || '',
+        affectedSectionsUpdatedAtMs: null,
+        affectedSectionsBy: assignedSections.length > 0 ? seed.affectedSectionsBy || '' : '',
         adminSectionMonitoringPending: Boolean(seed.adminSectionMonitoringPending),
         adminSectionPendingNote: seed.adminSectionPendingNote || '',
-        actorCode,
+        actorCode: ticketActorCode,
         createdByUid: sessionId,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
 
       const reportMsgId = generateEntityId('MSG');
-      batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId, 'messages', reportMsgId), {
+      createBatch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId, 'messages', reportMsgId), {
         id: reportMsgId,
         workspaceId,
         ticketId,
@@ -1922,9 +2706,28 @@ export async function loadSampleTicketsInFirestore(
         createdAt: serverTimestamp(),
       });
 
+      await createBatch.commit();
+
       if (seed.status === 'need_info' && seed.revisionNote) {
+        const revBatch = writeBatch(db);
         const revMsgId = generateEntityId('MSG');
-        batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId, 'messages', revMsgId), {
+        revBatch.update(ticketRef, {
+          status: 'need_info',
+          revisionNote: seed.revisionNote,
+          revisionRequestedBy: seed.revisionRequestedBy || 'Engineering',
+          revisionRequestedAt: serverTimestamp(),
+          lastSenderRole,
+          lastSenderName,
+          lastMessagePreview: makePreview(lastText),
+          lastMessageAtMs,
+          messageCount: 2,
+          attachmentCount: 0,
+          unreadForProd: seed.unreadForProd,
+          unreadForEng: seed.unreadForEng,
+          actorCode: engCode,
+          updatedAt: serverTimestamp(),
+        });
+        revBatch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId, 'messages', revMsgId), {
           id: revMsgId,
           workspaceId,
           ticketId,
@@ -1938,9 +2741,32 @@ export async function loadSampleTicketsInFirestore(
           actorCode: engCode,
           createdAt: serverTimestamp(),
         });
+        await revBatch.commit();
       } else if (seed.status === 'solved' && seed.engSolution) {
+        const solBatch = writeBatch(db);
         const solMsgId = generateEntityId('MSG');
-        batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId, 'messages', solMsgId), {
+        solBatch.update(ticketRef, {
+          status: 'solved',
+          engPic: seed.engPic || 'Engineering',
+          engSolution: seed.engSolution,
+          tags: seed.tags,
+          hasEngPhoto: false,
+          engPhotoId: '',
+          validatedAt: serverTimestamp(),
+          prodReceivedAtMs: null,
+          lastSenderRole,
+          lastSenderName,
+          lastMessagePreview: makePreview(lastText),
+          lastMessageAtMs,
+          messageCount: 2,
+          solveCount: 1,
+          attachmentCount: 0,
+          unreadForProd: !prodReceivedAtMs,
+          unreadForEng: false,
+          actorCode: engCode,
+          updatedAt: serverTimestamp(),
+        });
+        solBatch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId, 'messages', solMsgId), {
           id: solMsgId,
           workspaceId,
           ticketId,
@@ -1954,13 +2780,22 @@ export async function loadSampleTicketsInFirestore(
           actorCode: engCode,
           createdAt: serverTimestamp(),
         });
+        await solBatch.commit();
+
+        if (prodReceivedAtMs) {
+          await updateDoc(ticketRef, {
+            unreadForProd: false,
+            prodReceivedAtMs,
+            actorCode: prodCode,
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
     }
 
-    await batch.commit();
     return seeds.length;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `workspaces/${workspaceId}/tickets`);
+    handleFirestoreError(error, OperationType.CREATE, lastTicketPath);
   }
 }
 
@@ -2027,6 +2862,18 @@ export async function importBackupTicketsToFirestore(
   records: BackupTicketRecord[]
 ): Promise<number> {
   let importedCount = 0;
+  let engCode = actorCode;
+  let prodCode = actorCode;
+  try {
+    const wsSnap = await getDoc(doc(db, 'workspaces', workspaceId));
+    if (wsSnap.exists()) {
+      const wsData = wsSnap.data();
+      if (typeof wsData.engCode === 'string' && wsData.engCode) engCode = wsData.engCode;
+      if (typeof wsData.prodCode === 'string' && wsData.prodCode) prodCode = wsData.prodCode;
+    }
+  } catch {
+    // fallback to actorCode
+  }
 
   for (const item of records.slice(0, 100)) {
     const assyNo = String(item.assyNo || '').trim().slice(0, 60);
@@ -2090,10 +2937,11 @@ export async function importBackupTicketsToFirestore(
             : Date.now()
         : null;
 
+    const cleanDept = isValidProdDept(item.prodDept) ? item.prodDept : 'HA';
     const tags =
       Array.isArray(item.tags) && item.tags.length > 0
         ? item.tags.slice(0, 10).map((t) => String(t).trim().slice(0, 60)).filter(Boolean)
-        : extractTagsFromText(rawText);
+        : extractTagsFromText(rawText, cleanDept);
 
     const lastSenderRole: ThreadParticipantRole =
       status === 'solved' || status === 'need_info' ? 'engineering' : 'produksi';
@@ -2126,10 +2974,12 @@ export async function importBackupTicketsToFirestore(
         : createEmptySectionState(reportedAtMs);
     }
 
+    const ticketRef = doc(db, 'workspaces', workspaceId, 'tickets', ticketId);
     try {
-      await setDoc(doc(db, 'workspaces', workspaceId, 'tickets', ticketId), {
+      await setDoc(ticketRef, {
         id: ticketId,
         workspaceId,
+        prodDept: isValidProdDept(item.prodDept) ? item.prodDept : 'HA',
         assyNo,
         cctNo,
         wpNo: String(item.wpNo || '').trim().slice(0, 40),
@@ -2138,43 +2988,85 @@ export async function importBackupTicketsToFirestore(
         rawText,
         hasProdPhoto: Boolean(prodPhotoId),
         prodPhotoId,
-        status,
+        status: 'pending',
         tags: tags.length > 0 ? tags : [FALLBACK_TAG],
-        revisionNote,
+        revisionNote: '',
         revisionReply,
-        revisionRequestedBy: String(item.revisionRequestedBy || '').trim().slice(0, 80),
+        revisionRequestedBy: '',
         revisionRequestedAt: null,
-        engPic,
-        engSolution,
-        hasEngPhoto: Boolean(engPhotoId),
-        engPhotoId,
+        engPic: '',
+        engSolution: '',
+        hasEngPhoto: false,
+        engPhotoId: '',
         reportedAtMs,
-        engViewedAtMs: status === 'pending' ? null : validatedAtMs || reportedAtMs,
-        validatedAtMs,
-        validatedAt: status === 'solved' ? serverTimestamp() : null,
+        engViewedAtMs: null,
+        validatedAtMs: null,
+        validatedAt: null,
         prodReceivedAtMs: null,
-        lastSenderRole,
-        lastSenderName: lastSenderName.slice(0, 80),
-        lastMessagePreview: lastPreview,
-        lastMessageAtMs,
-        messageCount: status === 'solved' ? 2 : 1,
-        solveCount: status === 'solved' ? 1 : 0,
-        attachmentCount: (prodPhotoId ? 1 : 0) + (engPhotoId ? 1 : 0),
-        unreadForProd: status === 'need_info' || status === 'solved',
-        unreadForEng: status === 'pending',
+        lastSenderRole: 'produksi',
+        lastSenderName: prodPic.slice(0, 80),
+        lastMessagePreview: makePreview(revisionReply || rawText),
+        lastMessageAtMs: reportedAtMs,
+        messageCount: 1,
+        solveCount: 0,
+        attachmentCount: prodPhotoId ? 1 : 0,
+        unreadForProd: false,
+        unreadForEng: true,
         isDeleted: false,
         deletedAtMs: null,
-        affectedSections: importedSections,
-        sectionStates: importedSectionStates,
-        affectedSectionsUpdatedAtMs: importedSections.length > 0 ? reportedAtMs : null,
+        affectedSections: status === 'solved' ? [] : importedSections,
+        sectionStates: status === 'solved' ? {} : importedSectionStates,
+        affectedSectionsUpdatedAtMs: null,
         affectedSectionsBy: '',
         adminSectionMonitoringPending: Boolean(item.adminSectionMonitoringPending),
         adminSectionPendingNote: String(item.adminSectionPendingNote || '').slice(0, 500),
-        actorCode,
+        actorCode: prodCode,
         createdByUid: sessionId,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      if (status === 'need_info' && revisionNote) {
+        await updateDoc(ticketRef, {
+          status: 'need_info',
+          revisionNote,
+          revisionRequestedBy: String(item.revisionRequestedBy || 'Engineering').trim().slice(0, 80),
+          revisionRequestedAt: serverTimestamp(),
+          lastSenderRole,
+          lastSenderName: lastSenderName.slice(0, 80),
+          lastMessagePreview: lastPreview,
+          lastMessageAtMs,
+          messageCount: 2,
+          attachmentCount: (prodPhotoId ? 1 : 0) + (engPhotoId ? 1 : 0),
+          unreadForProd: true,
+          unreadForEng: false,
+          actorCode: engCode,
+          updatedAt: serverTimestamp(),
+        });
+      } else if (status === 'solved' && engPic && engSolution) {
+        await updateDoc(ticketRef, {
+          status: 'solved',
+          engPic,
+          engSolution,
+          tags: tags.length > 0 ? tags : [FALLBACK_TAG],
+          hasEngPhoto: Boolean(engPhotoId),
+          engPhotoId,
+          validatedAt: serverTimestamp(),
+          prodReceivedAtMs: null,
+          lastSenderRole,
+          lastSenderName: lastSenderName.slice(0, 80),
+          lastMessagePreview: lastPreview,
+          lastMessageAtMs,
+          messageCount: 2,
+          solveCount: 1,
+          attachmentCount: (prodPhotoId ? 1 : 0) + (engPhotoId ? 1 : 0),
+          unreadForProd: true,
+          unreadForEng: false,
+          actorCode: engCode,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
       importedCount += 1;
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, `workspaces/${workspaceId}/tickets/${ticketId}`);
@@ -2188,6 +3080,7 @@ export interface HistorySearchParams {
   searchQuery: string;
   priority?: 'all' | TicketPriority;
   tag?: string;
+  prodDept?: 'all' | ProdDept;
   scope?: 'archive' | 'all_solved';
   liveBoardIds?: string[];
 }
@@ -2325,6 +3218,9 @@ export async function searchHistoryTicketsInFirestore(
     .filter((t) => {
       if (t.isDeleted) return false;
       if (t.status !== 'solved') return false;
+      if (params.prodDept && params.prodDept !== 'all' && t.prodDept !== params.prodDept) {
+        return false;
+      }
       if (role === 'engineering' && !t.prodReceivedAtMs) return false;
       return true;
     })

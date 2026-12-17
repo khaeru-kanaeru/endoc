@@ -26,6 +26,20 @@
           "minLength": 1,
           "maxLength": 80
         },
+        "prodDept": {
+          "type": "string",
+          "enum": ["PP", "HA", "VCFP"]
+        },
+        "picUserId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -50,6 +64,24 @@
           "maxLength": 80
         },
         "prodCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "prodCodePP": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "prodCodeHA": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "prodCodeVCFP": {
           "type": "string",
           "minLength": 6,
           "maxLength": 6,
@@ -133,6 +165,10 @@
           "minLength": 6,
           "maxLength": 64,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "prodDept": {
+          "type": "string",
+          "enum": ["PP", "HA", "VCFP"]
         },
         "assyNo": {
           "type": "string",
@@ -455,6 +491,74 @@
         }
       },
       "required": ["id", "workspaceId", "ticketId", "kind", "dataUrl", "actorCode", "uploadedByUid", "createdAt"]
+    },
+    "PicEngUser": {
+      "title": "PicEngUser",
+      "description": "Registered PIC ENG manpower (MP) profile managed by Admin ENG with a unique 4-digit verification code for section task validation.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "nameKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "userCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "defaultSection": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "actorCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "name",
+        "nameKey",
+        "userCode",
+        "defaultSection",
+        "active",
+        "actorCode",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -481,6 +585,10 @@
     "/workspaces/{workspaceId}/ticketPhotos/{photoId}": {
       "schema": { "$ref": "#/entities/TicketPhoto" },
       "description": "Compressed photo attachments (Production, Admin Engineering, or PIC section evidence) stored out-of-band per ticket."
+    },
+    "/workspaces/{workspaceId}/picUsers/{picUserId}": {
+      "schema": { "$ref": "#/entities/PicEngUser" },
+      "description": "Registered PIC ENG users (MP) with unique 4-digit validation codes managed by Admin ENG."
     }
   }
 }

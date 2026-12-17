@@ -58,7 +58,7 @@ export function getMessageDeliveryStatus(ticket: Ticket, role: Role): DeliverySt
           label: 'SOLUSI BARU · BELUM DILIHAT',
           compactLabel: 'SOLUSI BARU',
           tooltip: ticket.validatedAtMs
-            ? `Engineering mengirim solusi pada ${formatDateTime(ticket.validatedAtMs)} (belum dilihat Produksi)`
+            ? `Engineering mengirim solusi pada ${formatDateTime(ticket.validatedAtMs)} (belum dilihat Customer)`
             : 'Solusi Engineering baru masuk dan belum dilihat',
           tone: 'emerald',
           isUnreadAlert: true,
@@ -69,7 +69,7 @@ export function getMessageDeliveryStatus(ticket: Ticket, role: Role): DeliverySt
         code: 'solved_seen',
         label: 'Solved · Sudah Dilihat',
         compactLabel: 'Solved · Dilihat',
-        tooltip: `Solusi Engineering sudah dilihat Produksi pada ${formatDateTime(ticket.prodReceivedAtMs)}`,
+        tooltip: `Solusi Engineering sudah dilihat Customer pada ${formatDateTime(ticket.prodReceivedAtMs)}`,
         tone: 'emerald',
         icon: 'check-double',
       };
@@ -93,7 +93,7 @@ export function getMessageDeliveryStatus(ticket: Ticket, role: Role): DeliverySt
         code: 'replied_need_info_seen',
         label: 'Dibalas Eng · Sudah Dilihat',
         compactLabel: 'Dibalas Eng · Dilihat',
-        tooltip: 'Balasan permintaan info dari Engineering sudah dilihat, menunggu balasan Produksi',
+        tooltip: 'Balasan permintaan info dari Engineering sudah dilihat, menunggu balasan Customer',
         tone: 'amber',
         icon: 'eye',
       };
@@ -115,7 +115,7 @@ export function getMessageDeliveryStatus(ticket: Ticket, role: Role): DeliverySt
         code: 'reply_sent',
         label: 'Balasan Terkirim · Belum Dilihat Eng',
         compactLabel: 'Balasan Terkirim',
-        tooltip: `Balasan Produksi dikirim pada ${formatDateTime(ticket.lastMessageAtMs)} (belum dilihat Engineering)`,
+        tooltip: `Balasan Customer dikirim pada ${formatDateTime(ticket.lastMessageAtMs)} (belum dilihat Engineering)`,
         tone: 'orange',
         icon: 'send',
       };
@@ -136,20 +136,20 @@ export function getMessageDeliveryStatus(ticket: Ticket, role: Role): DeliverySt
     if (ticket.prodReceivedAtMs && !ticket.unreadForProd) {
       return {
         code: 'eng_solution_seen',
-        label: 'Solusi Dilihat Produksi',
-        compactLabel: 'Dilihat Prod',
-        tooltip: `Solusi Engineering sudah dilihat/diterima Produksi pada ${formatDateTime(ticket.prodReceivedAtMs)}`,
+        label: 'Solusi Dilihat Customer',
+        compactLabel: 'Dilihat Cust',
+        tooltip: `Solusi Engineering sudah dilihat/diterima Customer pada ${formatDateTime(ticket.prodReceivedAtMs)}`,
         tone: 'emerald',
         icon: 'check-double',
       };
     }
     return {
       code: 'eng_solution_unseen',
-      label: 'Solusi Terkirim · Belum Dilihat Prod',
+      label: 'Solusi Terkirim · Belum Dilihat Cust',
       compactLabel: 'Solusi Terkirim',
       tooltip: ticket.validatedAtMs
-        ? `Solusi dikirim pada ${formatDateTime(ticket.validatedAtMs)}, belum dibuka Produksi`
-        : 'Solusi sudah dikirim, belum dilihat Produksi',
+        ? `Solusi dikirim pada ${formatDateTime(ticket.validatedAtMs)}, belum dibuka Customer`
+        : 'Solusi sudah dikirim, belum dilihat Customer',
       tone: 'blue',
       icon: 'send',
     };
@@ -159,20 +159,20 @@ export function getMessageDeliveryStatus(ticket: Ticket, role: Role): DeliverySt
     if (!ticket.unreadForProd) {
       return {
         code: 'eng_replied_seen',
-        label: 'Dibalas · Dilihat Produksi',
+        label: 'Dibalas · Dilihat Customer',
         compactLabel: 'Dibalas · Dilihat',
-        tooltip: 'Permintaan info Engineering sudah dilihat oleh Produksi, menunggu balasan',
+        tooltip: 'Permintaan info Engineering sudah dilihat oleh Customer, menunggu balasan',
         tone: 'amber',
         icon: 'check-double',
       };
     }
     return {
       code: 'eng_replied_unseen',
-      label: 'Dibalas · Belum Dilihat Prod',
+      label: 'Dibalas · Belum Dilihat Cust',
       compactLabel: 'Dibalas · Terkirim',
       tooltip: ticket.revisionRequestedAtMs
-        ? `Balasan permintaan info dikirim pada ${formatDateTime(ticket.revisionRequestedAtMs)}, belum dilihat Produksi`
-        : 'Balasan dikirim, belum dilihat Produksi',
+        ? `Balasan permintaan info dikirim pada ${formatDateTime(ticket.revisionRequestedAtMs)}, belum dilihat Customer`
+        : 'Balasan dikirim, belum dilihat Customer',
       tone: 'amber',
       icon: 'reply',
     };
@@ -184,7 +184,7 @@ export function getMessageDeliveryStatus(ticket: Ticket, role: Role): DeliverySt
         code: 'eng_new_reply',
         label: 'BALASAN BARU · BELUM DILIHAT',
         compactLabel: 'BALASAN BARU',
-        tooltip: `Balasan/klarifikasi Produksi masuk pada ${formatDateTime(ticket.lastMessageAtMs)} (belum dilihat Engineering)`,
+        tooltip: `Balasan/klarifikasi Customer masuk pada ${formatDateTime(ticket.lastMessageAtMs)} (belum dilihat Engineering)`,
         tone: 'blue',
         isUnreadAlert: true,
         icon: 'reply',
@@ -194,7 +194,7 @@ export function getMessageDeliveryStatus(ticket: Ticket, role: Role): DeliverySt
       code: 'eng_new_incoming',
       label: 'PESAN BARU MASUK · BELUM DILIHAT',
       compactLabel: 'PESAN BARU',
-      tooltip: `Laporan NG baru dikirim Produksi pada ${formatDateTime(ticket.reportedAtMs)} (belum dilihat Engineering)`,
+      tooltip: `Laporan NG baru dikirim Customer pada ${formatDateTime(ticket.reportedAtMs)} (belum dilihat Engineering)`,
       tone: 'blue',
       isUnreadAlert: true,
       icon: 'mail',

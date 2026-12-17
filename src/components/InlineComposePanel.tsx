@@ -10,14 +10,15 @@ import {
   Send,
   Trash2,
 } from 'lucide-react';
-import { DraftItem, Ticket, TicketPriority, ToastType } from '../types/ngflow';
+import { DraftItem, ProdDept, Ticket, TicketPriority, ToastType } from '../types/ngflow';
 import {
   compressImageFile,
   extractTagsFromText,
   FALLBACK_TAG,
   findDuplicateTickets,
   PRIORITY_META,
-  TAG_RULES,
+  PROD_DEPT_META,
+  PROD_DEPT_NG_CATEGORIES,
 } from '../utils/ngflow';
 import { HistoryFilterInput } from './HistoryFilterInput';
 import { TicketStatusMarker } from './TicketStatusMarker';
@@ -28,6 +29,7 @@ export interface InlineComposePanelHandle {
 }
 
 interface InlineComposePanelProps {
+  prodDept: ProdDept;
   activeDraft: DraftItem | null;
   draftsCount: number;
   existingTickets: Ticket[];
@@ -76,6 +78,7 @@ const PRIORITIES: TicketPriority[] = ['critical', 'high', 'normal'];
 export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineComposePanelProps>(
   function InlineComposePanel(
     {
+      prodDept,
       activeDraft,
       draftsCount,
       existingTickets,
@@ -134,7 +137,13 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
         assyInputRef.current?.focus();
       }, 40);
       return () => window.clearTimeout(timer);
-    }, [activeDraft, defaultProdPic]);
+    }, [activeDraft]);
+
+    useEffect(() => {
+      if (!activeDraft?.prodPic && defaultProdPic) {
+        setProdPic((prev) => (prev.trim() ? prev : defaultProdPic));
+      }
+    }, [activeDraft?.prodPic, defaultProdPic]);
 
     useEffect(() => {
       const handlePaste = async (e: ClipboardEvent) => {
@@ -147,7 +156,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
             try {
               const compressed = await compressImageFile(file);
               setProdPhoto(compressed);
-              onShowToast('Foto bukti produksi dikompres & dilampirkan.', 'success');
+              onShowToast('Foto bukti Customer dikompres & dilampirkan.', 'success');
             } catch (err) {
               onShowToast(err instanceof Error ? err.message : 'Gagal memproses foto.', 'error');
             }
@@ -160,16 +169,17 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       return () => document.removeEventListener('paste', handlePaste);
     }, [onShowToast]);
 
-    const allPresetTags = useMemo(() => [...TAG_RULES.map((r) => r.tag), FALLBACK_TAG], []);
+    const deptMeta = PROD_DEPT_META[prodDept];
+    const deptCategoryGroups = useMemo(() => PROD_DEPT_NG_CATEGORIES[prodDept], [prodDept]);
 
     const computedTags = useMemo(() => {
-      const auto = rawText.trim() ? extractTagsFromText(rawText) : [];
+      const auto = rawText.trim() ? extractTagsFromText(rawText, prodDept) : [];
       if (manualTag) {
         const rest = auto.filter((t) => t !== manualTag && t !== FALLBACK_TAG);
         return [manualTag, ...rest].slice(0, 10);
       }
       return auto.length > 0 ? auto : [FALLBACK_TAG];
-    }, [rawText, manualTag]);
+    }, [rawText, manualTag, prodDept]);
 
     const duplicateMatches = useMemo(
       () => findDuplicateTickets(existingTickets, assyNo, cctNo),
@@ -280,7 +290,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       try {
         const compressed = await compressImageFile(file);
         setProdPhoto(compressed);
-        onShowToast('Foto bukti produksi dikompres & dilampirkan.', 'success');
+        onShowToast('Foto bukti Customer dikompres & dilampirkan.', 'success');
       } catch (err) {
         onShowToast(err instanceof Error ? err.message : 'Gagal memproses foto.', 'error');
       }
@@ -328,9 +338,9 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     };
 
     return (
-      <div className="h-full flex flex-col bg-transparent border-t-2 border-t-orange-400 relative">
-        {/* Inline Composer Header */}
-        <div className="px-4 sm:px-5 py-3.5 bg-orange-50/55 backdrop-blur-md border-b border-orange-200/60 flex items-center justify-between gap-3 flex-wrap shrink-0">
+      <div className="h-full flex flex-col bg-white relative">
+        {/* Colored Customer Composer Header */}
+        <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] text-white border-b border-[#C2410C]/30 flex items-center justify-between gap-3 flex-wrap shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -338,21 +348,24 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
               disabled={submitting}
               title="Kembali ke daftar pesan (Esc)"
               aria-label="Kembali ke daftar pesan (Esc)"
-              className="h-9 px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-white/85 border border-slate-200/90 rounded-xl hover:bg-white hover:text-slate-900 cursor-pointer shrink-0 shadow-2xs transition-colors"
+              className="h-9 px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-white/15 border border-white/25 rounded-lg hover:bg-white hover:text-[#0B162C] cursor-pointer shrink-0 transition-colors"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Kembali</span>
               <kbd
                 aria-hidden="true"
-                className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-bold text-slate-500 bg-slate-100/90 border border-slate-200/90 rounded-md leading-none select-none"
+                className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[0.6rem] font-mono-tabular font-bold text-white/95 bg-white/15 border border-white/25 rounded leading-none select-none"
               >
                 Esc
               </kbd>
             </button>
-            <span className="text-sm sm:text-base font-extrabold text-orange-950">
-              {activeDraft ? 'Lanjutkan Draf Report NG Document' : 'Report NG Document Baru'}
+            <span className="font-display text-base sm:text-xl font-extrabold text-white">
+              {activeDraft ? 'Lanjutkan Draf' : 'Report NG Document Baru'}
             </span>
-            <span className="text-xs font-medium text-orange-800/80 hidden sm:inline">
+            <span className="font-mono-tabular text-xs font-extrabold text-white bg-white/18 border border-white/25 px-2 py-0.5 rounded-md">
+              Dept {deptMeta.code}
+            </span>
+            <span className="text-xs font-medium text-orange-100/95 hidden md:inline">
               · Assy, CCT, dan WP wajib diisi
             </span>
           </div>
@@ -361,12 +374,11 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
             <button
               type="button"
               onClick={() => requestClose(onOpenDraftsFolder)}
-              className="px-3 py-1.5 text-xs font-bold text-amber-900 bg-white/85 border border-amber-200/90 rounded-xl hover:bg-white cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shadow-2xs"
+              className="px-3 py-1.5 text-xs font-bold text-white bg-white/15 border border-white/25 rounded-lg hover:bg-white hover:text-[#0B162C] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
-              <FileEdit className="w-3.5 h-3.5 text-amber-700" />
+              <FileEdit className="w-3.5 h-3.5" />
               <span>Draf ({draftsCount})</span>
             </button>
-
           </div>
         </div>
 
@@ -374,7 +386,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
         <form
           onSubmit={handleSubmit}
           autoComplete="off"
-          className="flex-1 overflow-y-auto p-5 space-y-4 flex flex-col"
+          className="flex-1 overflow-y-auto p-5 space-y-4 flex flex-col bg-white"
         >
           {/* Mandatory Subject Codes: ASSY, CCT, WP */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -514,7 +526,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
             <div>
               <div className="flex items-center justify-between gap-2 mb-1">
                 <label htmlFor="inlineTagSelect" className="text-xs font-bold text-slate-900">
-                  Tag Judul Masalah
+                  Kategori NG ({deptMeta.code})
                 </label>
                 <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
                   <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
@@ -537,11 +549,18 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600"
               >
                 <option value="">Otomatis ({computedTags[0]})</option>
-                {allPresetTags.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
+                {deptCategoryGroups.map((group) => (
+                  <optgroup key={group.group} label={`${deptMeta.code} — ${group.group}`}>
+                    {group.items.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
+                <optgroup label="Lainnya">
+                  <option value={FALLBACK_TAG}>{FALLBACK_TAG}</option>
+                </optgroup>
               </select>
             </div>
 
@@ -672,15 +691,15 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           </div>
 
           {/* Footer Action Bar */}
-          <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-3 flex-wrap">
+          <div className="pt-3 border-t border-[#D8E2F0] flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleClickSaveDraft}
                 disabled={submitting}
-                className="px-3.5 py-2 text-xs sm:text-sm font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg hover:bg-amber-100 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="px-3.5 py-2 text-xs font-semibold text-[#0B162C] bg-[#F8FAFD] border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
               >
-                <FileEdit className="w-4 h-4 text-amber-700" />
+                <FileEdit className="w-4 h-4 text-[#D97706]" />
                 <span>{activeDraft ? 'Perbarui Draf' : 'Simpan ke Draf'}</span>
               </button>
 
@@ -689,7 +708,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                   type="button"
                   onClick={() => onDeleteDraft(activeDraft.id)}
                   disabled={submitting}
-                  className="px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 rounded-lg cursor-pointer inline-flex items-center gap-1"
+                  className="px-3 py-2 text-xs font-semibold text-[#DC2626] hover:underline cursor-pointer inline-flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Hapus Draf
@@ -702,14 +721,14 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                 type="button"
                 onClick={() => requestClose(onCancel)}
                 disabled={submitting}
-                className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold text-[#3B4B68] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer transition-colors"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-4 py-2 text-xs sm:text-sm font-bold text-white bg-orange-600 rounded-lg hover:bg-orange-700 disabled:opacity-60 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="px-4 py-2 text-xs font-bold text-white bg-[#EA580C] rounded-lg hover:bg-[#C2410C] disabled:opacity-60 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shadow-xs"
               >
                 <Send className="w-4 h-4" />
                 <span>{submitting ? 'Mengirim...' : 'Kirim Pesan NG'}</span>
@@ -730,18 +749,18 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
             }}
           >
             <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full shadow-2xl overflow-hidden animate-modal-enter">
-              <div className="px-5 py-4 bg-amber-50/80 border-b border-amber-200 flex items-start gap-3">
-                <div className="w-9 h-9 rounded-lg bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0">
+              <div className="px-5 py-4 bg-gradient-to-r from-[#B45309] via-[#D97706] to-[#F59E0B] text-white border-b border-amber-700/30 flex items-start gap-3">
+                <div className="w-9 h-9 rounded-lg bg-white/18 border border-white/25 text-white flex items-center justify-center shrink-0">
                   <Save className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
                   <h3
                     id="saveDraftConfirmTitle"
-                    className="text-sm sm:text-base font-extrabold text-slate-900"
+                    className="text-sm sm:text-base font-extrabold text-white"
                   >
                     Simpan Pesan ke Draf?
                   </h3>
-                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                  <p className="text-xs text-amber-50/95 mt-0.5 leading-relaxed">
                     Anda sudah mengisi sebagian form Report NG Document namun belum mengirim atau menyimpannya.
                     Ingin menyimpan perubahan ini ke folder <strong>Draf</strong> terlebih dahulu?
                   </p>

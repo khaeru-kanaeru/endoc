@@ -80,7 +80,7 @@ export function IdleBulletinCard({
       {/* Scrollable Bulletin Items */}
       <div className="max-h-[56vh] overflow-y-auto divide-y divide-slate-200/60">
         {items.map((item) => {
-          const senderDept = item.senderRole === 'engineering' ? 'Engineering' : 'Produksi';
+          const senderDept = item.senderRole === 'engineering' ? 'Engineering' : 'Customer';
           const statusLabel =
             item.status === 'solved'
               ? 'Solusi'

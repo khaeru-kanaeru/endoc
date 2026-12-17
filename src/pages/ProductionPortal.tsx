@@ -16,12 +16,12 @@ import {
   Send,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react';
-import { FALLBACK_TAG } from '../utils/ngflow';
+import { FALLBACK_TAG, PROD_DEPT_META } from '../utils/ngflow';
 import endocWordmarkImg from '../assets/endoc-wordmark.png';
 import { DesktopNotificationPermission } from '../utils/desktopNotifications';
 import { FilterDropdown } from '../components/FilterDropdown';
+import { GeneralSearchBar } from '../components/GeneralSearchBar';
 import { InlineComposePanel, InlineComposePanelHandle } from '../components/InlineComposePanel';
 import { KebabMenu, KebabMenuGroup } from '../components/KebabMenu';
 import { MailSidebarList } from '../components/MailSidebarList';
@@ -33,6 +33,7 @@ import {
   DateRangeFilter,
   DraftItem,
   MailFolder,
+  ProdDept,
   QueueStatusFilter,
   ThreadMessage,
   Ticket,
@@ -45,6 +46,7 @@ import {
 interface ProductionPortalProps {
   userDisplayName: string;
   activeCode: string;
+  activeProdDept: ProdDept;
   workspace: Workspace | null;
   members: WorkspaceMember[];
   activeView: ActiveView;
@@ -155,6 +157,7 @@ interface ProductionPortalProps {
 
 export function ProductionPortal(props: ProductionPortalProps) {
   const {
+    activeProdDept,
     workspace,
     activeView,
     activeFolder,
@@ -377,30 +380,41 @@ export function ProductionPortal(props: ProductionPortalProps) {
     });
   };
 
+  const activeDeptMeta = PROD_DEPT_META[activeProdDept];
+
   return (
     <div
       className={`${
         activeView === 'grid' ? 'lg:h-screen lg:overflow-hidden ' : ''
       }min-h-screen app-canvas flex flex-col`}
     >
-      {/* TOP NAVIGATION BAR */}
-      <header className="sticky top-0 z-40 glass-header-prod text-slate-900 shrink-0">
-        <div className="w-full px-4 sm:px-6 h-14 flex items-center justify-between gap-6">
-          {/* Zone 1: Brand + Role */}
-          <div className="flex items-center gap-2.5 shrink-0" title="ENDOC — Engineering NG Document">
-            <img
-              src={endocWordmarkImg}
-              alt="ENDOC"
-              className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
-            />
-            <span className="text-slate-300 select-none" aria-hidden="true">/</span>
-            <span className="text-xs font-semibold text-orange-700 whitespace-nowrap">Produksi</span>
+      {/* ENDOC HEADER */}
+      <header className="sticky top-0 z-40 glass-header-prod text-[#0B162C] shrink-0">
+        <div className="h-[2.5px] w-full endoc-gradient-bar" aria-hidden="true" />
+        <div className="w-full px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+          {/* Zone 1: Brand + Role + Active Dept */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2.5 shrink-0" title="ENDOC — Engineering NG Document">
+              <img
+                src={endocWordmarkImg}
+                alt="ENDOC"
+                className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
+              />
+              <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />
+              <span className="font-display text-sm sm:text-[0.95rem] font-bold text-[#EA580C] whitespace-nowrap">
+                Customer
+              </span>
+              <span className="text-[#CBD5E1] select-none" aria-hidden="true">/</span>
+              <span className={`font-mono-tabular text-xs sm:text-sm font-extrabold whitespace-nowrap ${activeDeptMeta.accentClass}`}>
+                Dept {activeDeptMeta.code}
+              </span>
+            </div>
           </div>
 
-          {/* Zone 2: Clean Single-Line Text Navigation */}
+          {/* Zone 2: Clean Navigation */}
           <nav
-            className="flex items-center gap-2 sm:gap-5 h-full"
-            aria-label="Navigasi Portal Produksi"
+            className="flex items-center gap-2 sm:gap-6 h-full"
+            aria-label="Navigasi Portal Customer"
           >
             <button
               type="button"
@@ -415,18 +429,18 @@ export function ProductionPortal(props: ProductionPortalProps) {
               }
               className={`relative h-full px-2 sm:px-1 text-xs sm:text-[0.8125rem] font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                 activeView === 'mail'
-                  ? 'border-orange-500 text-slate-950'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
+                  ? 'border-[#EA580C] text-[#0B162C]'
+                  : 'border-transparent text-[#64748B] hover:text-[#0B162C]'
               }`}
             >
-              <Mail className="w-3.5 h-3.5 shrink-0 opacity-75" />
+              <Mail className="w-3.5 h-3.5 shrink-0 opacity-80" />
               <span>Mail</span>
               {inboxUnreadCount > 0 ? (
-                <span className="font-mono-tabular text-[0.7rem] font-bold text-orange-600">
+                <span className="font-mono-tabular text-[0.7rem] font-bold text-[#EA580C]">
                   {inboxUnreadCount}
                 </span>
               ) : inboxTotalCount > 0 ? (
-                <span className="font-mono-tabular text-[0.7rem] text-slate-400">
+                <span className="font-mono-tabular text-[0.7rem] text-[#64748B]">
                   {inboxTotalCount}
                 </span>
               ) : null}
@@ -441,29 +455,29 @@ export function ProductionPortal(props: ProductionPortalProps) {
               }
               className={`relative h-full px-2 sm:px-1 text-xs sm:text-[0.8125rem] font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                 activeView === 'grid'
-                  ? 'border-orange-500 text-slate-950'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
+                  ? 'border-[#EA580C] text-[#0B162C]'
+                  : 'border-transparent text-[#64748B] hover:text-[#0B162C]'
               }`}
             >
-              <LayoutGrid className="w-3.5 h-3.5 shrink-0 opacity-75" />
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0 opacity-80" />
               <span>Board</span>
-              <span className="hidden sm:inline font-mono-tabular text-[0.7rem] text-slate-400">
+              <span className="hidden sm:inline font-mono-tabular text-[0.7rem] text-[#64748B]">
                 {existingTickets.length}
               </span>
             </button>
           </nav>
 
-          {/* Zone 3: Search + Primary CTA + Quiet Utilities */}
+          {/* Zone 3: Search Modal + Report NG CTA + Utilities */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => onOpenGlobalSearch('')}
               title="Cari global Assy, terminal, solusi lama (Ctrl+K)"
-              className="h-8 px-2.5 sm:px-3 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer inline-flex items-center gap-2 text-xs whitespace-nowrap shrink-0"
+              className="h-8 px-2.5 sm:px-3 rounded-lg bg-[#F8FAFD] hover:bg-[#EEF3FA] border border-[#D8E2F0] text-[#0B162C] transition-colors cursor-pointer inline-flex items-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              <Search className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">Cari...</span>
-              <kbd className="hidden lg:inline-flex items-center px-1 py-0.5 text-[0.62rem] font-mono-tabular font-semibold text-slate-400 bg-white border border-slate-200 rounded">
+              <Search className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+              <span className="hidden md:inline">Cari Cepat</span>
+              <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-semibold text-[#64748B] bg-white border border-[#D8E2F0] rounded">
                 Ctrl K
               </kbd>
             </button>
@@ -472,7 +486,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
               type="button"
               onClick={() => onStartCompose(null)}
               title="Buat Report NG Document Baru (Alt+Q)"
-              className="h-8 px-3 text-xs font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="h-8 px-3 text-xs font-bold text-white bg-[#EA580C] hover:bg-[#C2410C] rounded-lg shadow-[0_2px_8px_rgba(234,88,12,0.28)] cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
               <span>Report NG</span>
@@ -494,8 +508,8 @@ export function ProductionPortal(props: ProductionPortalProps) {
                 aria-label="Notifikasi Desktop"
                 className={`h-8 w-8 rounded-lg border cursor-pointer inline-flex items-center justify-center transition-colors shrink-0 ${
                   notificationPermission === 'granted' && desktopNotifEnabled
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-                    : 'bg-white border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+                    ? 'bg-[#059669] border-[#059669] text-white hover:bg-[#047857]'
+                    : 'bg-white border-[#D8E2F0] text-[#3B4B68] hover:bg-[#EEF3FA] hover:text-[#0B162C]'
                 }`}
               >
                 {notificationPermission === 'granted' && desktopNotifEnabled ? (
@@ -511,8 +525,8 @@ export function ProductionPortal(props: ProductionPortalProps) {
             <button
               type="button"
               onClick={onSignOut}
-              title="Keluar Portal Produksi"
-              className="h-8 px-2.5 text-xs font-semibold text-slate-600 hover:text-red-700 bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              title="Keluar Portal Customer"
+              className="h-8 px-2.5 text-xs font-semibold text-[#3B4B68] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#D8E2F0] hover:border-red-200 rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden lg:inline">Keluar</span>
@@ -521,8 +535,8 @@ export function ProductionPortal(props: ProductionPortalProps) {
             <KebabMenu
               variant="light"
               groups={headerUtilityGroups}
-              ariaLabel="Menu Utilitas Produksi"
-              buttonClassName="h-8 w-8 bg-white border-slate-200 hover:bg-slate-50 rounded-lg"
+              ariaLabel="Menu Utilitas Customer"
+              buttonClassName="h-8 w-8 bg-white border-[#D8E2F0] hover:bg-[#EEF3FA] text-[#3B4B68] rounded-lg"
             />
           </div>
         </div>
@@ -538,12 +552,12 @@ export function ProductionPortal(props: ProductionPortalProps) {
 
       {syncError && (
         <div className="bg-red-50 border-b border-red-200 px-4 sm:px-6 py-2 shrink-0">
-          <div className="w-full text-xs font-medium text-red-800 flex items-center justify-between gap-4">
+          <div className="w-full text-xs font-semibold text-[#991B1B] flex items-center justify-between gap-4">
             <span>Kendala sinkronisasi cloud: {syncError}</span>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="underline font-semibold cursor-pointer shrink-0"
+              className="underline font-bold cursor-pointer shrink-0"
             >
               Muat Ulang
             </button>
@@ -551,128 +565,105 @@ export function ProductionPortal(props: ProductionPortalProps) {
         </div>
       )}
 
-      {/* SINGLE UNIFIED WORKSPACE TOOLBAR */}
+      {/* WORKSPACE TOOLBAR (Folder Tabs + Compact Filters) */}
       <div className="glass-subbar shrink-0">
         <div className="w-full px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 flex-wrap">
           {activeView === 'mail' ? (
             <div className="flex items-center gap-3 flex-wrap flex-1 min-w-0">
-              {/* Folder Segmented Switch */}
+              {/* Midnight Navy Segmented Folder Switch */}
               <div
-                className="flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg overflow-x-auto shrink-0"
+                className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 overflow-x-auto shrink-0"
                 role="tablist"
-                aria-label="Folder Pesan Produksi"
+                aria-label="Folder Pesan Customer"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeFolder === 'inbox'}
-                  onClick={() => handleFolderTabClick('inbox')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    activeFolder === 'inbox'
-                      ? 'bg-white text-slate-950 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Inbox className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                  <span>Masuk</span>
-                  <span
-                    className={`font-mono-tabular text-[0.7rem] ${
-                      inboxUnreadCount > 0 ? 'font-bold text-orange-600' : 'text-slate-400'
-                    }`}
-                  >
-                    {inboxUnreadCount > 0 ? `${inboxUnreadCount} baru` : inboxTotalCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeFolder === 'outbox'}
-                  onClick={() => handleFolderTabClick('outbox')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    activeFolder === 'outbox'
-                      ? 'bg-white text-slate-950 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Send className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                  <span>Keluar</span>
-                  <span className="font-mono-tabular text-[0.7rem] text-slate-400">
-                    {outboxTotalCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeFolder === 'drafts'}
-                  onClick={() => handleFolderTabClick('drafts')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    activeFolder === 'drafts'
-                      ? 'bg-white text-slate-950 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <FileEdit className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                  <span>Draf</span>
-                  <span className="font-mono-tabular text-[0.7rem] text-slate-400">
-                    {drafts.length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeFolder === 'trash'}
-                  onClick={() => handleFolderTabClick('trash')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    activeFolder === 'trash'
-                      ? 'bg-white text-slate-950 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Trash2 className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                  <span>Sampah</span>
-                  <span className="font-mono-tabular text-[0.7rem] text-slate-400">
-                    {trashTotalCount}
-                  </span>
-                </button>
-              </div>
-
-              {activeFolder !== 'drafts' && (
-                <>
-                  <div className="relative flex-1 min-w-[180px] max-w-xs">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      ref={globalSearchRef}
-                      type="text"
-                      value={globalWorkspaceQuery}
-                      onChange={(e) => onGlobalQueryChange(e.target.value)}
-                      placeholder="Filter Assy, CCT, PIC... (/)"
-                      className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-900 focus:outline-none focus:bg-white focus:border-orange-500 transition-colors"
-                    />
-                    {globalWorkspaceQuery && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onGlobalQueryChange('');
-                          globalSearchRef.current?.focus();
-                        }}
-                        aria-label="Hapus pencarian"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-800 cursor-pointer p-0.5"
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeFolder === 'inbox'}
+                      onClick={() => handleFolderTabClick('inbox')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        activeFolder === 'inbox'
+                          ? 'bg-[#0B162C] text-white shadow-xs'
+                          : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+                      }`}
+                    >
+                      <Inbox className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                      <span>Masuk</span>
+                      <span
+                        className={`font-mono-tabular text-[0.7rem] ${
+                          inboxUnreadCount > 0
+                            ? activeFolder === 'inbox'
+                              ? 'font-bold text-[#FDBA74]'
+                              : 'font-bold text-[#EA580C]'
+                            : 'opacity-70'
+                        }`}
                       >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                        {inboxUnreadCount > 0 ? `${inboxUnreadCount} baru` : inboxTotalCount}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeFolder === 'outbox'}
+                      onClick={() => handleFolderTabClick('outbox')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        activeFolder === 'outbox'
+                          ? 'bg-[#0B162C] text-white shadow-xs'
+                          : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+                      }`}
+                    >
+                      <Send className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                      <span>Keluar</span>
+                      <span className="font-mono-tabular text-[0.7rem] opacity-70">
+                        {outboxTotalCount}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeFolder === 'drafts'}
+                      onClick={() => handleFolderTabClick('drafts')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        activeFolder === 'drafts'
+                          ? 'bg-[#0B162C] text-white shadow-xs'
+                          : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+                      }`}
+                    >
+                      <FileEdit className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                      <span>Draf</span>
+                      <span className="font-mono-tabular text-[0.7rem] opacity-70">
+                        {drafts.length}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeFolder === 'trash'}
+                      onClick={() => handleFolderTabClick('trash')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        activeFolder === 'trash'
+                          ? 'bg-[#0B162C] text-white shadow-xs'
+                          : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+                      }`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                      <span>Sampah</span>
+                      <span className="font-mono-tabular text-[0.7rem] opacity-70">
+                        {trashTotalCount}
+                      </span>
+                    </button>
                   </div>
 
-                  {availableFolderTags.length > 0 && (
+                  {activeFolder !== 'drafts' && availableFolderTags.length > 0 && (
                     <select
                       id="prodFolderTagFilter"
                       aria-label="Filter Kategori"
                       value={selectedTagFilter}
                       onChange={(e) => onSelectTagFilter(e.target.value)}
-                      className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-orange-500 cursor-pointer max-w-[180px] truncate"
+                      className="px-2.5 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#EA580C] cursor-pointer max-w-[240px] truncate"
                     >
                       <option value="ALL">Semua Kategori ({folderTotal})</option>
                       {availableFolderTags.map(({ tag, count }) => (
@@ -682,160 +673,207 @@ export function ProductionPortal(props: ProductionPortalProps) {
                       ))}
                     </select>
                   )}
-                </>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
+                  <span className="text-xs font-bold text-[#0B162C]">
+                    Board Fase · Dept {activeProdDept}
+                  </span>
+                  {availableGridTags.length > 0 && (
+                    <select
+                      aria-label="Filter Kategori Mode Board"
+                      value={effectiveGridTag}
+                      onChange={(e) => onSelectTagFilter(e.target.value)}
+                      className="px-2.5 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#EA580C] cursor-pointer max-w-[240px] truncate"
+                    >
+                      <option value="ALL">Semua Kategori ({existingTickets.length})</option>
+                      {availableGridTags.map(({ tag, count }) => (
+                        <option key={tag} value={tag}>
+                          {tag} ({count})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
               )}
-            </div>
-          ) : (
-            /* Shared Workspace Search & Category Filter (Mode Board) */
-            <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  ref={globalSearchRef}
-                  type="text"
-                  value={globalWorkspaceQuery}
-                  onChange={(e) => onGlobalQueryChange(e.target.value)}
-                  placeholder="Filter pesan aktif (Assy, CCT, PIC, isi)... (/)"
-                  className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-900 focus:outline-none focus:bg-white focus:border-orange-500 transition-colors"
-                />
-                {globalWorkspaceQuery && (
+
+              {/* Shared Utility Filters */}
+              <div className="flex items-center gap-2 justify-end flex-wrap">
+                {(activeView === 'grid' || activeFolder !== 'drafts') && (
+                  <>
+                    <FilterDropdown
+                      priorityFilter={priorityFilter}
+                      queueStatusFilter={queueStatusFilter}
+                      dateRangeFilter={dateRangeFilter}
+                      accentColor="orange"
+                      onPriorityChange={onPriorityFilterChange}
+                      onQueueStatusChange={onQueueStatusFilterChange}
+                      onDateRangeChange={onDateRangeFilterChange}
+                      onReset={onResetFilters}
+                    />
+
+                    {(hasActiveFilters || selectedTagFilter !== 'ALL') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onResetFilters();
+                          onSelectTagFilter('ALL');
+                        }}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-[#EA580C] hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {activeView === 'grid' && (
                   <button
                     type="button"
-                    onClick={() => {
-                      onGlobalQueryChange('');
-                      globalSearchRef.current?.focus();
-                    }}
-                    aria-label="Hapus pencarian"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-800 cursor-pointer p-0.5"
+                    onClick={() => setHistoryModalOpen(true)}
+                    className="px-3 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <Archive className="w-3.5 h-3.5 text-[#64748B]" />
+                    <span>History</span>
                   </button>
                 )}
               </div>
-
-              {availableGridTags.length > 0 && (
-                <select
-                  aria-label="Filter Kategori Mode Board"
-                  value={effectiveGridTag}
-                  onChange={(e) => onSelectTagFilter(e.target.value)}
-                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-orange-500 cursor-pointer max-w-[200px] truncate"
-                >
-                  <option value="ALL">Semua Kategori ({existingTickets.length})</option>
-                  {availableGridTags.map(({ tag, count }) => (
-                    <option key={tag} value={tag}>
-                      {tag} ({count})
-                    </option>
-                  ))}
-                </select>
-              )}
             </div>
-          )}
-
-          {/* Shared Utility Filters */}
-          <div className="flex items-center gap-2 justify-end flex-wrap">
-            {(activeView === 'grid' || activeFolder !== 'drafts') && (
-              <>
-                <FilterDropdown
-                  priorityFilter={priorityFilter}
-                  queueStatusFilter={queueStatusFilter}
-                  dateRangeFilter={dateRangeFilter}
-                  accentColor="orange"
-                  onPriorityChange={onPriorityFilterChange}
-                  onQueueStatusChange={onQueueStatusFilterChange}
-                  onDateRangeChange={onDateRangeFilterChange}
-                  onReset={onResetFilters}
-                />
-
-                {(hasActiveFilters || selectedTagFilter !== 'ALL') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onResetFilters();
-                      onSelectTagFilter('ALL');
-                    }}
-                    className="px-2.5 py-1.5 text-xs font-medium text-orange-700 hover:underline cursor-pointer whitespace-nowrap"
-                  >
-                    Reset
-                  </button>
-                )}
-              </>
-            )}
-
-            {activeView === 'grid' && (
-              <button
-                type="button"
-                onClick={() => setHistoryModalOpen(true)}
-                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Archive className="w-3.5 h-3.5 text-slate-500" />
-                <span>History</span>
-              </button>
-            )}
           </div>
-        </div>
-      </div>
 
-      {/* MAIN CONTENT AREA (Extra right clearance whenever docked edge card is shown) */}
-      <main
-        className={`w-full pl-4 sm:pl-6 py-4 flex-1 min-h-0 flex flex-col ${
-          activeView === 'grid' ? 'lg:overflow-hidden ' : ''
-        }${
-          !loading && !composeOpen && !activeThreadTicket
-            ? 'pr-16 sm:pr-[78px]'
-            : 'pr-4 sm:pr-6'
-        }`}
-      >
-        {loading ? (
-          <div className="flex flex-col flex-1">
-            <div className="h-[calc(100vh-142px)] min-h-[420px] glass-panel rounded-xl animate-pulse" />
-          </div>
-        ) : activeView === 'mail' ? (
-          <div
-            className={`relative flex flex-col lg:flex-row lg:items-stretch flex-1 ${
-              hasOpenRightPane ? 'gap-4' : 'gap-0'
+          {/* MAIN CONTENT AREA */}
+          <main
+            className={`w-full pl-4 sm:pl-6 py-4 flex-1 min-h-0 flex flex-col gap-3 ${
+              activeView === 'grid' ? 'lg:overflow-hidden ' : ''
+            }${
+              !loading && !composeOpen && !activeThreadTicket
+                ? 'pr-16 sm:pr-[78px]'
+                : 'pr-4 sm:pr-6'
             }`}
           >
-            {/* LEFT PANE: FULL-WIDTH LIST WHEN IDLE, SLIM SIDEBAR WHEN THREAD OPENED */}
-            <aside
-              className={`glass-panel rounded-xl overflow-hidden flex-col min-w-0 ${
-                hasOpenRightPane
-                  ? 'hidden lg:flex w-full lg:w-[290px] xl:w-[320px] lg:shrink-0 lg:h-[calc(100vh-136px)] min-h-[420px]'
-                  : 'flex w-full h-[calc(100vh-136px)] min-h-[420px]'
-              }`}
-            >
-              <MailSidebarList
-                folder={activeFolder}
-                role="produksi"
-                nowMs={nowMs}
-                tickets={folderTickets}
-                drafts={drafts}
-                totalFolderCount={folderTotal}
-                selectedTicketId={composeOpen ? null : activeThreadTicket?.id || null}
-                selectedDraftId={composeOpen ? activeDraft?.id || null : null}
-                expanded={!hasOpenRightPane}
-                submitting={submitting}
-                onSelectTicket={handleSelectTicketFromList}
-                onSelectDraft={(draft) => {
-                  guardComposeThen(() => {
-                    onStartCompose(draft);
-                  });
-                }}
-                onDeleteDraft={onDeleteDraft}
-                onStartCompose={() => {
-                  guardComposeThen(() => {
-                    onStartCompose(null);
-                  });
-                }}
-                onMoveToTrash={onMoveToTrash}
-                onRestoreFromTrash={onRestoreFromTrash}
-                onPermanentDelete={onRequestDeleteTicket}
-                onEmptyTrash={onEmptyTrash}
+            {/* FULL-WIDTH GOOGLE-STYLE GENERAL SEARCH BAR DIRECTLY ABOVE CARD CONTAINER */}
+            {(activeView === 'grid' || activeFolder !== 'drafts') && (
+              <GeneralSearchBar
+                ref={globalSearchRef}
+                value={globalWorkspaceQuery}
+                onChange={onGlobalQueryChange}
+                accent="orange"
+                placeholder={`Cari pesan NG di Dept ${activeProdDept} — No. Assy, CCT, WP, keluhan, kategori, atau PIC...`}
+                ariaLabel={`Pencarian umum Dept ${activeProdDept}`}
+                shortcutHint="/"
+                resultHint={
+                  activeView === 'mail'
+                    ? `${folderTickets.length}/${folderTotal} pesan`
+                    : `${existingTickets.length} aktif`
+                }
+                onClear={() => globalSearchRef.current?.focus()}
               />
-            </aside>
+            )}
 
-            {/* RIGHT PANE: REVEALED MESSAGE DISPLAY */}
-            {hasOpenRightPane && activeThreadTicket && (
-              <section className="glass-panel rounded-2xl overflow-hidden flex flex-col min-w-0 w-full lg:flex-1 min-h-[600px] lg:h-[calc(100vh-142px)] animate-modal-enter">
+            {loading ? (
+              <div className="flex flex-col flex-1">
+                <div className="h-[calc(100vh-204px)] min-h-[420px] glass-panel rounded-xl animate-pulse" />
+              </div>
+            ) : activeView === 'mail' ? (
+              <div
+                className={`relative flex flex-col lg:flex-row lg:items-stretch flex-1 ${
+                  hasOpenRightPane ? 'gap-4' : 'gap-0'
+                }`}
+              >
+                {/* LEFT PANE: FULL-WIDTH LIST WHEN IDLE, SLIM SIDEBAR WHEN THREAD OPENED */}
+                <aside
+                  className={`glass-panel rounded-xl overflow-hidden flex-col min-w-0 ${
+                    hasOpenRightPane
+                      ? 'hidden lg:flex w-full lg:w-[290px] xl:w-[320px] lg:shrink-0 lg:h-[calc(100vh-204px)] min-h-[400px]'
+                      : 'flex w-full h-[calc(100vh-204px)] min-h-[400px]'
+                  }`}
+                >
+                  <MailSidebarList
+                    folder={activeFolder}
+                    role="produksi"
+                    nowMs={nowMs}
+                    tickets={folderTickets}
+                    drafts={drafts}
+                    totalFolderCount={folderTotal}
+                    selectedTicketId={composeOpen ? null : activeThreadTicket?.id || null}
+                    selectedDraftId={composeOpen ? activeDraft?.id || null : null}
+                    expanded={!hasOpenRightPane}
+                    submitting={submitting}
+                    onSelectTicket={handleSelectTicketFromList}
+                    onSelectDraft={(draft) => {
+                      guardComposeThen(() => {
+                        onStartCompose(draft);
+                      });
+                    }}
+                    onDeleteDraft={onDeleteDraft}
+                    onStartCompose={() => {
+                      guardComposeThen(() => {
+                        onStartCompose(null);
+                      });
+                    }}
+                    onMoveToTrash={onMoveToTrash}
+                    onRestoreFromTrash={onRestoreFromTrash}
+                    onPermanentDelete={onRequestDeleteTicket}
+                    onEmptyTrash={onEmptyTrash}
+                  />
+                </aside>
+
+                {/* RIGHT PANE: REVEALED MESSAGE DISPLAY */}
+                {hasOpenRightPane && activeThreadTicket && (
+                  <section className="glass-panel rounded-xl overflow-hidden flex flex-col min-w-0 w-full lg:flex-1 min-h-[560px] lg:h-[calc(100vh-204px)] animate-modal-enter">
+                    <MailThreadView
+                      ticket={activeThreadTicket}
+                      messages={activeThreadMessages}
+                      role="produksi"
+                      defaultSenderName={defaultProdPic}
+                      photoCache={photoCache}
+                      submitting={submitting}
+                      onCloseThread={onCloseThread}
+                      onEnsurePhoto={onEnsurePhoto}
+                      onZoomImage={onZoomImage}
+                      onSendProdReply={onSendProdReply}
+                      onMoveToTrash={onMoveToTrash}
+                      onRestoreFromTrash={onRestoreFromTrash}
+                      onRequestDeleteTicket={onRequestDeleteTicket}
+                      onShowToast={onShowToast}
+                    />
+                  </section>
+                )}
+              </div>
+            ) : (
+              <PhaseGridBoardView
+                workspaceId={workspace?.id || existingTickets[0]?.workspaceId || ''}
+                role="produksi"
+                prodDept={activeProdDept}
+                tickets={existingTickets}
+                nowMs={nowMs}
+                selectedTicketId={activeThreadTicket?.id || null}
+                searchQuery={globalWorkspaceQuery}
+                priorityFilter={priorityFilter}
+                queueStatusFilter={queueStatusFilter}
+                dateRangeFilter={dateRangeFilter}
+                selectedTag={effectiveGridTag}
+                historyModalOpen={historyModalOpen}
+                onOpenHistoryModal={() => setHistoryModalOpen(true)}
+                onCloseHistoryModal={() => setHistoryModalOpen(false)}
+                onOpenTicket={(ticketId) => guardComposeThen(() => onOpenTicket(ticketId))}
+              />
+            )}
+          </main>
+
+          {/* FLOATING THREAD DETAIL MODAL (WHEN OPENING A MESSAGE IN MODE GRID) */}
+          {!loading && activeView === 'grid' && activeThreadTicket && !composeOpen && (
+            <div
+              className="fixed inset-0 z-60 bg-[#0B162C]/55 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-5"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Detail Pesan ${activeThreadTicket.assyNo}`}
+              onClick={onCloseThread}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-6xl h-[90vh] max-h-[900px] min-h-[480px] endoc-modal-frame rounded-xl overflow-hidden flex flex-col animate-modal-enter"
+              >
                 <MailThreadView
                   ticket={activeThreadTicket}
                   messages={activeThreadMessages}
@@ -843,6 +881,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
                   defaultSenderName={defaultProdPic}
                   photoCache={photoCache}
                   submitting={submitting}
+                  floatingModal
                   onCloseThread={onCloseThread}
                   onEnsurePhoto={onEnsurePhoto}
                   onZoomImage={onZoomImage}
@@ -852,117 +891,63 @@ export function ProductionPortal(props: ProductionPortalProps) {
                   onRequestDeleteTicket={onRequestDeleteTicket}
                   onShowToast={onShowToast}
                 />
-              </section>
-            )}
-          </div>
-        ) : (
-          <PhaseGridBoardView
-            workspaceId={workspace?.id || existingTickets[0]?.workspaceId || ''}
-            role="produksi"
-            tickets={existingTickets}
-            nowMs={nowMs}
-            selectedTicketId={activeThreadTicket?.id || null}
-            searchQuery={globalWorkspaceQuery}
-            priorityFilter={priorityFilter}
-            queueStatusFilter={queueStatusFilter}
-            dateRangeFilter={dateRangeFilter}
-            selectedTag={effectiveGridTag}
-            historyModalOpen={historyModalOpen}
-            onOpenHistoryModal={() => setHistoryModalOpen(true)}
-            onCloseHistoryModal={() => setHistoryModalOpen(false)}
-            onOpenTicket={(ticketId) => guardComposeThen(() => onOpenTicket(ticketId))}
-          />
-        )}
-      </main>
-
-      {/* FLOATING THREAD DETAIL MODAL (WHEN OPENING A MESSAGE IN MODE GRID) */}
-      {!loading && activeView === 'grid' && activeThreadTicket && !composeOpen && (
-        <div
-          className="fixed inset-0 z-60 bg-slate-950/45 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Detail Pesan ${activeThreadTicket.assyNo}`}
-          onClick={onCloseThread}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-6xl h-[90vh] max-h-[900px] min-h-[480px] glass-panel rounded-2xl overflow-hidden shadow-2xl border border-white/95 flex flex-col animate-modal-enter"
-          >
-            <MailThreadView
-              ticket={activeThreadTicket}
-              messages={activeThreadMessages}
-              role="produksi"
-              defaultSenderName={defaultProdPic}
-              photoCache={photoCache}
-              submitting={submitting}
-              floatingModal
-              onCloseThread={onCloseThread}
-              onEnsurePhoto={onEnsurePhoto}
-              onZoomImage={onZoomImage}
-              onSendProdReply={onSendProdReply}
-              onMoveToTrash={onMoveToTrash}
-              onRestoreFromTrash={onRestoreFromTrash}
-              onRequestDeleteTicket={onRequestDeleteTicket}
-              onShowToast={onShowToast}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* FLOATING RIGHT-EDGE DOCKED REPORT NG DOCUMENT CARD (HIDDEN WHEN A MAIL THREAD OR COMPOSE DRAWER IS OPEN) */}
-      {!loading && !composeOpen && !activeThreadTicket && (
-        <ReportNgEdgeDock onOpen={() => guardComposeThen(() => onStartCompose(null))} />
-      )}
-
-      {/* SMOOTH SLIDE-IN / SLIDE-OUT REPORT NG DOCUMENT MODAL DRAWER */}
-      {composeDrawerMounted && (
-        <div
-          className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            composeDrawerVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
-          }`}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Buat Report NG Document Baru"
-        >
-          {/* Dimmed Backdrop */}
-          <div
-            onClick={() => guardComposeThen(onCancelCompose)}
-            className="absolute inset-0 bg-slate-950/35 backdrop-blur-[2px]"
-          />
-
-          {/* Sliding Panel from Right to Left */}
-          <div
-            className={`relative w-full max-w-[920px] h-full p-2 sm:p-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
-              composeDrawerVisible ? 'translate-x-0' : 'translate-x-full'
-            }`}
-          >
-            <div className="glass-panel rounded-2xl h-full overflow-hidden shadow-2xl border border-white/95 bg-white/90">
-              <InlineComposePanel
-                ref={composePanelRef}
-                activeDraft={activeDraft}
-                draftsCount={drafts.length}
-                existingTickets={existingTickets}
-                assyHistory={assyHistory}
-                cctHistory={cctHistory}
-                wpHistory={wpHistory}
-                prodPicHistory={prodPicHistory}
-                defaultProdPic={defaultProdPic}
-                submitting={submitting}
-                onCancel={onCancelCompose}
-                onOpenDraftsFolder={() => {
-                  onCancelCompose();
-                  onChangeFolder('drafts');
-                }}
-                onSaveDraft={onSaveDraft}
-                onDeleteDraft={onDeleteDraft}
-                onInspectDuplicate={(ticketId) => onOpenTicket(ticketId)}
-                onSubmitTicket={onCreateTicket}
-                onShowToast={onShowToast}
-              />
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          )}
+
+          {/* FLOATING RIGHT-EDGE DOCKED REPORT NG DOCUMENT CARD */}
+          {!loading && !composeOpen && !activeThreadTicket && (
+            <ReportNgEdgeDock onOpen={() => guardComposeThen(() => onStartCompose(null))} />
+          )}
+
+          {/* SMOOTH SLIDE-IN / SLIDE-OUT REPORT NG DOCUMENT MODAL DRAWER */}
+          {composeDrawerMounted && (
+            <div
+              className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                composeDrawerVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              }`}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Buat Report NG Document Baru"
+            >
+              <div
+                onClick={() => guardComposeThen(onCancelCompose)}
+                className="absolute inset-0 bg-[#0B162C]/45 backdrop-blur-[2px]"
+              />
+
+              <div
+                className={`relative w-full max-w-[920px] h-full p-2 sm:p-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+                  composeDrawerVisible ? 'translate-x-0' : 'translate-x-full'
+                }`}
+              >
+                <div className="endoc-modal-frame rounded-xl h-full overflow-hidden bg-white">
+                  <InlineComposePanel
+                    ref={composePanelRef}
+                    prodDept={activeProdDept}
+                    activeDraft={activeDraft}
+                    draftsCount={drafts.length}
+                    existingTickets={existingTickets}
+                    assyHistory={assyHistory}
+                    cctHistory={cctHistory}
+                    wpHistory={wpHistory}
+                    prodPicHistory={prodPicHistory}
+                    defaultProdPic={defaultProdPic}
+                    submitting={submitting}
+                    onCancel={onCancelCompose}
+                    onOpenDraftsFolder={() => {
+                      onCancelCompose();
+                      onChangeFolder('drafts');
+                    }}
+                    onSaveDraft={onSaveDraft}
+                    onDeleteDraft={onDeleteDraft}
+                    onInspectDuplicate={(ticketId) => onOpenTicket(ticketId)}
+                    onSubmitTicket={onCreateTicket}
+                    onShowToast={onShowToast}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
     </div>
   );
 }

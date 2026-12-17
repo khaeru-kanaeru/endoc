@@ -33,14 +33,16 @@ export function WorkspaceModal({
 
   const isEng = currentRole === 'engineering';
   const isPicEng = currentRole === 'pic_eng';
-  const roleLabel = isEng ? 'Admin ENG' : isPicEng ? 'PIC ENG' : 'Produksi';
-  const ownCode = workspace
-    ? isEng
-      ? workspace.engCode
-      : isPicEng
-        ? workspace.picEngCode
-        : workspace.prodCode
-    : activeCode;
+  const roleLabel = isEng ? 'Admin ENG' : isPicEng ? 'PIC ENG' : 'Customer';
+  const ownCode =
+    activeCode ||
+    (workspace
+      ? isEng
+        ? workspace.engCode
+        : isPicEng
+          ? workspace.picEngCode
+          : workspace.prodCodeHA || workspace.prodCode
+      : '');
 
   const handleCopyOwnCode = async () => {
     try {
@@ -63,19 +65,27 @@ export function WorkspaceModal({
       }}
     >
       <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full overflow-hidden shadow-xl animate-modal-enter my-auto">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div
+          className={`px-5 py-4 text-white border-b flex items-center justify-between gap-3 ${
+            isEng
+              ? 'bg-gradient-to-r from-[#0B162C] via-[#153166] to-[#1D6BFF] border-[#0B162C]/30'
+              : isPicEng
+                ? 'bg-gradient-to-r from-[#1E1B4B] via-[#3730A3] to-[#4F46E5] border-[#1E1B4B]/30'
+                : 'bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] border-[#C2410C]/30'
+          }`}
+        >
           <h2
             id="workspaceModalTitle"
-            className="text-base font-extrabold text-slate-900 inline-flex items-center gap-2"
+            className="text-base font-extrabold text-white inline-flex items-center gap-2"
           >
-            <KeyRound className={`w-4 h-4 ${isEng ? 'text-blue-600' : isPicEng ? 'text-indigo-600' : 'text-orange-600'}`} />
+            <KeyRound className="w-4 h-4 text-white/90" />
             <span>Informasi Akun {roleLabel}</span>
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup"
-            className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg cursor-pointer"
+            className="p-1.5 text-white bg-white/15 border border-white/25 hover:bg-white hover:text-[#0B162C] rounded-lg cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -157,9 +167,10 @@ export function WorkspaceModal({
               <div className="px-3 py-2 bg-white/80 border border-slate-200/80 rounded-lg flex items-start gap-2 text-xs text-slate-600 leading-relaxed">
                 <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
                 <span>
-                  Akun <strong>Produksi</strong> dan <strong>Engineering</strong> dipisahkan secara
-                  penuh. Untuk berganti akun departemen, klik tombol <strong>Keluar Akun</strong> di
-                  bawah lalu login manual dengan mengetik kode 6 digit.
+                  Akun <strong>Customer</strong> (PP / HA / VCFP) dan <strong>Engineering</strong>{' '}
+                  dipisahkan secara penuh. Untuk berganti akun departemen, klik tombol{' '}
+                  <strong>Keluar Akun</strong> di bawah lalu login manual dengan mengetik kode 6
+                  digit.
                 </span>
               </div>
 
@@ -186,7 +197,7 @@ export function WorkspaceModal({
                             ? 'Admin ENG'
                             : m.activeRole === 'pic_eng'
                               ? 'PIC ENG'
-                              : 'Produksi'}
+                              : 'Customer'}
                           )
                         </span>
                       </span>
@@ -222,6 +233,7 @@ export function WorkspaceModal({
             Sesi Akun <strong>{roleLabel}</strong>
             {userDisplayName &&
             userDisplayName !== 'Operator Produksi' &&
+            userDisplayName !== 'Customer' &&
             userDisplayName !== 'Engineer' &&
             userDisplayName !== 'Admin ENG' &&
             userDisplayName !== 'PIC ENG' ? (

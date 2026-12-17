@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
-import { Archive } from 'lucide-react';
+import { Archive, Mail, MailOpen } from 'lucide-react';
 import {
   DateRangeFilter,
+  ProdDept,
   QueueStatusFilter,
   Role,
   Ticket,
@@ -23,6 +24,7 @@ const LATEST_REPORT_LIMIT = 33;
 interface PhaseGridBoardViewProps {
   workspaceId: string;
   role: Role;
+  prodDept?: 'all' | ProdDept;
   tickets: Ticket[];
   nowMs: number;
   selectedTicketId: string | null;
@@ -39,9 +41,10 @@ interface PhaseGridBoardViewProps {
 
 interface GridColumnDef {
   phase: 1 | 2 | 3 | 4;
+  index: string;
   title: string;
   topBarClass: string;
-  countClass: string;
+  accentClass: string;
   countLabel: string;
   items: Ticket[];
   totalCount: number;
@@ -51,6 +54,7 @@ interface GridColumnDef {
 export function PhaseGridBoardView({
   workspaceId,
   role,
+  prodDept = 'all',
   tickets,
   nowMs,
   selectedTicketId,
@@ -228,32 +232,30 @@ export function PhaseGridBoardView({
           : ticket.engPic || ticket.lastSenderName || ticket.prodPic;
 
     const cardSurfaceClass = isSelected
-      ? role === 'engineering'
-        ? 'bg-blue-50/80 border-blue-400 ring-1 ring-blue-300'
-        : 'bg-orange-50/80 border-orange-400 ring-1 ring-orange-300'
+      ? 'bg-[#DCEBFF] border-[#1D6BFF] ring-1 ring-[#1D6BFF]'
       : isUnread
         ? role === 'engineering'
-          ? 'bg-blue-50/55 hover:bg-blue-50 border-blue-200/90'
+          ? 'bg-[#E9F2FF] hover:bg-[#DCEBFF] border-[#1D6BFF] shadow-xs'
           : isNeedInfo
-            ? 'bg-amber-50/70 hover:bg-amber-50 border-amber-200/90'
-            : 'bg-orange-50/55 hover:bg-orange-50 border-orange-200/90'
+            ? 'bg-[#FEF3C7] hover:bg-[#FDE68A]/85 border-[#D97706] shadow-xs'
+            : 'bg-[#FFF0E2] hover:bg-[#FFE3C7] border-[#EA580C] shadow-xs'
         : isNeedInfo
-          ? 'bg-amber-50/35 hover:bg-amber-50/65 border-amber-200/80'
-          : 'bg-white hover:bg-slate-50/80 border-slate-200 hover:border-slate-300';
-
-    const unreadDotClass =
-      role === 'engineering'
-        ? 'bg-blue-600'
-        : isNeedInfo
-          ? 'bg-amber-500'
-          : 'bg-orange-500';
+          ? 'bg-[#FAF8F2] hover:bg-white border-[#D97706]/35'
+          : 'bg-[#F8FAFC] hover:bg-white hover:border-[#94A9C8] border-[#D8E2F0]';
 
     const unreadToneClass =
       role === 'engineering'
-        ? 'text-blue-700'
+        ? 'text-[#1D4ED8]'
         : isNeedInfo
-          ? 'text-amber-700'
-          : 'text-orange-700';
+          ? 'text-[#B45309]'
+          : 'text-[#C2410C]';
+
+    const unreadDotClass =
+      role === 'engineering'
+        ? 'bg-[#1D6BFF]'
+        : isNeedInfo
+          ? 'bg-[#D97706]'
+          : 'bg-[#EA580C]';
 
     return (
       <article
@@ -267,21 +269,40 @@ export function PhaseGridBoardView({
             onOpenTicket(ticket.id);
           }
         }}
-        className={`rounded-lg border p-3 space-y-2 cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 ${
+        className={`rounded-lg border p-3.5 space-y-2 cursor-pointer transition-all focus:outline-none focus-visible:ring-2 ${
           role === 'engineering'
-            ? 'focus-visible:ring-blue-500'
-            : 'focus-visible:ring-orange-500'
+            ? 'focus-visible:ring-[#1D6BFF]'
+            : 'focus-visible:ring-[#EA580C]'
         } ${cardSurfaceClass}`}
       >
-        {/* Row 1: Assy · CCT · WP + Time */}
+        {/* Row 1: Catalog Code + Time */}
         <div className="flex items-center justify-between gap-2 text-[0.68rem]">
-          <div className="flex items-center gap-1 min-w-0 truncate">
-            <span className="font-mono-tabular font-semibold text-slate-700 truncate">
+          <div className="flex items-center gap-1.5 min-w-0 truncate">
+            {role === 'engineering' && (
+              <span
+                className={`font-mono-tabular text-[0.62rem] font-extrabold px-1.5 py-0.5 rounded leading-none shrink-0 ${
+                  isUnread
+                    ? 'text-[#1D4ED8] bg-white border border-[#93C5FD]'
+                    : 'text-[#64748B] bg-white border border-[#CBD5E1]'
+                }`}
+              >
+                {ticket.prodDept}
+              </span>
+            )}
+            <span
+              className={`font-mono-tabular truncate ${
+                isUnread ? 'font-extrabold text-[#0B162C]' : 'font-semibold text-[#475569]'
+              }`}
+            >
               {ticket.assyNo}
               {ticket.cctNo ? ` · ${ticket.cctNo}` : ''}
             </span>
             {ticket.wpNo && (
-              <span className="font-mono-tabular text-slate-400 shrink-0">
+              <span
+                className={`font-mono-tabular shrink-0 ${
+                  isUnread ? 'font-semibold text-[#334155]' : 'text-[#94A3B8]'
+                }`}
+              >
                 · {ticket.wpNo.toUpperCase().startsWith('WP') ? ticket.wpNo : `WP ${ticket.wpNo}`}
               </span>
             )}
@@ -289,7 +310,9 @@ export function PhaseGridBoardView({
 
           <span
             title={formatDateTime(phaseTimeMs)}
-            className="font-mono-tabular text-[0.66rem] text-slate-400 whitespace-nowrap shrink-0"
+            className={`font-mono-tabular text-[0.66rem] whitespace-nowrap shrink-0 ${
+              isUnread ? `font-extrabold ${unreadToneClass}` : 'text-[#94A3B8]'
+            }`}
           >
             {formatPhaseDateTime(phaseTimeMs)}
           </span>
@@ -297,26 +320,47 @@ export function PhaseGridBoardView({
 
         {/* Row 2: Complaint Title */}
         <p
-          className={`text-[0.8125rem] leading-snug line-clamp-2 break-words ${
-            isUnread ? 'font-bold text-slate-950' : 'font-medium text-slate-800'
+          className={`text-[0.84rem] leading-snug line-clamp-2 break-words ${
+            isUnread ? 'font-extrabold text-[#0B162C]' : 'font-normal text-[#475569]'
           }`}
         >
           {summaryTitle}
         </p>
 
-        {/* Row 3: Sender + quiet inline status */}
-        <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2 text-[0.68rem]">
-          <span className="text-slate-500 truncate">{senderName}</span>
+        {/* Row 3: Sender + Read/Unread & Semantic Status */}
+        <div className="pt-2 border-t border-[#E2E8F0]/80 flex items-center justify-between gap-2 text-[0.68rem]">
+          <span
+            className={`truncate ${
+              isUnread ? 'font-semibold text-[#334155]' : 'font-normal text-[#94A3B8]'
+            }`}
+          >
+            {senderName}
+          </span>
 
           <div className="flex items-center gap-2 shrink-0">
             {ticket.priority === 'critical' && (
-              <span className="font-semibold text-red-600">Kritis</span>
+              <span className={`font-bold ${isUnread ? 'text-[#DC2626]' : 'text-[#DC2626]/75'}`}>
+                Kritis
+              </span>
             )}
-            {isNeedInfo && <span className="font-semibold text-amber-700">Perlu Info</span>}
-            {isUnread && (
-              <span className={`inline-flex items-center gap-1 font-semibold ${unreadToneClass}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${unreadDotClass}`} />
-                Baru
+            {isNeedInfo && (
+              <span className={`font-bold ${isUnread ? 'text-[#D97706]' : 'text-[#D97706]/75'}`}>
+                Perlu Info
+              </span>
+            )}
+            {isUnread ? (
+              <span className={`inline-flex items-center gap-1 font-extrabold ${unreadToneClass}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${unreadDotClass}`} aria-hidden="true" />
+                <Mail className="w-3 h-3" />
+                <span>Belum dibaca</span>
+              </span>
+            ) : (
+              <span
+                className="inline-flex items-center gap-1 font-medium text-[#94A3B8]"
+                title="Sudah dibaca"
+              >
+                <MailOpen className="w-3 h-3" />
+                <span>Dibaca</span>
               </span>
             )}
           </div>
@@ -330,27 +374,30 @@ export function PhaseGridBoardView({
       ? [
           {
             phase: 1,
-            title: '01 · Request Dikirim',
-            topBarClass: 'bg-orange-500',
-            countClass: 'text-orange-700',
+            index: '01',
+            title: 'Request Dikirim',
+            topBarClass: 'bg-[#EA580C]',
+            accentClass: 'text-[#EA580C]',
             countLabel: String(buckets.col1.length),
             items: buckets.col1,
             totalCount: buckets.col1Total,
           },
           {
             phase: 2,
-            title: '02 · Validasi Engineering',
-            topBarClass: 'bg-blue-600',
-            countClass: 'text-blue-700',
+            index: '02',
+            title: 'Validasi Engineering',
+            topBarClass: 'bg-[#1D6BFF]',
+            accentClass: 'text-[#1D6BFF]',
             countLabel: String(buckets.col2.length),
             items: buckets.col2,
             totalCount: buckets.col2Total,
           },
           {
             phase: 3,
-            title: '03 · Hasil Validasi',
-            topBarClass: 'bg-emerald-600',
-            countClass: 'text-emerald-700',
+            index: '03',
+            title: 'Hasil Validasi',
+            topBarClass: 'bg-[#059669]',
+            accentClass: 'text-[#059669]',
             countLabel: `${buckets.col3Total}/${LATEST_REPORT_LIMIT}`,
             items: buckets.col3,
             totalCount: buckets.col3Total,
@@ -360,36 +407,40 @@ export function PhaseGridBoardView({
       : [
           {
             phase: 1,
-            title: '01 · Request Masuk',
-            topBarClass: 'bg-orange-500',
-            countClass: 'text-orange-700',
+            index: '01',
+            title: 'Request Masuk',
+            topBarClass: 'bg-[#EA580C]',
+            accentClass: 'text-[#EA580C]',
             countLabel: String(buckets.col1.length),
             items: buckets.col1,
             totalCount: buckets.col1Total,
           },
           {
             phase: 2,
-            title: '02 · Proses Validasi',
-            topBarClass: 'bg-blue-600',
-            countClass: 'text-blue-700',
+            index: '02',
+            title: 'Proses Validasi',
+            topBarClass: 'bg-[#1D6BFF]',
+            accentClass: 'text-[#1D6BFF]',
             countLabel: String(buckets.col2.length),
             items: buckets.col2,
             totalCount: buckets.col2Total,
           },
           {
             phase: 3,
-            title: '03 · Hasil Validasi',
-            topBarClass: 'bg-teal-600',
-            countClass: 'text-teal-700',
+            index: '03',
+            title: 'Hasil Validasi',
+            topBarClass: 'bg-[#4338CA]',
+            accentClass: 'text-[#4338CA]',
             countLabel: String(buckets.col3.length),
             items: buckets.col3,
             totalCount: buckets.col3Total,
           },
           {
             phase: 4,
-            title: '04 · Diterima User',
-            topBarClass: 'bg-emerald-600',
-            countClass: 'text-emerald-700',
+            index: '04',
+            title: 'Diterima User',
+            topBarClass: 'bg-[#059669]',
+            accentClass: 'text-[#059669]',
             countLabel: `${buckets.col4Total}/${LATEST_REPORT_LIMIT}`,
             items: buckets.col4,
             totalCount: buckets.col4Total,
@@ -399,9 +450,9 @@ export function PhaseGridBoardView({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      {/* PHASE PIPELINE BOARD */}
+      {/* ENDOC PHASE BOARD */}
       <div
-        className={`flex-1 min-h-0 grid gap-3.5 items-stretch ${
+        className={`flex-1 min-h-0 grid gap-4 items-stretch ${
           role === 'produksi'
             ? 'grid-cols-1 lg:grid-cols-3'
             : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4'
@@ -410,15 +461,22 @@ export function PhaseGridBoardView({
         {columns.map((col) => (
           <section
             key={col.phase}
-            aria-label={col.title}
+            aria-label={`${col.index} ${col.title}`}
             className={`glass-panel rounded-xl overflow-hidden flex flex-col min-h-0 ${
               role === 'produksi' ? 'h-[460px] lg:h-full' : 'h-[440px] xl:h-full'
             }`}
           >
-            <div className={`h-[2px] w-full shrink-0 ${col.topBarClass}`} aria-hidden="true" />
+            <div className={`h-[3px] w-full shrink-0 ${col.topBarClass}`} aria-hidden="true" />
 
-            <div className="px-3.5 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-              <h2 className="text-xs font-bold text-slate-900 truncate">{col.title}</h2>
+            <div className="px-3.5 py-2.5 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-baseline gap-2 min-w-0">
+                <span className={`font-mono-tabular text-xs font-bold leading-none ${col.accentClass}`}>
+                  {col.index}
+                </span>
+                <h2 className="font-display text-[0.8125rem] font-bold text-[#0B162C] truncate">
+                  {col.title}
+                </h2>
+              </div>
 
               <div className="flex items-center gap-2 shrink-0">
                 {col.showHistoryButton && (
@@ -426,9 +484,9 @@ export function PhaseGridBoardView({
                     type="button"
                     onClick={onOpenHistoryModal}
                     title="Cari arsip lama di History"
-                    className="px-2 py-1 text-[0.68rem] font-semibold text-slate-600 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md cursor-pointer inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                    className="px-2 py-1 text-[0.68rem] font-semibold text-[#0B162C] bg-white hover:bg-[#EEF3FA] border border-[#D8E2F0] rounded-md cursor-pointer inline-flex items-center gap-1 whitespace-nowrap transition-colors"
                   >
-                    <Archive className="w-3 h-3 text-slate-500" />
+                    <Archive className="w-3 h-3 text-[#64748B]" />
                     <span>
                       History
                       {buckets.overflowHistoryTotal > 0 ? ` (${buckets.overflowHistoryTotal})` : ''}
@@ -436,16 +494,16 @@ export function PhaseGridBoardView({
                   </button>
                 )}
 
-                <span className={`font-mono-tabular text-xs font-bold shrink-0 ${col.countClass}`}>
+                <span className={`font-mono-tabular text-xs font-bold shrink-0 ${col.accentClass}`}>
                   {col.countLabel}
                 </span>
               </div>
             </div>
 
-            <div className="p-2.5 space-y-2 flex-1 min-h-0 overflow-y-auto bg-slate-50/40">
+            <div className="p-2.5 space-y-2.5 flex-1 min-h-0 overflow-y-auto bg-[#F4F7FC]/60">
               {col.items.length === 0 ? (
                 <div className="h-full min-h-[180px] flex flex-col items-center justify-center p-5 text-center">
-                  <p className="text-xs font-medium text-slate-500">
+                  <p className="text-xs text-[#64748B]">
                     {col.totalCount === 0
                       ? 'Belum ada pesan di fase ini'
                       : 'Tidak ada yang cocok dengan filter'}
@@ -464,6 +522,7 @@ export function PhaseGridBoardView({
         open={historyModalOpen}
         workspaceId={workspaceId}
         role={role}
+        prodDept={prodDept}
         liveBoardIds={buckets.liveBoardIds}
         liveBoardCount={buckets.liveBoardCount}
         overflowHistoryCount={buckets.overflowHistoryTotal}

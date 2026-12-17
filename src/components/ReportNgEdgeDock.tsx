@@ -113,44 +113,41 @@ export function ReportNgEdgeDock({ onOpen }: ReportNgEdgeDockProps) {
             isDragging
               ? 'transition-none cursor-grabbing'
               : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:translate-x-[144px] sm:hover:translate-x-[136px] cursor-grab'
-          } touch-pan-y rounded-l-2xl bg-gradient-to-b from-orange-500 via-orange-600 to-amber-600 border-y border-l border-orange-300/70 shadow-[-10px_12px_32px_-8px_rgba(234,88,12,0.42)] hover:shadow-[-14px_14px_38px_-6px_rgba(234,88,12,0.52)] focus:outline-none focus-visible:ring-4 focus-visible:ring-orange-400/50 flex items-stretch overflow-hidden`}
+          } touch-pan-y rounded-l-xl bg-[#0B162C] border-y border-l border-[#1E335A] shadow-[-8px_10px_28px_rgba(11,22,44,0.22)] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1D6BFF]/30 flex items-stretch overflow-hidden`}
         >
-          {/* Visible Peeking Left Strip (~54px mobile / ~62px desktop) */}
-          <div className="w-[54px] sm:w-[62px] shrink-0 h-full flex flex-col items-center justify-between py-4 px-1.5 relative border-r border-white/15 bg-gradient-to-r from-white/15 to-transparent">
-            {/* Top Drag / Pull Left Cue */}
-            <div className="flex flex-col items-center gap-1 text-orange-50/90 shrink-0">
+          {/* Visible Peeking Left Strip */}
+          <div className="w-[54px] sm:w-[62px] shrink-0 h-full flex flex-col items-center justify-between py-4 px-1.5 relative border-r border-white/15 bg-gradient-to-b from-[#F97316] via-[#EA580C] to-[#C2410C]">
+            <div className="flex flex-col items-center gap-1 text-white shrink-0">
               <ChevronLeft className="w-4 h-4 transition-transform duration-300 group-hover:-translate-x-1" />
-              <span className="w-1 h-5 rounded-full bg-white/45" aria-hidden="true" />
+              <span className="w-0.5 h-5 rounded-full bg-white/55" aria-hidden="true" />
             </div>
 
-            {/* Center 90-degree Left-Rotated Title + Pencil Icon */}
             <div className="flex-1 flex items-center justify-center overflow-visible">
-              <div className="-rotate-90 whitespace-nowrap inline-flex items-center gap-2.5 text-white drop-shadow-xs">
-                <Pencil className="w-4 h-4 shrink-0 text-orange-50" />
-                <span className="text-xs sm:text-[0.82rem] font-extrabold tracking-wide">
-                  Buat Report NG Document Baru
+              <div className="-rotate-90 whitespace-nowrap inline-flex items-center gap-2.5 text-white">
+                <Pencil className="w-4 h-4 shrink-0 text-white/95" />
+                <span className="font-display text-sm sm:text-[0.95rem] font-bold tracking-wide">
+                  Buat Report NG Baru
                 </span>
               </div>
             </div>
 
-            {/* Bottom Shortcut Indicator */}
-            <kbd className="px-1.5 py-0.5 text-[0.6rem] font-mono-tabular font-bold text-orange-50 bg-white/20 border border-white/30 rounded-md leading-none shrink-0">
+            <kbd className="px-1.5 py-0.5 text-[0.6rem] font-mono-tabular font-bold text-white bg-[#0B162C]/35 border border-white/25 rounded leading-none shrink-0">
               Alt+Q
             </kbd>
           </div>
 
-          {/* Hidden Off-Screen Right Body (partially revealed when peeking/hovering/dragging) */}
-          <div className="flex-1 p-4 flex flex-col justify-between text-white/90 bg-gradient-to-br from-orange-600/30 to-amber-700/40">
+          {/* Revealed Right Body */}
+          <div className="flex-1 p-4 flex flex-col justify-between text-white bg-[#0B162C]">
             <div className="space-y-1.5">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-orange-100">
+              <p className="font-display text-sm font-bold text-white">
                 Lepas untuk buka
               </p>
-              <p className="text-[0.72rem] text-orange-50/85 leading-relaxed">
+              <p className="text-[0.72rem] text-slate-300 leading-relaxed">
                 Tarik ke kiri atau klik untuk membuka form Report NG Document baru.
               </p>
             </div>
-            <div className="text-[0.68rem] font-semibold text-orange-100/80">
-              ENDOC · Produksi
+            <div className="text-[0.68rem] font-mono-tabular text-[#7DD3FC] font-semibold">
+              ENDOC · Customer
             </div>
           </div>
         </div>

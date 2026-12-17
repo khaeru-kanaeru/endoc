@@ -367,7 +367,7 @@ export function QueueEntryList({
 
                       {role === 'engineering' && ticket.revisionReply && (
                         <div className="text-xs text-blue-800 font-medium line-clamp-2">
-                          <strong>Klarifikasi Produksi:</strong> {ticket.revisionReply}
+                          <strong>Klarifikasi Customer:</strong> {ticket.revisionReply}
                         </div>
                       )}
                     </div>
