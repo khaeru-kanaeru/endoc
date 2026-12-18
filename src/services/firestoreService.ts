@@ -245,7 +245,7 @@ async function recreateTicketAsPendingKeepingSubcollections(
     hasEngPhoto: false,
     engPhotoId: '',
     reportedAtMs: nextReportedAtMs,
-    engViewedAtMs: null,
+    engViewedAtMs: currentTicket.engViewedAtMs || null,
     validatedAtMs: null,
     validatedAt: null,
     prodReceivedAtMs: null,
@@ -265,7 +265,10 @@ async function recreateTicketAsPendingKeepingSubcollections(
     deletedAtMs: null,
     affectedSections: nextSections,
     sectionStates: nextStates,
-    affectedSectionsUpdatedAtMs: null,
+    affectedSectionsUpdatedAtMs:
+      overrides?.affectedSections !== undefined
+        ? Date.now()
+        : currentTicket.affectedSectionsUpdatedAtMs || null,
     affectedSectionsBy: (
       overrides?.affectedSectionsBy ?? currentTicket.affectedSectionsBy ?? ''
     ).slice(0, 80),

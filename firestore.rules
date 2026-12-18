@@ -384,7 +384,7 @@ service cloud.firestore {
             // Action 7: Admin ENG assigns/updates affectedSections & sectionStates for PIC ENG
             (
               next.status == prev.status &&
-              ('affectedSections' in changed || 'sectionStates' in changed || 'affectedSectionsUpdatedAtMs' in changed) &&
+              ('affectedSections' in changed || 'sectionStates' in changed || 'affectedSectionsUpdatedAtMs' in changed || 'affectedSectionsBy' in changed) &&
               isValidSectionList(next.get('affectedSections', [])) &&
               isValidSectionStatesMap(next.get('sectionStates', {})) &&
               changed.hasOnly([
@@ -415,7 +415,6 @@ service cloud.firestore {
             // Action 8: Admin ENG toggles explicit Monitoring Section Pending status
             (
               next.status == prev.status &&
-              ('adminSectionMonitoringPending' in changed || 'adminSectionPendingNote' in changed) &&
               changed.hasOnly([
                 'adminSectionMonitoringPending', 'adminSectionPendingNote', 'actorCode', 'updatedAt'
               ])
@@ -431,7 +430,8 @@ service cloud.firestore {
 
         function canPicEngUpdateTicket(next, prev, changed) {
           let assigned = prev.get('affectedSections', []);
-          let prevStates = prev.get('sectionStates', {});
+          let rawPrevStates = prev.get('sectionStates', {});
+          let prevStates = rawPrevStates is map ? rawPrevStates : {};
           return assigned.size() > 0 &&
             next.sectionStates is map &&
             next.sectionStates.diff(prevStates).affectedKeys().hasOnly(assigned) &&

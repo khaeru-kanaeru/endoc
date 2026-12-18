@@ -6,12 +6,10 @@ import {
   Clock,
   Columns3,
   ExternalLink,
-  Eye,
   FileText,
   Filter,
   Layers,
   List,
-  Paperclip,
   PauseCircle,
   PlayCircle,
   X,
@@ -1197,125 +1195,6 @@ export function AdminSectionMonitoringView({
                   <p className="pt-2 border-t border-[#E6EDF7] text-xs text-[#059669]">
                     <strong>Solusi ({detailTicket.engPic}):</strong> {detailTicket.engSolution}
                   </p>
-                )}
-              </div>
-
-              {/* Section-by-Section Progress */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="font-display text-base font-extrabold text-[#0B162C]">
-                    Progres Section ({detailTicket.affectedSections.length})
-                  </h4>
-                  <span className="font-mono-tabular text-[0.68rem] uppercase tracking-wider text-[#64748B]">
-                    Diperbarui langsung oleh PIC Section
-                  </span>
-                </div>
-
-                {detailTicket.affectedSections.length === 0 ? (
-                  <div className="p-5 rounded-xl border border-dashed border-[#D8E2F0] bg-white text-center text-sm text-[#64748B]">
-                    Belum ada section terpilih pada report ini.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {detailTicket.affectedSections.map((secId) => {
-                      const state = getTicketSectionState(detailTicket, secId);
-                      const evidenceSrc =
-                        state.hasEvidence && state.evidencePhotoId
-                          ? photoCache[state.evidencePhotoId] || null
-                          : null;
-                      const stLabel =
-                        state.status === 'close'
-                          ? { text: 'Close', cls: 'text-[#059669]' }
-                          : state.status === 'pending'
-                            ? { text: 'Pending', cls: 'text-[#D97706]' }
-                            : { text: 'Open', cls: 'text-[#EA580C]' };
-
-                      return (
-                        <div
-                          key={secId}
-                          className="p-4 rounded-xl bg-white border border-[#D8E2F0] space-y-2.5"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="text-sm font-extrabold text-[#0B162C]">
-                                {ENG_SECTION_META[secId].label}
-                              </div>
-                              <div className="text-xs text-[#64748B]">
-                                {state.picName || 'Belum diambil PIC'} ·{' '}
-                                <span className="font-mono-tabular">
-                                  {formatPhaseDateTime(state.closedAtMs || state.updatedAtMs)}
-                                </span>
-                              </div>
-                            </div>
-                            <span className={`text-xs font-bold shrink-0 ${stLabel.cls}`}>
-                              {stLabel.text}
-                            </span>
-                          </div>
-
-                          {state.status === 'pending' && state.pendingReason && (
-                            <p className="text-xs text-[#B45309] bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
-                              Pending: {state.pendingReason}
-                            </p>
-                          )}
-
-                          {state.note ? (
-                            <p className="text-xs text-[#0B162C] whitespace-pre-wrap leading-relaxed">
-                              {state.note}
-                            </p>
-                          ) : (
-                            <p className="text-xs text-[#64748B]">
-                              Belum ada catatan tindakan.
-                            </p>
-                          )}
-
-                          {state.hasEvidence && (
-                            <div className="pt-1">
-                              {evidenceSrc ? (
-                                <div className="flex items-center gap-3">
-                                  <img
-                                    src={evidenceSrc}
-                                    referrerPolicy="no-referrer"
-                                    alt={`Evidence ${secId} ${detailTicket.assyNo}`}
-                                    onClick={() =>
-                                      onZoomImage(
-                                        evidenceSrc,
-                                        `Evidence ${ENG_SECTION_META[secId].label} · ${detailTicket.assyNo}`
-                                      )
-                                    }
-                                    className="h-14 w-22 object-cover rounded-lg border border-[#D8E2F0] cursor-zoom-in bg-[#0B162C] shrink-0"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onZoomImage(
-                                        evidenceSrc,
-                                        `Evidence ${ENG_SECTION_META[secId].label} · ${detailTicket.assyNo}`
-                                      )
-                                    }
-                                    className="text-xs font-bold text-[#1D6BFF] hover:underline cursor-pointer inline-flex items-center gap-1"
-                                  >
-                                    <Eye className="w-3.5 h-3.5" />
-                                    <span>Lihat Evidence</span>
-                                  </button>
-                                </div>
-                              ) : (
-                                <div className="inline-flex items-center gap-1 text-xs text-[#64748B]">
-                                  <Paperclip className="w-3 h-3" />
-                                  <span>
-                                    {state.evidencePhotoId &&
-                                    state.evidencePhotoId in photoCache &&
-                                    !photoCache[state.evidencePhotoId]
-                                      ? 'Foto evidence tidak tersedia.'
-                                      : 'Memuat foto evidence...'}
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
                 )}
               </div>
 
