@@ -51,6 +51,22 @@ export const PROD_DEPT_META: Record<
     accentClass: 'text-[#4338CA]',
     dotClass: 'bg-[#4338CA]',
   },
+  Proto: {
+    id: 'Proto',
+    code: 'Proto',
+    fullName: 'Prototype (Proto)',
+    description: 'Trial prototype & validasi dokumen lintas Preparation, Housing, Assembling & Visual.',
+    accentClass: 'text-[#0D9488]',
+    dotClass: 'bg-[#0D9488]',
+  },
+  'HE-DOM': {
+    id: 'HE-DOM',
+    code: 'HE-DOM',
+    fullName: 'HE-DOM',
+    description: 'Heavy Equipment / Domestic lintas kategori Preparation, Housing, Assembling & Visual.',
+    accentClass: 'text-[#9333EA]',
+    dotClass: 'bg-[#9333EA]',
+  },
 };
 
 export function isValidProdDept(value: unknown): value is ProdDept {
@@ -68,8 +84,7 @@ export interface DeptNgCategoryGroup {
   items: DeptNgCategoryItem[];
 }
 
-export const PROD_DEPT_NG_CATEGORIES: Record<ProdDept, DeptNgCategoryGroup[]> = {
-  PP: [
+const PP_NG_CATEGORIES: DeptNgCategoryGroup[] = [
     {
       group: 'PREPARATION',
       items: [
@@ -140,8 +155,9 @@ export const PROD_DEPT_NG_CATEGORIES: Record<ProdDept, DeptNgCategoryGroup[]> = 
         },
       ],
     },
-  ],
-  HA: [
+];
+
+const HA_NG_CATEGORIES: DeptNgCategoryGroup[] = [
     {
       group: 'Housing',
       items: [
@@ -177,8 +193,9 @@ export const PROD_DEPT_NG_CATEGORIES: Record<ProdDept, DeptNgCategoryGroup[]> = 
         { value: 'ASSEMBLING: Perbedaan dengan drawing housing', label: 'Perbedaan dengan drawing housing', keywords: ['drawing housing', 'dwg housing', 'beda housing'] },
       ],
     },
-  ],
-  VCFP: [
+];
+
+const VCFP_NG_CATEGORIES: DeptNgCategoryGroup[] = [
     {
       group: 'DRAWING VISUAL',
       items: [
@@ -222,7 +239,20 @@ export const PROD_DEPT_NG_CATEGORIES: Record<ProdDept, DeptNgCategoryGroup[]> = 
         { value: 'JSFin: Kurang penambahan Detail', label: 'Kurang penambahan Detail', keywords: ['penambahan detail', 'kurang detail', 'detail'] },
       ],
     },
-  ],
+];
+
+const COMBINED_ALL_NG_CATEGORIES: DeptNgCategoryGroup[] = [
+  ...PP_NG_CATEGORIES,
+  ...HA_NG_CATEGORIES,
+  ...VCFP_NG_CATEGORIES,
+];
+
+export const PROD_DEPT_NG_CATEGORIES: Record<ProdDept, DeptNgCategoryGroup[]> = {
+  PP: PP_NG_CATEGORIES,
+  HA: HA_NG_CATEGORIES,
+  VCFP: VCFP_NG_CATEGORIES,
+  Proto: COMBINED_ALL_NG_CATEGORIES,
+  'HE-DOM': COMBINED_ALL_NG_CATEGORIES,
 };
 
 export function getDeptCategoryFlatList(prodDept: ProdDept): DeptNgCategoryItem[] {
@@ -761,6 +791,8 @@ export const DEFAULT_PROD_CODE = '102030';
 export const DEFAULT_PROD_PP_CODE = '102031';
 export const DEFAULT_PROD_HA_CODE = '102032';
 export const DEFAULT_PROD_VCFP_CODE = '102033';
+export const DEFAULT_PROD_PROTO_CODE = '102034';
+export const DEFAULT_PROD_HEDOM_CODE = '102035';
 export const DEFAULT_ENG_CODE = '405060';
 export const DEFAULT_PIC_ENG_CODE = '708090';
 
@@ -821,6 +853,12 @@ export const ENG_SECTION_META: Record<
     shortTag: 'JS Fin',
     description: 'Instruksi job station final & uji kontinuitas',
   },
+  JigBoard: {
+    id: 'JigBoard',
+    label: 'JIG Board',
+    shortTag: 'JIG Board',
+    description: 'Pembuatan, modifikasi & verifikasi fisik papan JIG Board',
+  },
 };
 
 export function isValidEngSectionId(value: unknown): value is EngSectionId {
@@ -868,6 +906,69 @@ export function computeAdminMonitoringStatus(
   return 'open';
 }
 
+export function areAllAffectedSectionsClosed(
+  affectedSections: EngSectionId[],
+  sectionStates: Partial<Record<EngSectionId, SectionTaskState>> | undefined
+): boolean {
+  if (!affectedSections || affectedSections.length === 0) return false;
+  return affectedSections.every((sec) => sectionStates?.[sec]?.status === 'close');
+}
+
+export function buildAutoValidationFromSectionRemarks(
+  affectedSections: EngSectionId[],
+  sectionStates: Partial<Record<EngSectionId, SectionTaskState>> | undefined,
+  fallbackPicName = 'PIC ENG'
+): {
+  engSolution: string;
+  engPic: string;
+  evidencePhotoId: string;
+} {
+  const blocks: string[] = [];
+  const picSet = new Set<string>();
+  let evidencePhotoId = '';
+
+  for (const sec of affectedSections) {
+    const st = sectionStates?.[sec];
+    const secLabel = ENG_SECTION_META[sec]?.label || sec;
+    const picName = (st?.picName || '').trim();
+    if (picName) picSet.add(picName);
+    if (!evidencePhotoId && st?.hasEvidence && st.evidencePhotoId) {
+      evidencePhotoId = st.evidencePhotoId;
+    }
+    const remark = (st?.note || '').trim();
+    if (remark) {
+      blocks.push(
+        picName
+          ? `[${secLabel} — ${picName}]\n${remark}`
+          : `[${secLabel}]\n${remark}`
+      );
+    } else {
+      blocks.push(
+        picName
+          ? `[${secLabel} — ${picName}]\nStatus section telah diselesaikan (Close).`
+          : `[${secLabel}]\nStatus section telah diselesaikan (Close).`
+      );
+    }
+  }
+
+  const compiledSolution = (
+    blocks.length > 0
+      ? blocks.join('\n\n')
+      : 'Seluruh section terdampak telah diselesaikan (Close) oleh PIC ENG.'
+  ).slice(0, 2900);
+
+  const uniquePics = Array.from(picSet);
+  const compiledPic = (
+    uniquePics.length > 0 ? uniquePics.join(', ') : fallbackPicName || 'PIC ENG'
+  ).slice(0, 80);
+
+  return {
+    engSolution: compiledSolution,
+    engPic: compiledPic,
+    evidencePhotoId,
+  };
+}
+
 export function normalizeAssyKey(assyNo: string): string {
   return assyNo.trim().toUpperCase();
 }
@@ -909,7 +1010,7 @@ export function getRoleDisplayLabel(role: Role): string {
 }
 
 const SECTION_PARENTHETICAL_RE =
-  /\s*\((?:pic\b|mp\b|section\b|sec\b|eng\b|wos\b|ppcs\b|part\s*list\b|joint\s*drawing\b|housing\s*drawing\b|jig\s*drawing\b|drawing\s*visual\b|job\s*station)[^)]*\)/gi;
+  /\s*\((?:pic\b|mp\b|section\b|sec\b|eng\b|wos\b|ppcs\b|part\s*list\b|joint\s*drawing\b|housing\s*drawing\b|jig\s*drawing\b|jig\s*board\b|drawing\s*visual\b|job\s*station)[^)]*\)/gi;
 
 const LEADING_ROLE_PREFIX_RE = /^(?:pic|mp)\s*[:.-]?\s+(?=[a-z0-9])/i;
 

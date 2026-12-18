@@ -167,10 +167,10 @@ export function WorkspaceModal({
               <div className="px-3 py-2 bg-white/80 border border-slate-200/80 rounded-lg flex items-start gap-2 text-xs text-slate-600 leading-relaxed">
                 <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
                 <span>
-                  Akun <strong>Customer</strong> (PP / HA / VCFP) dan <strong>Engineering</strong>{' '}
-                  dipisahkan secara penuh. Untuk berganti akun departemen, klik tombol{' '}
-                  <strong>Keluar Akun</strong> di bawah lalu login manual dengan mengetik kode 6
-                  digit.
+                  Akun <strong>Customer</strong> (PP / HA / VCFP / Proto / HE-DOM) dan{' '}
+                  <strong>Engineering</strong> dipisahkan secara penuh. Untuk berganti akun
+                  departemen, klik tombol <strong>Keluar Akun</strong> di bawah lalu login manual
+                  dengan mengetik kode 6 digit.
                 </span>
               </div>
 

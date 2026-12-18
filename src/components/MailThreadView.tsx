@@ -27,6 +27,7 @@ import {
   summarizeComplaintTitle,
 } from '../utils/ngflow';
 import { MailProgressStepper } from './MailProgressStepper';
+import { PicSectionRemarksCard } from './PicSectionRemarksCard';
 import { SectionFilterSelector } from './SectionFilterSelector';
 import { TicketStatusMarker } from './TicketStatusMarker';
 import { ValidationStampBadge } from './ValidationStampBadge';
@@ -950,31 +951,64 @@ export function MailThreadView({
 
                   <div className="p-4 sm:p-5 space-y-3.5 flex-1 flex flex-col">
                     {round.engMessages.length === 0 ? (
-                      <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3 rounded-xl border border-dashed border-[#D8E2F0] bg-[#F8FAFD]">
-                        <div className="space-y-1">
-                          <p className="font-mono-tabular text-[0.68rem] font-bold uppercase tracking-[0.16em] text-[#1D6BFF]">
-                            Status · Menunggu Validasi
-                          </p>
-                          <p className="font-display text-lg font-extrabold text-[#0B162C]">
-                            Belum Ada Respons Engineering
-                          </p>
-                          <p className="text-xs text-[#64748B] max-w-[260px] leading-relaxed">
-                            {role === 'engineering'
-                              ? 'Klik Input Validasi untuk mengirim solusi teknis atau meminta klarifikasi ke Customer.'
-                              : 'Pesan sudah masuk ke Kotak Masuk Engineering dan menunggu tindakan.'}
-                          </p>
+                      isLatestRoundItem && ticket.affectedSections.length > 0 ? (
+                        <div className="flex-1 flex flex-col gap-3.5">
+                          <PicSectionRemarksCard
+                            ticket={ticket}
+                            photoCache={photoCache}
+                            onEnsurePhoto={onEnsurePhoto}
+                            onZoomImage={onZoomImage}
+                          />
+                          <div className="mt-auto p-3.5 rounded-xl border border-dashed border-[#D8E2F0] bg-[#F8FAFD] flex items-center justify-between gap-3 flex-wrap">
+                            <div className="space-y-0.5 min-w-0">
+                              <p className="font-mono-tabular text-[0.68rem] font-bold uppercase tracking-[0.12em] text-[#1D6BFF]">
+                                Status · On Progress / Menunggu Penyelesaian Section
+                              </p>
+                              <p className="text-xs text-[#64748B] leading-snug">
+                                {role === 'engineering'
+                                  ? 'Validasi otomatis terkirim ke Customer saat semua section terdampak berstatus Close, atau input validasi manual kapan saja.'
+                                  : 'Tim PIC ENG sedang menindaklanjuti section terdampak. Validasi otomatis dikirim setelah semua section selesai.'}
+                              </p>
+                            </div>
+                            {!isTrashed && role === 'engineering' && onOpenEngValidationModal && (
+                              <button
+                                type="button"
+                                onClick={onOpenEngValidationModal}
+                                className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#1D6BFF] rounded-lg hover:bg-[#1557D0] cursor-pointer inline-flex items-center gap-1.5 transition-colors shadow-xs shrink-0 whitespace-nowrap"
+                              >
+                                <ClipboardCheck className="w-3.5 h-3.5" />
+                                Input Validasi
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        {!isTrashed && role === 'engineering' && onOpenEngValidationModal && (
-                          <button
-                            type="button"
-                            onClick={onOpenEngValidationModal}
-                            className="px-4 py-2 text-xs font-bold text-white bg-[#1D6BFF] rounded-lg hover:bg-[#1557D0] cursor-pointer inline-flex items-center gap-1.5 transition-colors shadow-xs"
-                          >
-                            <ClipboardCheck className="w-3.5 h-3.5" />
-                            Input Validasi
-                          </button>
-                        )}
-                      </div>
+                      ) : (
+                        <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3 rounded-xl border border-dashed border-[#D8E2F0] bg-[#F8FAFD]">
+                          <div className="space-y-1">
+                            <p className="font-mono-tabular text-[0.68rem] font-bold uppercase tracking-[0.16em] text-[#1D6BFF]">
+                              Status · Menunggu Validasi
+                            </p>
+                            <p className="font-display text-lg font-extrabold text-[#0B162C]">
+                              Belum Ada Respons Engineering
+                            </p>
+                            <p className="text-xs text-[#64748B] max-w-[260px] leading-relaxed">
+                              {role === 'engineering'
+                                ? 'Klik Input Validasi untuk mengirim solusi teknis atau meminta klarifikasi ke Customer.'
+                                : 'Pesan sudah masuk ke Kotak Masuk Engineering dan menunggu tindakan.'}
+                            </p>
+                          </div>
+                          {!isTrashed && role === 'engineering' && onOpenEngValidationModal && (
+                            <button
+                              type="button"
+                              onClick={onOpenEngValidationModal}
+                              className="px-4 py-2 text-xs font-bold text-white bg-[#1D6BFF] rounded-lg hover:bg-[#1557D0] cursor-pointer inline-flex items-center gap-1.5 transition-colors shadow-xs"
+                            >
+                              <ClipboardCheck className="w-3.5 h-3.5" />
+                              Input Validasi
+                            </button>
+                          )}
+                        </div>
+                      )
                     ) : (
                       <>
                         {round.engMessages.map((msg, idx) => {
@@ -1108,6 +1142,17 @@ export function MailThreadView({
                           );
                         })}
 
+                        {isLatestRoundItem && ticket.affectedSections.length > 0 && (
+                          <div className="pt-1">
+                            <PicSectionRemarksCard
+                              ticket={ticket}
+                              photoCache={photoCache}
+                              onEnsurePhoto={onEnsurePhoto}
+                              onZoomImage={onZoomImage}
+                            />
+                          </div>
+                        )}
+
                         {!isTrashed &&
                           !isSolved &&
                           isLatestRoundItem &&
@@ -1165,6 +1210,9 @@ export function MailThreadView({
             defaultAdminPic={defaultSenderName}
             submitting={submitting}
             compact
+            photoCache={photoCache}
+            onEnsurePhoto={onEnsurePhoto}
+            onZoomImage={onZoomImage}
             onSaveSections={onSaveAffectedSections}
           />
         )}

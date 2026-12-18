@@ -43,7 +43,9 @@ service cloud.firestore {
       return pin == ws.prodCode ||
         (ws.get('prodCodePP', '') != '' && pin == ws.get('prodCodePP', '')) ||
         (ws.get('prodCodeHA', '') != '' && pin == ws.get('prodCodeHA', '')) ||
-        (ws.get('prodCodeVCFP', '') != '' && pin == ws.get('prodCodeVCFP', ''));
+        (ws.get('prodCodeVCFP', '') != '' && pin == ws.get('prodCodeVCFP', '')) ||
+        (ws.get('prodCodeProto', '') != '' && pin == ws.get('prodCodeProto', '')) ||
+        (ws.get('prodCodeHEDOM', '') != '' && pin == ws.get('prodCodeHEDOM', ''));
     }
 
     // =========================================================================
@@ -61,7 +63,7 @@ service cloud.firestore {
           isValidWorkspaceId(data.workspaceId) &&
           data.role in ['produksi', 'engineering', 'pic_eng'] &&
           data.workspaceName is string && data.workspaceName.size() >= 1 && data.workspaceName.size() <= 80 &&
-          pDept in ['', 'PP', 'HA', 'VCFP'] &&
+          pDept in ['', 'PP', 'HA', 'VCFP', 'Proto', 'HE-DOM'] &&
           picUid is string && picUid.size() <= 128 &&
           (actor == '' || isValidPin(actor)) &&
           data.createdAt is timestamp;
@@ -103,7 +105,7 @@ service cloud.firestore {
             request.resource.data.role == 'produksi' &&
             resource.data.role == 'produksi' &&
             resource.data.get('prodDept', '') == '' &&
-            request.resource.data.get('prodDept', '') in ['PP', 'HA', 'VCFP'] &&
+            request.resource.data.get('prodDept', '') in ['PP', 'HA', 'VCFP', 'Proto', 'HE-DOM'] &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prodDept'])
           )
         );
@@ -120,8 +122,10 @@ service cloud.firestore {
         let ppCode = data.get('prodCodePP', '');
         let haCode = data.get('prodCodeHA', '');
         let vcfpCode = data.get('prodCodeVCFP', '');
+        let protoCode = data.get('prodCodeProto', '');
+        let hedomCode = data.get('prodCodeHEDOM', '');
         return keys.hasAll(['id', 'name', 'prodCode', 'engCode', 'createdAt']) &&
-          keys.hasOnly(['id', 'name', 'prodCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'engCode', 'picEngCode', 'createdAt']) &&
+          keys.hasOnly(['id', 'name', 'prodCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM', 'engCode', 'picEngCode', 'createdAt']) &&
           data.id == workspaceId && isValidWorkspaceId(data.id) &&
           data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
           isValidPin(data.prodCode) &&
@@ -143,6 +147,14 @@ service cloud.firestore {
             vcfpCode == '' ||
             (isValidPin(vcfpCode) && vcfpCode != data.engCode && vcfpCode != picCode)
           ) &&
+          (
+            protoCode == '' ||
+            (isValidPin(protoCode) && protoCode != data.engCode && protoCode != picCode)
+          ) &&
+          (
+            hedomCode == '' ||
+            (isValidPin(hedomCode) && hedomCode != data.engCode && hedomCode != picCode)
+          ) &&
           data.createdAt is timestamp;
       }
 
@@ -163,11 +175,13 @@ service cloud.firestore {
       // Allow one-time initialization of picEngCode & per-department Customer PINs without overwriting existing PINs
       allow update: if isValidWorkspaceId(workspaceId) &&
         isValidWorkspace(request.resource.data) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['picEngCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['picEngCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM']) &&
         canOneTimeBackfillPin('picEngCode') &&
         canOneTimeBackfillPin('prodCodePP') &&
         canOneTimeBackfillPin('prodCodeHA') &&
-        canOneTimeBackfillPin('prodCodeVCFP');
+        canOneTimeBackfillPin('prodCodeVCFP') &&
+        canOneTimeBackfillPin('prodCodeProto') &&
+        canOneTimeBackfillPin('prodCodeHEDOM');
       allow delete: if false;
 
       // SUBCOLLECTION: /workspaces/{workspaceId}/members/{memberUid}
@@ -217,24 +231,24 @@ service cloud.firestore {
       match /tickets/{ticketId} {
         function isValidSectionList(listVal) {
           return listVal is list &&
-            listVal.size() <= 9 &&
+            listVal.size() <= 10 &&
             (
               listVal.size() == 0 ||
               listVal.hasOnly([
                 'Part List', 'WOS', 'PPCS', 'JointDrawing', 'HousingDrawing',
-                'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin'
+                'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin', 'JigBoard'
               ])
             );
         }
 
         function isValidSectionStatesMap(mapVal) {
           return mapVal is map &&
-            mapVal.size() <= 9 &&
+            mapVal.size() <= 10 &&
             (
               mapVal.size() == 0 ||
               mapVal.keys().hasOnly([
                 'Part List', 'WOS', 'PPCS', 'JointDrawing', 'HousingDrawing',
-                'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin'
+                'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin', 'JigBoard'
               ])
             );
         }
@@ -303,7 +317,7 @@ service cloud.firestore {
           let secMap = data.get('sectionStates', {});
           let secBy = data.get('affectedSectionsBy', '');
           let pendNote = data.get('adminSectionPendingNote', '');
-          return data.get('prodDept', 'HA') in ['PP', 'HA', 'VCFP'] &&
+          return data.get('prodDept', 'HA') in ['PP', 'HA', 'VCFP', 'Proto', 'HE-DOM'] &&
             roleVal in ['produksi', 'engineering'] &&
             senderVal is string && senderVal.size() <= 80 &&
             previewVal is string && previewVal.size() <= 300 &&
@@ -315,8 +329,8 @@ service cloud.firestore {
             data.get('unreadForEng', false) is bool &&
             data.get('isDeleted', false) is bool &&
             isOptEpoch(data.get('deletedAtMs', null)) &&
-            secList is list && secList.size() <= 9 &&
-            secMap is map && secMap.size() <= 9 &&
+            secList is list && secList.size() <= 10 &&
+            secMap is map && secMap.size() <= 10 &&
             isOptEpoch(data.get('affectedSectionsUpdatedAtMs', null)) &&
             secBy is string && secBy.size() <= 80 &&
             data.get('adminSectionMonitoringPending', false) is bool &&
@@ -378,6 +392,26 @@ service cloud.firestore {
                 'affectedSectionsBy', 'engViewedAtMs', 'unreadForEng', 'actorCode', 'updatedAt'
               ])
             ) ||
+            // Action 7B: Admin ENG updates affectedSections & all remaining sections are already Close (auto-validate to Customer)
+            (
+              prev.status in ['pending', 'need_info'] &&
+              next.status == 'solved' &&
+              ('affectedSections' in changed || 'sectionStates' in changed || 'affectedSectionsUpdatedAtMs' in changed) &&
+              isValidSectionList(next.get('affectedSections', [])) &&
+              isValidSectionStatesMap(next.get('sectionStates', {})) &&
+              next.engPic.size() >= 1 &&
+              next.engSolution.size() >= 1 &&
+              next.get('validatedAt', null) == request.time &&
+              next.get('unreadForProd', false) == true &&
+              changed.hasOnly([
+                'affectedSections', 'sectionStates', 'affectedSectionsUpdatedAtMs',
+                'affectedSectionsBy', 'engViewedAtMs',
+                'status', 'engPic', 'engSolution', 'hasEngPhoto', 'engPhotoId',
+                'validatedAt', 'validatedAtMs', 'prodReceivedAtMs',
+                'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
+                'messageCount', 'solveCount', 'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
+              ])
+            ) ||
             // Action 8: Admin ENG toggles explicit Monitoring Section Pending status
             (
               next.status == prev.status &&
@@ -398,11 +432,32 @@ service cloud.firestore {
         function canPicEngUpdateTicket(next, prev, changed) {
           let assigned = prev.get('affectedSections', []);
           let prevStates = prev.get('sectionStates', {});
-          return next.status == prev.status &&
-            assigned.size() > 0 &&
-            changed.hasOnly(['sectionStates', 'attachmentCount', 'actorCode', 'updatedAt']) &&
+          return assigned.size() > 0 &&
             next.sectionStates is map &&
-            next.sectionStates.diff(prevStates).affectedKeys().hasOnly(assigned);
+            next.sectionStates.diff(prevStates).affectedKeys().hasOnly(assigned) &&
+            (
+              // Standard PIC ENG section update (partial close / open / pending)
+              (
+                next.status == prev.status &&
+                changed.hasOnly(['sectionStates', 'attachmentCount', 'actorCode', 'updatedAt'])
+              ) ||
+              // Auto-validation to Customer when all affected sections reach Close
+              (
+                prev.status in ['pending', 'need_info'] &&
+                next.status == 'solved' &&
+                next.engPic.size() >= 1 &&
+                next.engSolution.size() >= 1 &&
+                next.get('validatedAt', null) == request.time &&
+                next.get('unreadForProd', false) == true &&
+                changed.hasOnly([
+                  'sectionStates', 'status', 'engPic', 'engSolution', 'hasEngPhoto', 'engPhotoId',
+                  'validatedAt', 'validatedAtMs', 'prodReceivedAtMs',
+                  'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
+                  'messageCount', 'solveCount', 'attachmentCount',
+                  'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
+                ])
+              )
+            );
         }
 
         function canProdUpdateTicket(next, prev, changed) {
@@ -526,7 +581,11 @@ service cloud.firestore {
           function isAuthorizedMessageSender(data) {
             let ws = getWorkspaceData(workspaceId);
             return (data.senderRole == 'produksi' && isCustomerPin(ws, data.actorCode)) ||
-              (data.senderRole == 'engineering' && ws.engCode == data.actorCode);
+              (data.senderRole == 'engineering' && ws.engCode == data.actorCode) ||
+              (data.senderRole == 'engineering' &&
+                data.kind == 'solution' &&
+                ws.get('picEngCode', '') != '' &&
+                ws.get('picEngCode', '') == data.actorCode);
           }
 
           allow get: if isValidWorkspaceId(workspaceId) && isValidId(ticketId) && isValidId(messageId);
@@ -600,7 +659,7 @@ service cloud.firestore {
               data.defaultSection == '' ||
               data.defaultSection in [
                 'Part List', 'WOS', 'PPCS', 'JointDrawing', 'HousingDrawing',
-                'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin'
+                'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin', 'JigBoard'
               ]
             ) &&
             data.active is bool &&

@@ -14,7 +14,7 @@ export function ShortcutsModal({ open, role, onClose }: ShortcutsModalProps) {
     role === 'engineering' ? 'Admin ENG' : role === 'pic_eng' ? 'PIC ENG' : 'Customer';
 
   const shortcuts = [
-    { key: 'Alt + X', desc: 'Pindah cepat Portal Customer (PP/HA/VCFP) ↔ Admin ENG ↔ PIC ENG (Mode Demo)' },
+    { key: 'Alt + X', desc: 'Pindah cepat Portal Customer (PP/HA/VCFP/Proto/HE-DOM) ↔ Admin ENG ↔ PIC ENG (Mode Demo)' },
     ...(role !== 'pic_eng'
       ? [
           {

@@ -80,6 +80,7 @@ const SECTION_BLADE_TITLE: Record<EngSectionId, string> = {
   DrawingVisual: 'DRAWING VISUAL',
   JobStationACC: 'JOB STATION ACC',
   JobStationFin: 'JOB STATION FIN',
+  JigBoard: 'JIG BOARD',
 };
 
 export function PicEngPortal({
@@ -443,7 +444,7 @@ export function PicEngPortal({
               </div>
 
               <div className="w-full overflow-x-auto overflow-y-visible">
-                <div className="section-blade-deck w-full min-w-[860px] flex items-center justify-center gap-2 sm:gap-2.5 lg:gap-3 px-4 sm:px-8 lg:px-12 pt-8 pb-16">
+                <div className="section-blade-deck w-full min-w-[960px] flex items-center justify-center gap-2 sm:gap-2.5 lg:gap-2.5 px-4 sm:px-8 lg:px-10 pt-8 pb-16">
                   {ENG_SECTION_IDS.map((secId, idx) => {
                     const orderNum = String(idx + 1).padStart(2, '0');
                     const verticalTitle = SECTION_BLADE_TITLE[secId];
@@ -451,7 +452,7 @@ export function PicEngPortal({
                     return (
                       <div
                         key={secId}
-                        className="section-blade-slot relative flex-1 min-w-[100px] sm:min-w-[122px] max-w-[196px] h-[500px] sm:h-[570px] lg:h-[630px] xl:h-[670px] z-1 hover:z-30 focus-within:z-30"
+                        className="section-blade-slot relative flex-1 min-w-[96px] sm:min-w-[110px] max-w-[180px] h-[500px] sm:h-[570px] lg:h-[630px] xl:h-[670px] z-1 hover:z-30 focus-within:z-30"
                       >
                         <button
                           type="button"
@@ -577,7 +578,7 @@ export function PicEngPortal({
               <GeneralSearchBar
                 value={searchQuery}
                 onChange={setSearchQuery}
-                placeholder={`Cari umum di ${ENG_SECTION_META[selectedSection].label}: No Assy, CCT, WP, Dept (PP/HA/VCFP), PIC, atau isi masalah...`}
+                placeholder={`Cari umum di ${ENG_SECTION_META[selectedSection].label}: No Assy, CCT, WP, Dept (PP/HA/VCFP/Proto/HE-DOM), PIC, atau isi masalah...`}
                 ariaLabel={`Pencarian umum ${ENG_SECTION_META[selectedSection].label}`}
                 accent="blue"
                 resultHint={

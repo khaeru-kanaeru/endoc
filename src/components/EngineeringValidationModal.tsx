@@ -27,6 +27,7 @@ import {
   PRIORITY_META,
   TAG_RULES,
 } from '../utils/ngflow';
+import { PicSectionRemarksCard } from './PicSectionRemarksCard';
 import { ValidationStampBadge } from './ValidationStampBadge';
 
 interface EngineeringValidationModalProps {
@@ -668,6 +669,16 @@ export function EngineeringValidationModal({
               {/* RIGHT COLUMN: DIRECT ENGINEERING EDITOR + COMPACT ATTACHMENT */}
               <div className="p-5 sm:p-6 bg-sky-50/15 flex flex-col justify-between gap-4">
                 <div className="flex-1 flex flex-col gap-4">
+                  {ticket.affectedSections.length > 0 && (
+                    <PicSectionRemarksCard
+                      ticket={ticket}
+                      photoCache={photoCache}
+                      onEnsurePhoto={onEnsurePhoto}
+                      onZoomImage={onZoomImage}
+                      compact
+                    />
+                  )}
+
                   {/* Previous Sent Engineering Answer Reference (when revising or after Prod clarification) */}
                   {latestEngMsgInRound && (
                     <div

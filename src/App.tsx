@@ -68,7 +68,9 @@ import {
   DEFAULT_PIC_ENG_CODE,
   DEFAULT_PROD_CODE,
   DEFAULT_PROD_HA_CODE,
+  DEFAULT_PROD_HEDOM_CODE,
   DEFAULT_PROD_PP_CODE,
+  DEFAULT_PROD_PROTO_CODE,
   DEFAULT_PROD_VCFP_CODE,
   DEFAULT_WORKSPACE_ID,
   ENG_SECTION_META,
@@ -1287,6 +1289,18 @@ export default function App() {
         label: 'Customer Dept VCFP',
       },
       {
+        role: 'produksi',
+        prodDept: 'Proto',
+        code: workspace.prodCodeProto || DEFAULT_PROD_PROTO_CODE,
+        label: 'Customer Dept Proto',
+      },
+      {
+        role: 'produksi',
+        prodDept: 'HE-DOM',
+        code: workspace.prodCodeHEDOM || DEFAULT_PROD_HEDOM_CODE,
+        label: 'Customer Dept HE-DOM',
+      },
+      {
         role: 'engineering',
         code: workspace.engCode || DEFAULT_ENG_CODE,
         label: 'Admin ENG',
@@ -1310,7 +1324,9 @@ export default function App() {
       (!workspace.picEngCode ||
         !workspace.prodCodePP ||
         !workspace.prodCodeHA ||
-        !workspace.prodCodeVCFP)
+        !workspace.prodCodeVCFP ||
+        !workspace.prodCodeProto ||
+        !workspace.prodCodeHEDOM)
     ) {
       void ensureDefaultWorkspaceExists().catch(() => {
         // non-blocking backfill
@@ -1323,6 +1339,8 @@ export default function App() {
               prodCodePP: prev.prodCodePP || DEFAULT_PROD_PP_CODE,
               prodCodeHA: prev.prodCodeHA || DEFAULT_PROD_HA_CODE,
               prodCodeVCFP: prev.prodCodeVCFP || DEFAULT_PROD_VCFP_CODE,
+              prodCodeProto: prev.prodCodeProto || DEFAULT_PROD_PROTO_CODE,
+              prodCodeHEDOM: prev.prodCodeHEDOM || DEFAULT_PROD_HEDOM_CODE,
             }
           : prev
       );
@@ -1559,7 +1577,13 @@ export default function App() {
   const allNonDeletedTickets = useMemo(() => tickets.filter((t) => !t.isDeleted), [tickets]);
 
   const deptCounts = useMemo<Record<ProdDept, number>>(() => {
-    const counts: Record<ProdDept, number> = { PP: 0, HA: 0, VCFP: 0 };
+    const counts: Record<ProdDept, number> = {
+      PP: 0,
+      HA: 0,
+      VCFP: 0,
+      Proto: 0,
+      'HE-DOM': 0,
+    };
     allNonDeletedTickets.forEach((t) => {
       if (isValidProdDept(t.prodDept)) {
         counts[t.prodDept] += 1;
@@ -2331,7 +2355,7 @@ export default function App() {
     if (!session || !workspace || role !== 'engineering') return;
     setMutating(true);
     try {
-      await assignTicketAffectedSectionsInFirestore(
+      const { autoValidated } = await assignTicketAffectedSectionsInFirestore(
         workspace.id,
         ticket,
         session.code,
@@ -2343,9 +2367,11 @@ export default function App() {
         rememberSessionPic(adminPicName);
       }
       showToast(
-        selectedSections.length > 0
-          ? `${selectedSections.length} section terdampak tersimpan & dikirim ke antrean PIC ENG.`
-          : 'Filter section terdampak dikosongkan.',
+        autoValidated
+          ? `Filter section tersimpan — seluruh section sudah Close sehingga validasi otomatis terkirim ke Customer (${ticket.assyNo}).`
+          : selectedSections.length > 0
+            ? `${selectedSections.length} section terdampak tersimpan & dikirim ke antrean PIC ENG.`
+            : 'Filter section terdampak dikosongkan.',
         'success'
       );
     } catch {
@@ -2405,7 +2431,7 @@ export default function App() {
     setMutating(true);
     try {
       const normalizedPicName = formatCanonicalMpName(payload.picName) || payload.picName.trim();
-      const { newEvidencePhotoId } = await updatePicSectionTaskInFirestore(
+      const { newEvidencePhotoId, autoValidated } = await updatePicSectionTaskInFirestore(
         workspace.id,
         session.sessionId,
         session.code,
@@ -2425,7 +2451,9 @@ export default function App() {
       const statusLabel =
         payload.status === 'close' ? 'CLOSE' : payload.status === 'pending' ? 'PENDING' : 'OPEN';
       showToast(
-        `Status ${ENG_SECTION_META[sectionId].label} (${statusLabel}) untuk ${ticket.assyNo} tercatat atas nama ${normalizedPicName}.`,
+        autoValidated
+          ? `Semua section terdampak pada ${ticket.assyNo} sudah CLOSE — validasi otomatis (remarks PIC ENG) terkirim ke Customer.`
+          : `Status ${ENG_SECTION_META[sectionId].label} (${statusLabel}) untuk ${ticket.assyNo} tercatat atas nama ${normalizedPicName}.`,
         'success'
       );
     } catch {

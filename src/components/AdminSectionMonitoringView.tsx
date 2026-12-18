@@ -1392,6 +1392,9 @@ export function AdminSectionMonitoringView({
                   defaultAdminPic={defaultAdminPic}
                   submitting={submitting}
                   compact
+                  photoCache={photoCache}
+                  onEnsurePhoto={onEnsurePhoto}
+                  onZoomImage={onZoomImage}
                   onSaveSections={onSaveAffectedSections}
                 />
               </div>

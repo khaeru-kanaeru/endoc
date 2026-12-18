@@ -37,12 +37,16 @@ import {
   WorkspaceMember,
 } from '../types/ngflow';
 import {
+  areAllAffectedSectionsClosed,
+  buildAutoValidationFromSectionRemarks,
   createEmptySectionState,
   DEFAULT_ENG_CODE,
   DEFAULT_PIC_ENG_CODE,
   DEFAULT_PROD_CODE,
   DEFAULT_PROD_HA_CODE,
+  DEFAULT_PROD_HEDOM_CODE,
   DEFAULT_PROD_PP_CODE,
+  DEFAULT_PROD_PROTO_CODE,
   DEFAULT_PROD_VCFP_CODE,
   DEFAULT_WORKSPACE_ID,
   extractTagsFromText,
@@ -61,6 +65,49 @@ import {
   REVISION_BODY_PREFIX,
   sanitizeId,
 } from '../utils/ngflow';
+
+function sanitizeSectionTaskState(
+  raw: SectionTaskState | undefined,
+  fallbackMs: number
+): SectionTaskState {
+  if (!raw) return createEmptySectionState(fallbackMs);
+  const status: SectionTaskStatus =
+    raw.status === 'close' || raw.status === 'pending' ? raw.status : 'open';
+  const evidencePhotoId = String(raw.evidencePhotoId || '').slice(0, 128);
+  const cleanPicUserId =
+    typeof raw.picUserId === 'string' && raw.picUserId.trim()
+      ? raw.picUserId.trim().slice(0, 128)
+      : '';
+  return {
+    status,
+    picName: String(raw.picName || '').slice(0, 80),
+    ...(cleanPicUserId ? { picUserId: cleanPicUserId } : {}),
+    note: String(raw.note || '').slice(0, 1500),
+    pendingReason: status === 'pending' ? String(raw.pendingReason || '').slice(0, 500) : '',
+    hasEvidence: Boolean(raw.hasEvidence && evidencePhotoId),
+    evidencePhotoId,
+    updatedAtMs:
+      typeof raw.updatedAtMs === 'number' && raw.updatedAtMs > 0 ? raw.updatedAtMs : fallbackMs,
+    closedAtMs:
+      status === 'close'
+        ? typeof raw.closedAtMs === 'number' && raw.closedAtMs > 0
+          ? raw.closedAtMs
+          : fallbackMs
+        : null,
+  };
+}
+
+function sanitizeSectionStatesMap(
+  sections: EngSectionId[],
+  rawStates: Partial<Record<EngSectionId, SectionTaskState>> | undefined,
+  fallbackMs: number
+): Partial<Record<EngSectionId, SectionTaskState>> {
+  const clean: Partial<Record<EngSectionId, SectionTaskState>> = {};
+  for (const sec of sections) {
+    clean[sec] = sanitizeSectionTaskState(rawStates?.[sec], fallbackMs);
+  }
+  return clean;
+}
 
 function timestampToMs(val: unknown): number | null {
   if (!val) return null;
@@ -159,8 +206,12 @@ async function recreateTicketAsPendingKeepingSubcollections(
 
   const nextSections = (
     overrides?.affectedSections ?? currentTicket.affectedSections ?? []
-  ).slice(0, 9);
-  const nextStates = overrides?.sectionStates ?? currentTicket.sectionStates ?? {};
+  ).slice(0, 10);
+  const nextStates = sanitizeSectionStatesMap(
+    nextSections,
+    overrides?.sectionStates ?? currentTicket.sectionStates,
+    currentTicket.affectedSectionsUpdatedAtMs || currentTicket.reportedAtMs || Date.now()
+  );
   const baseTags =
     overrides?.tags && overrides.tags.length > 0 ? overrides.tags : currentTicket.tags;
   const cleanTags =
@@ -301,7 +352,7 @@ function mapTicketDoc(data: DocumentData): Ticket {
       : null;
 
   const affectedSections: EngSectionId[] = Array.isArray(data.affectedSections)
-    ? Array.from(new Set(data.affectedSections.filter(isValidEngSectionId))).slice(0, 9)
+    ? Array.from(new Set(data.affectedSections.filter(isValidEngSectionId))).slice(0, 10)
     : [];
 
   const affectedSectionsUpdatedAtMs =
@@ -318,10 +369,12 @@ function mapTicketDoc(data: DocumentData): Ticket {
       const secStatus: SectionTaskStatus =
         raw.status === 'close' || raw.status === 'pending' ? raw.status : 'open';
       const evidencePhotoId = String(raw.evidencePhotoId || '');
+      const rawPicUserId =
+        typeof raw.picUserId === 'string' && raw.picUserId.trim() ? raw.picUserId.trim() : '';
       sectionStates[sec] = {
         status: secStatus,
         picName: String(raw.picName || ''),
-        picUserId: typeof raw.picUserId === 'string' && raw.picUserId ? raw.picUserId : undefined,
+        ...(rawPicUserId ? { picUserId: rawPicUserId } : {}),
         note: String(raw.note || ''),
         pendingReason: String(raw.pendingReason || ''),
         hasEvidence: Boolean(raw.hasEvidence && evidencePhotoId),
@@ -437,6 +490,8 @@ function mapWorkspaceDoc(data: DocumentData): Workspace {
     prodCodePP: String(data.prodCodePP || ''),
     prodCodeHA: String(data.prodCodeHA || ''),
     prodCodeVCFP: String(data.prodCodeVCFP || ''),
+    prodCodeProto: String(data.prodCodeProto || ''),
+    prodCodeHEDOM: String(data.prodCodeHEDOM || ''),
     engCode: String(data.engCode || ''),
     picEngCode: String(data.picEngCode || ''),
     createdAtMs: timestampToMs(data.createdAt) || Date.now(),
@@ -465,6 +520,8 @@ export async function ensureDefaultWorkspaceExists(): Promise<void> {
       prodCodePP: DEFAULT_PROD_PP_CODE,
       prodCodeHA: DEFAULT_PROD_HA_CODE,
       prodCodeVCFP: DEFAULT_PROD_VCFP_CODE,
+      prodCodeProto: DEFAULT_PROD_PROTO_CODE,
+      prodCodeHEDOM: DEFAULT_PROD_HEDOM_CODE,
       engCode: DEFAULT_ENG_CODE,
       picEngCode: DEFAULT_PIC_ENG_CODE,
       createdAt: serverTimestamp(),
@@ -501,6 +558,22 @@ export async function ensureDefaultWorkspaceExists(): Promise<void> {
       workspaceName: defaultName,
       createdAt: serverTimestamp(),
     });
+    batch.set(doc(db, 'credentials', DEFAULT_PROD_PROTO_CODE), {
+      code: DEFAULT_PROD_PROTO_CODE,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'produksi',
+      prodDept: 'Proto',
+      workspaceName: defaultName,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'credentials', DEFAULT_PROD_HEDOM_CODE), {
+      code: DEFAULT_PROD_HEDOM_CODE,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'produksi',
+      prodDept: 'HE-DOM',
+      workspaceName: defaultName,
+      createdAt: serverTimestamp(),
+    });
     batch.set(doc(db, 'credentials', DEFAULT_ENG_CODE), {
       code: DEFAULT_ENG_CODE,
       workspaceId: DEFAULT_WORKSPACE_ID,
@@ -519,7 +592,7 @@ export async function ensureDefaultWorkspaceExists(): Promise<void> {
     return;
   }
 
-  // Legacy upgrade: backfill missing picEngCode & per-department Customer codes (PP, HA, VCFP)
+  // Legacy upgrade: backfill missing picEngCode & per-department Customer codes (PP, HA, VCFP, Proto, HE-DOM)
   const existingData = wsSnap.data();
   const wsName = String(existingData.name || defaultName);
   const wsPatch: Record<string, string> = {};
@@ -527,12 +600,16 @@ export async function ensureDefaultWorkspaceExists(): Promise<void> {
   if (!String(existingData.prodCodePP || '')) wsPatch.prodCodePP = DEFAULT_PROD_PP_CODE;
   if (!String(existingData.prodCodeHA || '')) wsPatch.prodCodeHA = DEFAULT_PROD_HA_CODE;
   if (!String(existingData.prodCodeVCFP || '')) wsPatch.prodCodeVCFP = DEFAULT_PROD_VCFP_CODE;
+  if (!String(existingData.prodCodeProto || '')) wsPatch.prodCodeProto = DEFAULT_PROD_PROTO_CODE;
+  if (!String(existingData.prodCodeHEDOM || '')) wsPatch.prodCodeHEDOM = DEFAULT_PROD_HEDOM_CODE;
 
   const neededCreds: Array<{ code: string; role: Role; prodDept?: ProdDept }> = [
     { code: DEFAULT_PIC_ENG_CODE, role: 'pic_eng' },
     { code: DEFAULT_PROD_PP_CODE, role: 'produksi', prodDept: 'PP' },
     { code: DEFAULT_PROD_HA_CODE, role: 'produksi', prodDept: 'HA' },
     { code: DEFAULT_PROD_VCFP_CODE, role: 'produksi', prodDept: 'VCFP' },
+    { code: DEFAULT_PROD_PROTO_CODE, role: 'produksi', prodDept: 'Proto' },
+    { code: DEFAULT_PROD_HEDOM_CODE, role: 'produksi', prodDept: 'HE-DOM' },
   ];
 
   const credSnaps = await Promise.all(
@@ -608,6 +685,8 @@ export async function authenticateWithCredentialCode(
       code === DEFAULT_PROD_PP_CODE ||
       code === DEFAULT_PROD_HA_CODE ||
       code === DEFAULT_PROD_VCFP_CODE ||
+      code === DEFAULT_PROD_PROTO_CODE ||
+      code === DEFAULT_PROD_HEDOM_CODE ||
       code === DEFAULT_ENG_CODE ||
       code === DEFAULT_PIC_ENG_CODE
     ) {
@@ -677,7 +756,12 @@ export async function authenticateWithCredentialCode(
     let workspace = mapWorkspaceDoc(wsSnap.data());
     if (
       workspace.id === DEFAULT_WORKSPACE_ID &&
-      (!workspace.picEngCode || !workspace.prodCodePP || !workspace.prodCodeHA || !workspace.prodCodeVCFP)
+      (!workspace.picEngCode ||
+        !workspace.prodCodePP ||
+        !workspace.prodCodeHA ||
+        !workspace.prodCodeVCFP ||
+        !workspace.prodCodeProto ||
+        !workspace.prodCodeHEDOM)
     ) {
       await ensureDefaultWorkspaceExists();
       const refreshedWs = await getDoc(doc(db, 'workspaces', workspaceId));
@@ -736,7 +820,7 @@ export async function authenticateWithCredentialCode(
       };
     }
 
-    // Resolve Customer department (PP, HA, VCFP) directly from credential code — no manual picker
+    // Resolve Customer department (PP, HA, VCFP, Proto, HE-DOM) directly from credential code — no manual picker
     let resolvedProdDept: ProdDept | undefined = undefined;
     if (role === 'produksi') {
       if (isValidProdDept(credData.prodDept)) {
@@ -747,6 +831,10 @@ export async function authenticateWithCredentialCode(
         resolvedProdDept = 'HA';
       } else if (workspace.prodCodeVCFP && code === workspace.prodCodeVCFP) {
         resolvedProdDept = 'VCFP';
+      } else if (workspace.prodCodeProto && code === workspace.prodCodeProto) {
+        resolvedProdDept = 'Proto';
+      } else if (workspace.prodCodeHEDOM && code === workspace.prodCodeHEDOM) {
+        resolvedProdDept = 'HE-DOM';
       } else {
         resolvedProdDept = 'HA';
       }
@@ -1869,25 +1957,81 @@ export async function assignTicketAffectedSectionsInFirestore(
   actorCode: string,
   adminPicName: string,
   selectedSections: EngSectionId[]
-): Promise<void> {
+): Promise<{ autoValidated: boolean }> {
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
   const ticketRef = doc(db, 'workspaces', workspaceId, 'tickets', ticket.id);
   const now = Date.now();
   const dedupedSections: EngSectionId[] = Array.from(
     new Set(selectedSections.filter(isValidEngSectionId))
-  ).slice(0, 9);
+  ).slice(0, 10);
 
-  const nextSectionStates: Partial<Record<EngSectionId, SectionTaskState>> = {};
-  for (const sec of dedupedSections) {
-    const existing = ticket.sectionStates?.[sec];
-    nextSectionStates[sec] = existing
-      ? { ...existing }
-      : createEmptySectionState(now);
-  }
+  const nextSectionStates = sanitizeSectionStatesMap(
+    dedupedSections,
+    ticket.sectionStates,
+    now
+  );
 
   const cleanAdminPic = adminPicName.trim().slice(0, 80) || ticket.engPic || 'Admin ENG';
+  const shouldAutoValidate =
+    !ticket.isDeleted &&
+    ticket.status !== 'solved' &&
+    areAllAffectedSectionsClosed(dedupedSections, nextSectionStates);
 
   try {
+    if (shouldAutoValidate) {
+      const compiled = buildAutoValidationFromSectionRemarks(
+        dedupedSections,
+        nextSectionStates,
+        cleanAdminPic
+      );
+      const messageId = generateEntityId('MSG');
+      const nextMessageCount = Math.min(500, (ticket.messageCount || 1) + 1);
+      const nextSolveCount = Math.min(100, (ticket.solveCount || 0) + 1);
+
+      const batch = writeBatch(db);
+      batch.update(ticketRef, {
+        affectedSections: dedupedSections,
+        sectionStates: nextSectionStates,
+        affectedSectionsUpdatedAtMs: now,
+        affectedSectionsBy: cleanAdminPic,
+        engViewedAtMs: ticket.engViewedAtMs || now,
+        status: 'solved',
+        engPic: compiled.engPic,
+        engSolution: compiled.engSolution,
+        hasEngPhoto: Boolean(compiled.evidencePhotoId),
+        engPhotoId: compiled.evidencePhotoId,
+        validatedAt: serverTimestamp(),
+        validatedAtMs: now,
+        prodReceivedAtMs: null,
+        lastSenderRole: 'engineering',
+        lastSenderName: compiled.engPic,
+        lastMessagePreview: makePreview(compiled.engSolution),
+        lastMessageAtMs: now,
+        messageCount: nextMessageCount,
+        solveCount: nextSolveCount,
+        unreadForProd: true,
+        unreadForEng: false,
+        actorCode,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id, 'messages', messageId), {
+        id: messageId,
+        workspaceId,
+        ticketId: ticket.id,
+        senderRole: 'engineering',
+        senderName: compiled.engPic,
+        body: compiled.engSolution,
+        kind: 'solution',
+        hasPhoto: Boolean(compiled.evidencePhotoId),
+        photoId: compiled.evidencePhotoId,
+        sentAtMs: now,
+        actorCode,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return { autoValidated: true };
+    }
+
     await updateDoc(ticketRef, {
       affectedSections: dedupedSections,
       sectionStates: nextSectionStates,
@@ -1898,6 +2042,7 @@ export async function assignTicketAffectedSectionsInFirestore(
       actorCode,
       updatedAt: serverTimestamp(),
     });
+    return { autoValidated: false };
   } catch (error) {
     if (isPermissionDeniedError(error)) {
       try {
@@ -1973,7 +2118,7 @@ export async function assignTicketAffectedSectionsInFirestore(
         if (currentTicket.isDeleted) {
           await moveTicketToTrashInFirestore(workspaceId, ticket.id, actorCode);
         }
-        return;
+        return { autoValidated: false };
       } catch (retryError) {
         handleFirestoreError(retryError, OperationType.UPDATE, path);
       }
@@ -2017,8 +2162,13 @@ export async function updatePicSectionTaskInFirestore(
     evidencePhotoDataUrl: string | null;
     keepExistingEvidence: boolean;
   }
-): Promise<{ newEvidencePhotoId: string | null; nextState: SectionTaskState }> {
+): Promise<{
+  newEvidencePhotoId: string | null;
+  nextState: SectionTaskState;
+  autoValidated: boolean;
+}> {
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
+  const ticketRef = doc(db, 'workspaces', workspaceId, 'tickets', ticket.id);
   const prevState = ticket.sectionStates?.[sectionId] || createEmptySectionState(ticket.reportedAtMs);
   const now = Date.now();
 
@@ -2057,9 +2207,89 @@ export async function updatePicSectionTaskInFirestore(
     (ticket.attachmentCount || 0) + (newEvidencePhotoId ? 1 : 0)
   );
 
+  // Merge updated section state to determine whether ALL affected sections are now closed
+  const mergedStates: Partial<Record<EngSectionId, SectionTaskState>> = {
+    ...sanitizeSectionStatesMap(ticket.affectedSections || [], ticket.sectionStates, now),
+    [sectionId]: nextState,
+  };
+  const allClosed = areAllAffectedSectionsClosed(ticket.affectedSections || [], mergedStates);
+  const shouldAutoValidate = allClosed && ticket.status !== 'solved' && !ticket.isDeleted;
+
   try {
+    if (shouldAutoValidate) {
+      const compiled = buildAutoValidationFromSectionRemarks(
+        ticket.affectedSections || [],
+        mergedStates,
+        canonicalPic
+      );
+      const messageId = generateEntityId('MSG');
+      const nextMessageCount = Math.min(500, (ticket.messageCount || 1) + 1);
+      const nextSolveCount = Math.min(100, (ticket.solveCount || 0) + 1);
+
+      const batch = writeBatch(db);
+      batch.update(
+        ticketRef,
+        new FieldPath('sectionStates', sectionId),
+        nextState,
+        'status',
+        'solved',
+        'engPic',
+        compiled.engPic,
+        'engSolution',
+        compiled.engSolution,
+        'hasEngPhoto',
+        Boolean(compiled.evidencePhotoId),
+        'engPhotoId',
+        compiled.evidencePhotoId,
+        'validatedAt',
+        serverTimestamp(),
+        'validatedAtMs',
+        now,
+        'prodReceivedAtMs',
+        null,
+        'lastSenderRole',
+        'engineering',
+        'lastSenderName',
+        compiled.engPic,
+        'lastMessagePreview',
+        makePreview(compiled.engSolution),
+        'lastMessageAtMs',
+        now,
+        'messageCount',
+        nextMessageCount,
+        'solveCount',
+        nextSolveCount,
+        'attachmentCount',
+        nextAttachmentCount,
+        'unreadForProd',
+        true,
+        'unreadForEng',
+        false,
+        'actorCode',
+        actorCode,
+        'updatedAt',
+        serverTimestamp()
+      );
+      batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticket.id, 'messages', messageId), {
+        id: messageId,
+        workspaceId,
+        ticketId: ticket.id,
+        senderRole: 'engineering',
+        senderName: compiled.engPic,
+        body: compiled.engSolution,
+        kind: 'solution',
+        hasPhoto: Boolean(compiled.evidencePhotoId),
+        photoId: compiled.evidencePhotoId,
+        sentAtMs: now,
+        actorCode,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return { newEvidencePhotoId, nextState, autoValidated: true };
+    }
+
     await updateDoc(
-      doc(db, 'workspaces', workspaceId, 'tickets', ticket.id),
+      ticketRef,
       new FieldPath('sectionStates', sectionId),
       nextState,
       'attachmentCount',
@@ -2069,7 +2299,7 @@ export async function updatePicSectionTaskInFirestore(
       'updatedAt',
       serverTimestamp()
     );
-    return { newEvidencePhotoId, nextState };
+    return { newEvidencePhotoId, nextState, autoValidated: false };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -2205,10 +2435,14 @@ export async function restoreDeletedTicketInFirestore(
       unreadForEng: targetStatus === 'pending' ? ticket.unreadForEng : true,
       isDeleted: false,
       deletedAtMs: null,
-      affectedSections: targetStatus === 'solved' ? [] : (ticket.affectedSections || []),
-      sectionStates: targetStatus === 'solved' ? {} : (ticket.sectionStates || {}),
-      affectedSectionsUpdatedAtMs: null,
-      affectedSectionsBy: targetStatus === 'solved' ? '' : (ticket.affectedSectionsBy || '').slice(0, 80),
+      affectedSections: (ticket.affectedSections || []).slice(0, 10),
+      sectionStates: sanitizeSectionStatesMap(
+        (ticket.affectedSections || []).slice(0, 10),
+        ticket.sectionStates,
+        ticket.affectedSectionsUpdatedAtMs || ticket.reportedAtMs || Date.now()
+      ),
+      affectedSectionsUpdatedAtMs: ticket.affectedSectionsUpdatedAtMs || null,
+      affectedSectionsBy: (ticket.affectedSectionsBy || '').slice(0, 80),
       adminSectionMonitoringPending: Boolean(ticket.adminSectionMonitoringPending),
       adminSectionPendingNote: (ticket.adminSectionPendingNote || '').slice(0, 500),
       actorCode: prodCode,
@@ -2291,7 +2525,7 @@ export async function loadSampleTicketsInFirestore(
         prodCode = wsData.prodCode;
         validCustomerCodes.add(wsData.prodCode);
       }
-      for (const key of ['prodCodePP', 'prodCodeHA', 'prodCodeVCFP'] as const) {
+      for (const key of ['prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM'] as const) {
         const val = wsData[key];
         if (typeof val === 'string' && val) {
           validCustomerCodes.add(val);
@@ -2622,7 +2856,7 @@ export async function loadSampleTicketsInFirestore(
           ? validatedAtMs + 10 * 60 * 1000
           : null;
       const isPendingSeed = seed.status === 'pending';
-      const assignedSections = seed.status === 'solved' ? [] : seed.affectedSections || [];
+      const assignedSections = (seed.affectedSections || []).slice(0, 10);
       const affectedSectionsUpdatedAtMs =
         assignedSections.length > 0 ? reportedAtMs + 8 * 60 * 1000 : null;
       const sectionStates: Partial<Record<EngSectionId, SectionTaskState>> = {};
@@ -2962,7 +3196,7 @@ export async function importBackupTicketsToFirestore(
     );
     const lastMessageAtMs = validatedAtMs || reportedAtMs;
     const importedSections: EngSectionId[] = Array.isArray(item.affectedSections)
-      ? Array.from(new Set(item.affectedSections.filter(isValidEngSectionId))).slice(0, 9)
+      ? Array.from(new Set(item.affectedSections.filter(isValidEngSectionId))).slice(0, 10)
       : [];
     const importedSectionStates: Partial<Record<EngSectionId, SectionTaskState>> = {};
     for (const sec of importedSections) {
@@ -3022,9 +3256,9 @@ export async function importBackupTicketsToFirestore(
         unreadForEng: true,
         isDeleted: false,
         deletedAtMs: null,
-        affectedSections: status === 'solved' ? [] : importedSections,
-        sectionStates: status === 'solved' ? {} : importedSectionStates,
-        affectedSectionsUpdatedAtMs: null,
+        affectedSections: importedSections,
+        sectionStates: importedSectionStates,
+        affectedSectionsUpdatedAtMs: importedSections.length > 0 ? reportedAtMs : null,
         affectedSectionsBy: '',
         adminSectionMonitoringPending: Boolean(item.adminSectionMonitoringPending),
         adminSectionPendingNote: String(item.adminSectionPendingNote || '').slice(0, 500),

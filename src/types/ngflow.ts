@@ -16,7 +16,7 @@ export type QueueStatusFilter = 'all' | 'pending' | 'need_info';
 
 export type ThreadMessageKind = 'report' | 'reply' | 'need_info' | 'solution';
 
-export const PROD_DEPTS = ['PP', 'HA', 'VCFP'] as const;
+export const PROD_DEPTS = ['PP', 'HA', 'VCFP', 'Proto', 'HE-DOM'] as const;
 
 export type ProdDept = (typeof PROD_DEPTS)[number];
 
@@ -29,6 +29,7 @@ export const ENG_SECTION_IDS = [
   'DrawingVisual',
   'JobStationACC',
   'JobStationFin',
+  'JigBoard',
 ] as const;
 
 export type EngSectionId = (typeof ENG_SECTION_IDS)[number];
@@ -68,6 +69,8 @@ export interface Workspace {
   prodCodePP?: string;
   prodCodeHA?: string;
   prodCodeVCFP?: string;
+  prodCodeProto?: string;
+  prodCodeHEDOM?: string;
   engCode: string;
   picEngCode: string;
   createdAtMs: number;

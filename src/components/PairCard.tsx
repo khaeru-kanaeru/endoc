@@ -14,6 +14,7 @@ import { Role, Ticket } from '../types/ngflow';
 import { FALLBACK_TAG, formatDateTime, PRIORITY_META } from '../utils/ngflow';
 import { KebabMenu, KebabMenuGroup } from './KebabMenu';
 import { MailProgressStepper } from './MailProgressStepper';
+import { PicSectionRemarksCard } from './PicSectionRemarksCard';
 import { TicketStatusMarker } from './TicketStatusMarker';
 
 interface PairCardProps {
@@ -314,6 +315,17 @@ export function PairCard({
                   <span>Memuat foto validasi...</span>
                 </div>
               ))}
+            {ticket.affectedSections.length > 0 && (
+              <div className="mt-1.5">
+                <PicSectionRemarksCard
+                  ticket={ticket}
+                  photoCache={photoCache}
+                  onEnsurePhoto={onEnsurePhoto}
+                  onZoomImage={onZoomImage}
+                  compact
+                />
+              </div>
+            )}
           </div>
         </div>
       )}

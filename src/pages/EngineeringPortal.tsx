@@ -345,7 +345,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
   };
 
   const isBoardViewportLocked = activeView === 'grid' || activeView === 'monitoring';
-  const totalDeptCount = deptCounts.PP + deptCounts.HA + deptCounts.VCFP;
+  const totalDeptCount = PROD_DEPTS.reduce((sum, dept) => sum + (deptCounts[dept] || 0), 0);
 
   const renderDeptFilterTabs = () => (
     <div
