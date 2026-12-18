@@ -921,6 +921,28 @@ export function subscribeTicketMessages(
   );
 }
 
+export async function fetchTicketMessages(
+  workspaceId: string,
+  ticketId: string
+): Promise<ThreadMessage[]> {
+  const path = `workspaces/${workspaceId}/tickets/${ticketId}/messages`;
+  try {
+    const q = query(
+      collection(db, 'workspaces', workspaceId, 'tickets', ticketId, 'messages'),
+      where('workspaceId', '==', workspaceId),
+      where('ticketId', '==', ticketId),
+      limit(100)
+    );
+    const snapshot = await getDocs(q);
+    return snapshot.docs
+      .map((d) => mapThreadMessageDoc(d.data()))
+      .sort((a, b) => a.sentAtMs - b.sentAtMs);
+  } catch (error) {
+    console.warn('Could not fetch messages at', path, error);
+    return [];
+  }
+}
+
 export function subscribeWorkspaceMembers(
   workspaceId: string,
   onMembers: (members: WorkspaceMember[]) => void
@@ -1096,8 +1118,6 @@ export async function updatePicEngUserInFirestore(
     name?: string;
     defaultSection?: EngSectionId | '';
     active?: boolean;
-    userCode?: string;
-    workspaceName?: string;
   }
 ): Promise<void> {
   const path = `workspaces/${workspaceId}/picUsers/${picUserId}`;
@@ -1118,21 +1138,9 @@ export async function updatePicEngUserInFirestore(
   if (typeof updates.active === 'boolean') {
     patch.active = updates.active;
   }
-  if (typeof updates.userCode === 'string' && /^[0-9]{4}$/.test(updates.userCode)) {
-    patch.userCode = updates.userCode;
-  }
 
   try {
     await updateDoc(doc(db, 'workspaces', workspaceId, 'picUsers', picUserId), patch);
-    if (typeof updates.userCode === 'string' && /^[0-9]{4}$/.test(updates.userCode)) {
-      await syncPersonalPicCredential(
-        workspaceId,
-        updates.workspaceName || 'ENDOC Workspace',
-        actorCode,
-        picUserId,
-        updates.userCode
-      );
-    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

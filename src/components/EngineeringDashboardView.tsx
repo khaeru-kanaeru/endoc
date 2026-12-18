@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Clock,
+  FileText,
   Layers,
   Search,
   X,
@@ -11,8 +12,6 @@ import {
 import {
   Area,
   AreaChart,
-  Bar,
-  BarChart,
   CartesianGrid,
   ResponsiveContainer,
   Tooltip,
@@ -39,8 +38,8 @@ import {
   normalizeMpNameKey,
   PRIORITY_META,
   PRIORITY_ORDER,
+  PROD_DEPT_META,
 } from '../utils/ngflow';
-import { GeneralSearchBar } from './GeneralSearchBar';
 import { MessageDeliveryBadge } from './MessageDeliveryBadge';
 import { PicEngPerformanceSection } from './PicEngPerformanceSection';
 import { StatusFilterBar, StatusFilterTone } from './StatusFilterBar';
@@ -52,6 +51,7 @@ type DashboardStatusTab = 'all' | 'unsolved' | 'pending' | 'need_info' | 'solved
 interface EngineeringDashboardViewProps {
   workspaceName: string;
   tickets: Ticket[];
+  allDeptTickets?: Ticket[];
   picUsers?: PicEngUser[];
   nowMs: number;
   dateRangeFilter: DateRangeFilter;
@@ -60,6 +60,7 @@ interface EngineeringDashboardViewProps {
   onProdDeptFilterChange?: (dept: 'all' | ProdDept) => void;
   onDateRangeFilterChange: (range: DateRangeFilter) => void;
   onOpenTicket: (ticketId: string) => void;
+  onOpenEnderModal?: (ticket: Ticket) => void;
   onOpenGlobalSearch: (initialQuery?: string) => void;
   onBackToMail: () => void;
 }
@@ -88,6 +89,7 @@ function formatShortDayLabel(dayKey: string): string {
 export function EngineeringDashboardView({
   workspaceName,
   tickets,
+  allDeptTickets,
   picUsers = [],
   nowMs,
   dateRangeFilter,
@@ -96,18 +98,67 @@ export function EngineeringDashboardView({
   onProdDeptFilterChange,
   onDateRangeFilterChange,
   onOpenTicket,
+  onOpenEnderModal,
   onOpenGlobalSearch,
   onBackToMail,
 }: EngineeringDashboardViewProps) {
   const [dashboardMode, setDashboardMode] = useState<DashboardMode>('problem_ng');
   const [statusTab, setStatusTab] = useState<DashboardStatusTab>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [showAllCategories, setShowAllCategories] = useState(false);
   const [selectedPriority, setSelectedPriority] = useState<'all' | TicketPriority>('all');
   const [tableQuery, setTableQuery] = useState('');
 
   const rangeTickets = useMemo(() => {
     return tickets.filter((t) => matchesDateRange(t.reportedAtMs, dateRangeFilter, nowMs));
   }, [tickets, dateRangeFilter, nowMs]);
+
+  const deptResumeList = useMemo(() => {
+    const source = allDeptTickets || tickets;
+    const inRange = source.filter((t) => matchesDateRange(t.reportedAtMs, dateRangeFilter, nowMs));
+
+    return PROD_DEPTS.map((dept) => {
+      const deptTickets = inRange.filter((t) => t.prodDept === dept);
+      let solved = 0;
+      let open = 0;
+      let critical = 0;
+      const catMap = new Map<string, { tag: string; total: number; solved: number; open: number }>();
+
+      for (const t of deptTickets) {
+        const isSolved = t.status === 'solved';
+        if (isSolved) solved += 1;
+        else open += 1;
+        if (t.priority === 'critical') critical += 1;
+
+        const tags = t.tags && t.tags.length > 0 ? t.tags : [FALLBACK_TAG];
+        for (const tag of tags) {
+          const entry = catMap.get(tag) || { tag, total: 0, solved: 0, open: 0 };
+          entry.total += 1;
+          if (isSolved) entry.solved += 1;
+          else entry.open += 1;
+          catMap.set(tag, entry);
+        }
+      }
+
+      const topCategories = Array.from(catMap.values())
+        .sort((a, b) => b.total - a.total || b.open - a.open || a.tag.localeCompare(b.tag))
+        .slice(0, 2);
+
+      const total = deptTickets.length;
+      const solveRate = total > 0 ? Math.round((solved / total) * 100) : 0;
+
+      return {
+        dept,
+        meta: PROD_DEPT_META[dept],
+        total,
+        solved,
+        open,
+        critical,
+        solveRate,
+        topCategories,
+      };
+    });
+  }, [allDeptTickets, tickets, dateRangeFilter, nowMs]);
 
   const uniqueActiveMpCount = useMemo(() => {
     const keys = new Set<string>();
@@ -132,10 +183,13 @@ export function EngineeringDashboardView({
     let solvedCount = 0;
     let pendingCount = 0;
     let needInfoCount = 0;
+    let overdueCount = 0;
     let criticalCount = 0;
     let highCount = 0;
     let normalCount = 0;
     let totalSolveRounds = 0;
+    let openSectionSlots = 0;
+    let closedSectionSlots = 0;
 
     let viewDurationSum = 0;
     let viewDurationCount = 0;
@@ -149,7 +203,7 @@ export function EngineeringDashboardView({
 
     const assyMap = new Map<
       string,
-      { assyNo: string; total: number; solved: number; open: number; latestAtMs: number }
+      { assyNo: string; prodDept: ProdDept; total: number; solved: number; open: number; latestAtMs: number }
     >();
 
     const dailyMap = new Map<string, { dayKey: string; label: string; masuk: number; solved: number }>();
@@ -174,15 +228,24 @@ export function EngineeringDashboardView({
       if (isSolved) {
         solvedCount += 1;
         totalSolveRounds += Math.max(1, t.solveCount || 1);
-      } else if (t.status === 'need_info') {
-        needInfoCount += 1;
       } else {
-        pendingCount += 1;
+        if (t.status === 'need_info') needInfoCount += 1;
+        else pendingCount += 1;
+
+        if (formatAgingDuration(t.reportedAtMs, nowMs).severity === 'overdue') {
+          overdueCount += 1;
+        }
       }
 
       if (t.priority === 'critical') criticalCount += 1;
       else if (t.priority === 'high') highCount += 1;
       else normalCount += 1;
+
+      (t.affectedSections || []).forEach((secId) => {
+        const st = getTicketSectionState(t, secId);
+        if (st.status === 'close') closedSectionSlots += 1;
+        else openSectionSlots += 1;
+      });
 
       ensureDay(toDayKey(t.reportedAtMs)).masuk += 1;
       if (isSolved && t.validatedAtMs) {
@@ -224,6 +287,7 @@ export function EngineeringDashboardView({
       if (assyKey) {
         const assyEntry = assyMap.get(assyKey) || {
           assyNo: t.assyNo,
+          prodDept: t.prodDept,
           total: 0,
           solved: 0,
           open: 0,
@@ -244,16 +308,10 @@ export function EngineeringDashboardView({
     const solveRate = totalCount > 0 ? Math.round((solvedCount / totalCount) * 100) : 0;
 
     const categories = Array.from(categoryMap.values()).sort(
-      (a, b) => b.total - a.total || a.tag.localeCompare(b.tag)
+      (a, b) => b.total - a.total || b.open - a.open || a.tag.localeCompare(b.tag)
     );
 
-    const topCategoriesChart = categories.slice(0, 6).map((c) => ({
-      name: c.tag.length > 16 ? `${c.tag.slice(0, 15)}…` : c.tag,
-      fullTag: c.tag,
-      Solved: c.solved,
-      'Belum Solved': c.open,
-      total: c.total,
-    }));
+    const maxCategoryTotal = categories.reduce((max, c) => (c.total > max ? c.total : max), 1);
 
     const dailyTrend = Array.from(dailyMap.values())
       .sort((a, b) => a.dayKey.localeCompare(b.dayKey))
@@ -269,15 +327,18 @@ export function EngineeringDashboardView({
       openCount,
       pendingCount,
       needInfoCount,
+      overdueCount,
       criticalCount,
       highCount,
       normalCount,
       totalSolveRounds,
+      openSectionSlots,
+      closedSectionSlots,
       solveRate,
       avgViewLabel: formatAverageMs(viewDurationSum, viewDurationCount),
       avgSolveLabel: formatAverageMs(solveDurationSum, solveDurationCount),
       categories,
-      topCategoriesChart,
+      maxCategoryTotal,
       dailyTrend,
       topAssyList,
     };
@@ -321,7 +382,8 @@ export function EngineeringDashboardView({
     statusTab !== 'all' ||
       effectiveCategory !== 'ALL' ||
       selectedPriority !== 'all' ||
-      tableQuery.trim()
+      tableQuery.trim() ||
+      prodDeptFilter !== 'all'
   );
 
   const resetTableFilters = () => {
@@ -329,6 +391,9 @@ export function EngineeringDashboardView({
     setSelectedCategory('ALL');
     setSelectedPriority('all');
     setTableQuery('');
+    if (prodDeptFilter !== 'all' && onProdDeptFilterChange) {
+      onProdDeptFilterChange('all');
+    }
   };
 
   const dateRanges: { value: DateRangeFilter; label: string }[] = [
@@ -338,6 +403,14 @@ export function EngineeringDashboardView({
     { value: '30d', label: '30 Hari' },
   ];
 
+  const activeDateLabel =
+    dateRanges.find((d) => d.value === dateRangeFilter)?.label || 'Semua';
+
+  const activeDeptLabel =
+    prodDeptFilter === 'all'
+      ? 'Semua Departemen (PP, HA, VCFP)'
+      : `Dept ${prodDeptFilter} · ${PROD_DEPT_META[prodDeptFilter].fullName}`;
+
   const statusTabs: { value: DashboardStatusTab; label: string; count: number }[] = [
     { value: 'all', label: 'Semua', count: analytics.totalCount },
     { value: 'unsolved', label: 'Aktif', count: analytics.openCount },
@@ -346,17 +419,16 @@ export function EngineeringDashboardView({
     { value: 'solved', label: 'Solved', count: analytics.solvedCount },
   ];
 
+  const visibleCategories = showAllCategories
+    ? analytics.categories
+    : analytics.categories.slice(0, 6);
+
   return (
-    <div className="space-y-6 pb-8">
-      {/* ENDOC ANALYTICS HEADER */}
+    <div className="space-y-5 pb-8">
+      {/* CLEAN WORKSPACE HEADER */}
       <div className="flex items-end justify-between gap-4 flex-wrap pb-4 border-b border-[#D8E2F0]">
-        <div>
-          <p className="font-mono-tabular text-[0.7rem] font-semibold tracking-widest text-[#1D6BFF]">
-            {dashboardMode === 'pic_performance'
-              ? `PERFORMA PIC ENG PER MP · ${workspaceName.toUpperCase()}`
-              : `RINGKASAN ANALITIK · ${workspaceName.toUpperCase()}`}
-          </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B162C] leading-tight mt-0.5">
+        <div className="space-y-1 min-w-0">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B162C] leading-tight">
             {dashboardMode === 'pic_performance' ? (
               <>
                 Performa <span className="endoc-gradient-text">PIC ENG</span>
@@ -367,6 +439,13 @@ export function EngineeringDashboardView({
               </>
             )}
           </h1>
+          <div className="flex items-center gap-2 text-xs text-[#64748B] flex-wrap">
+            <span className="font-semibold text-[#0B162C]">{workspaceName}</span>
+            <span aria-hidden="true">·</span>
+            <span>{activeDeptLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span>Periode {activeDateLabel}</span>
+          </div>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
@@ -380,7 +459,7 @@ export function EngineeringDashboardView({
               role="tab"
               aria-selected={dashboardMode === 'problem_ng'}
               onClick={() => setDashboardMode('problem_ng')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                 dashboardMode === 'problem_ng'
                   ? 'bg-[#0B162C] text-white shadow-xs'
                   : 'text-[#3B4B68] hover:text-[#0B162C]'
@@ -393,7 +472,7 @@ export function EngineeringDashboardView({
               role="tab"
               aria-selected={dashboardMode === 'pic_performance'}
               onClick={() => setDashboardMode('pic_performance')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                 dashboardMode === 'pic_performance'
                   ? 'bg-[#0B162C] text-white shadow-xs'
                   : 'text-[#3B4B68] hover:text-[#0B162C]'
@@ -405,49 +484,6 @@ export function EngineeringDashboardView({
               </span>
             </button>
           </div>
-
-          {onProdDeptFilterChange && (
-            <div
-              className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5"
-              role="tablist"
-              aria-label="Filter Departemen Customer Dashboard"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={prodDeptFilter === 'all'}
-                onClick={() => onProdDeptFilterChange('all')}
-                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap ${
-                  prodDeptFilter === 'all'
-                    ? 'bg-[#1D6BFF] text-white shadow-xs'
-                    : 'text-[#3B4B68] hover:text-[#0B162C]'
-                }`}
-              >
-                Semua Dept
-              </button>
-              {PROD_DEPTS.map((dept) => (
-                <button
-                  key={dept}
-                  type="button"
-                  role="tab"
-                  aria-selected={prodDeptFilter === dept}
-                  onClick={() => onProdDeptFilterChange(dept)}
-                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
-                    prodDeptFilter === dept
-                      ? 'bg-[#1D6BFF] text-white shadow-xs'
-                      : 'text-[#3B4B68] hover:text-[#0B162C]'
-                  }`}
-                >
-                  <span>{dept}</span>
-                  {deptCounts && (
-                    <span className="font-mono-tabular text-[0.68rem] opacity-80">
-                      {deptCounts[dept] || 0}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
 
           <div
             className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5"
@@ -461,7 +497,7 @@ export function EngineeringDashboardView({
                 role="tab"
                 aria-selected={dateRangeFilter === item.value}
                 onClick={() => onDateRangeFilterChange(item.value)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                   dateRangeFilter === item.value
                     ? 'bg-[#0B162C] text-white shadow-xs'
                     : 'text-[#3B4B68] hover:text-[#0B162C]'
@@ -475,7 +511,7 @@ export function EngineeringDashboardView({
           <button
             type="button"
             onClick={() => onOpenGlobalSearch('')}
-            className="px-3.5 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            className="px-3.5 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
             <Search className="w-3.5 h-3.5 text-[#1D6BFF]" />
             <span>Cari Solusi</span>
@@ -494,117 +530,346 @@ export function EngineeringDashboardView({
         />
       ) : (
         <>
-          {/* 4-COLUMN KPI STRIP */}
+          {/* TIER 1: EXECUTIVE HEALTH METRICS (4-COLUMN SINGLE STRIP) */}
           <section
             aria-label="Ringkasan Metrik Utama"
             className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 glass-panel rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-[#E6EDF7] overflow-hidden"
           >
-        <div className="p-5 space-y-2">
-          <div className="font-mono-tabular text-[0.68rem] font-semibold tracking-wider text-[#64748B]">
-            01 · TOTAL LAPORAN
-          </div>
-          <div className="flex items-baseline gap-2">
-            <span className="font-display text-4xl sm:text-[2.6rem] font-bold text-[#0B162C] leading-none tabular-nums">
-              {analytics.totalCount}
-            </span>
-            <span className="text-xs font-medium text-[#64748B]">dokumen</span>
-          </div>
-          <div className="text-xs text-[#64748B] font-mono-tabular pt-1">
-            <span className="text-[#DC2626] font-bold">{analytics.criticalCount} Kritis</span>
-            {' · '}
-            <span className="text-[#D97706] font-semibold">{analytics.highCount} Tinggi</span>
-            {' · '}
-            <span>{analytics.normalCount} Normal</span>
-          </div>
-        </div>
-
-        <div className="p-5 space-y-2">
-          <div className="font-mono-tabular text-[0.68rem] font-semibold tracking-wider text-[#64748B]">
-            02 · SUDAH TERSOLVED
-          </div>
-          <div className="flex items-baseline gap-2.5">
-            <span className="font-display text-4xl sm:text-[2.6rem] font-bold text-[#059669] leading-none tabular-nums">
-              {analytics.solvedCount}
-            </span>
-            <span className="font-mono-tabular text-base font-bold text-[#059669]">
-              {analytics.solveRate}%
-            </span>
-          </div>
-          <div className="text-xs text-[#64748B] font-mono-tabular pt-1">
-            {analytics.totalSolveRounds} validasi selesai
-          </div>
-        </div>
-
-        <div className="p-5 space-y-2">
-          <div className="font-mono-tabular text-[0.68rem] font-semibold tracking-wider text-[#64748B]">
-            03 · BELUM TERSOLVED
-          </div>
-          <div className="flex items-baseline gap-2">
-            <span className="font-display text-4xl sm:text-[2.6rem] font-bold text-[#EA580C] leading-none tabular-nums">
-              {analytics.openCount}
-            </span>
-            <span className="text-xs font-medium text-[#64748B]">aktif</span>
-          </div>
-          <div className="text-xs text-[#64748B] font-mono-tabular pt-1">
-            <span className="text-[#EA580C] font-semibold">{analytics.pendingCount} Menunggu</span>
-            {' · '}
-            <span className="text-[#D97706] font-semibold">{analytics.needInfoCount} Perlu Info</span>
-          </div>
-        </div>
-
-        <div className="p-5 space-y-2">
-          <div className="font-mono-tabular text-[0.68rem] font-semibold tracking-wider text-[#64748B]">
-            04 · RATA-RATA TANGANI
-          </div>
-          <div className="flex items-baseline gap-2">
-            <span className="font-display text-4xl sm:text-[2.6rem] font-bold text-[#1D6BFF] leading-none tabular-nums">
-              {analytics.avgSolveLabel}
-            </span>
-            <span className="text-xs font-medium text-[#64748B]">s/d solve</span>
-          </div>
-          <div className="text-xs text-[#64748B] font-mono-tabular pt-1">
-            Respon awal Eng: <span className="text-[#0B162C] font-bold">{analytics.avgViewLabel}</span>
-          </div>
-        </div>
-      </section>
-
-      {analytics.totalCount === 0 ? (
-        <section className="glass-panel rounded-xl p-12 text-center space-y-3 bg-white">
-          <div className="max-w-md mx-auto space-y-2">
-            <h2 className="font-display text-xl font-bold text-[#0B162C]">
-              Belum ada data pada periode ini
-            </h2>
-            <p className="text-xs text-[#64748B] leading-relaxed">
-              {dateRangeFilter !== 'all'
-                ? 'Tidak ada laporan NG pada rentang waktu yang dipilih. Coba ubah ke Semua.'
-                : 'Laporan NG yang masuk dari Customer akan otomatis terangkum di sini.'}
-            </p>
-            <div className="pt-2 flex items-center justify-center gap-2">
-              {dateRangeFilter !== 'all' && (
-                <button
-                  type="button"
-                  onClick={() => onDateRangeFilterChange('all')}
-                  className="px-4 py-2 text-xs font-bold text-white endoc-gradient hover:brightness-105 rounded-lg cursor-pointer transition-all"
-                >
-                  Tampilkan Semua
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onBackToMail}
-                className="px-4 py-2 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer transition-colors"
-              >
-                Ke Kotak Masuk
-              </button>
+            <div className="p-5 space-y-1.5">
+              <div className="text-xs font-semibold text-[#64748B]">Total Laporan NG</div>
+              <div className="flex items-baseline gap-2">
+                <span className="font-display text-4xl font-bold text-[#0B162C] leading-none tabular-nums">
+                  {analytics.totalCount}
+                </span>
+                <span className="text-xs text-[#64748B]">dokumen</span>
+              </div>
+              <div className="text-xs text-[#64748B] font-mono-tabular pt-1">
+                <span className="text-[#DC2626] font-bold">{analytics.criticalCount} Kritis</span>
+                {' · '}
+                <span className="text-[#D97706] font-semibold">{analytics.highCount} Tinggi</span>
+                {' · '}
+                <span>{analytics.normalCount} Normal</span>
+              </div>
             </div>
-          </div>
-        </section>
-      ) : (
-        <>
-          {/* TWO FOCUSED ANALYTICS CHARTS */}
+
+            <div className="p-5 space-y-1.5">
+              <div className="text-xs font-semibold text-[#64748B]">Tingkat Penyelesaian</div>
+              <div className="flex items-baseline gap-2.5">
+                <span className="font-display text-4xl font-bold text-[#059669] leading-none tabular-nums">
+                  {analytics.solveRate}%
+                </span>
+                <span className="font-mono-tabular text-xs font-semibold text-[#059669]">
+                  {analytics.solvedCount}/{analytics.totalCount} Solved
+                </span>
+              </div>
+              <div className="text-xs text-[#64748B] font-mono-tabular pt-1">
+                {analytics.totalSolveRounds} putaran validasi selesai
+              </div>
+            </div>
+
+            <div className="p-5 space-y-1.5">
+              <div className="text-xs font-semibold text-[#64748B]">Antrean Aktif</div>
+              <div className="flex items-baseline gap-2">
+                <span className="font-display text-4xl font-bold text-[#EA580C] leading-none tabular-nums">
+                  {analytics.openCount}
+                </span>
+                {analytics.overdueCount > 0 ? (
+                  <span className="font-mono-tabular text-xs font-bold text-[#DC2626]">
+                    {analytics.overdueCount} Overdue (&gt;24j)
+                  </span>
+                ) : (
+                  <span className="text-xs text-[#64748B]">belum solved</span>
+                )}
+              </div>
+              <div className="text-xs text-[#64748B] font-mono-tabular pt-1">
+                <span className="text-[#EA580C] font-semibold">{analytics.pendingCount} Menunggu</span>
+                {' · '}
+                <span className="text-[#D97706] font-semibold">{analytics.needInfoCount} Perlu Info</span>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-1.5">
+              <div className="text-xs font-semibold text-[#64748B]">Kecepatan Tangani</div>
+              <div className="flex items-baseline gap-2">
+                <span className="font-display text-4xl font-bold text-[#1D6BFF] leading-none tabular-nums">
+                  {analytics.avgSolveLabel}
+                </span>
+                <span className="text-xs text-[#64748B]">rata-rata solve</span>
+              </div>
+              <div className="text-xs text-[#64748B] font-mono-tabular pt-1">
+                Respon awal Eng:{' '}
+                <span className="text-[#0B162C] font-bold">{analytics.avgViewLabel}</span>
+              </div>
+            </div>
+          </section>
+
+          {/* TIER 2: FOCUSED ANALYTICAL WORKSPACE (DEPT FOCUS + ASSY + TREND + TOP CATEGORIES) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-            {/* CHART 1: DAILY TREND */}
-            <section className="lg:col-span-7 glass-panel rounded-xl flex flex-col overflow-hidden">
+            {/* LEFT COLUMN (5 COLS): DEPT COMPARISON & TOP RECURRING ASSY */}
+            <section
+              aria-label="Ringkasan Departemen dan Assy Sering NG"
+              className="lg:col-span-5 glass-panel rounded-xl overflow-hidden flex flex-col bg-white"
+            >
+              <div className="px-5 py-3.5 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h2 className="font-display text-base font-bold text-[#0B162C]">
+                    Ringkasan per Departemen
+                  </h2>
+                  <p className="text-xs text-[#64748B]">
+                    Klik departemen atau kategori untuk memfokuskan data.
+                  </p>
+                </div>
+
+                {onProdDeptFilterChange && (
+                  <div
+                    className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-white gap-0.5"
+                    role="tablist"
+                    aria-label="Filter Departemen Customer"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={prodDeptFilter === 'all'}
+                      onClick={() => onProdDeptFilterChange('all')}
+                      className={`px-2 py-1 text-[0.7rem] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                        prodDeptFilter === 'all'
+                          ? 'bg-[#0B162C] text-white'
+                          : 'text-[#3B4B68] hover:text-[#0B162C]'
+                      }`}
+                    >
+                      Semua
+                    </button>
+                    {PROD_DEPTS.map((dept) => (
+                      <button
+                        key={dept}
+                        type="button"
+                        role="tab"
+                        aria-selected={prodDeptFilter === dept}
+                        onClick={() => onProdDeptFilterChange(dept)}
+                        className={`px-2 py-1 text-[0.7rem] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
+                          prodDeptFilter === dept
+                            ? 'bg-[#1D6BFF] text-white'
+                            : 'text-[#3B4B68] hover:text-[#0B162C]'
+                        }`}
+                      >
+                        <span>{dept}</span>
+                        {deptCounts && (
+                          <span className="font-mono-tabular opacity-75">
+                            {deptCounts[dept] || 0}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 3 CLEAN DEPARTMENT ROWS (NO NESTED CARDS) */}
+              <div className="divide-y divide-[#E6EDF7] flex-1">
+                {deptResumeList.map((item) => {
+                  const isActiveDept = prodDeptFilter === item.dept;
+                  const solvedBarPct = item.total > 0 ? (item.solved / item.total) * 100 : 0;
+                  const openBarPct = item.total > 0 ? (item.open / item.total) * 100 : 0;
+
+                  return (
+                    <div
+                      key={item.dept}
+                      className={`p-4 sm:px-5 space-y-2.5 transition-colors ${
+                        isActiveDept ? 'bg-[#F4F8FF]' : 'bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onProdDeptFilterChange?.(isActiveDept ? 'all' : item.dept)
+                          }
+                          className="text-left group cursor-pointer min-w-0"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`font-mono-tabular text-xs font-extrabold ${item.meta.accentClass}`}
+                            >
+                              {item.dept}
+                            </span>
+                            <span className="text-sm font-bold text-[#0B162C] group-hover:text-[#1D6BFF] transition-colors truncate">
+                              {item.meta.fullName}
+                            </span>
+                            {isActiveDept && (
+                              <span className="font-mono-tabular text-[0.68rem] font-bold text-[#1D6BFF] whitespace-nowrap">
+                                · Fokus
+                              </span>
+                            )}
+                          </div>
+                        </button>
+
+                        <div className="font-mono-tabular text-xs shrink-0 whitespace-nowrap flex items-center gap-2.5">
+                          <span className="font-extrabold text-[#0B162C]">
+                            {item.total} NG
+                          </span>
+                          <span className="text-[#059669] font-semibold">
+                            {item.solveRate}% solved
+                          </span>
+                          {item.open > 0 && (
+                            <span className="text-[#EA580C] font-bold">{item.open} aktif</span>
+                          )}
+                          {item.critical > 0 && (
+                            <span className="text-[#DC2626] font-bold">
+                              {item.critical} kritis
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Thin Ratio Bar */}
+                      <div className="w-full h-1.5 rounded-full bg-[#E6EDF7] overflow-hidden">
+                        <svg
+                          className="w-full h-1.5 block"
+                          aria-hidden="true"
+                          preserveAspectRatio="none"
+                        >
+                          {openBarPct > 0 && (
+                            <rect
+                              x="0%"
+                              y="0"
+                              width={`${openBarPct}%`}
+                              height="6"
+                              fill="#EA580C"
+                            />
+                          )}
+                          {solvedBarPct > 0 && (
+                            <rect
+                              x={`${openBarPct}%`}
+                              y="0"
+                              width={`${solvedBarPct}%`}
+                              height="6"
+                              fill="#059669"
+                            />
+                          )}
+                        </svg>
+                      </div>
+
+                      {/* Top Categories Inline List */}
+                      {item.topCategories.length === 0 ? (
+                        <p className="text-xs text-[#94A3B8]">
+                          Belum ada laporan NG pada periode ini.
+                        </p>
+                      ) : (
+                        <div className="space-y-1 pt-0.5">
+                          {item.topCategories.map((cat, idx) => (
+                            <button
+                              key={cat.tag}
+                              type="button"
+                              onClick={() => {
+                                if (onProdDeptFilterChange && prodDeptFilter !== item.dept) {
+                                  onProdDeptFilterChange(item.dept);
+                                }
+                                setSelectedCategory(cat.tag);
+                              }}
+                              className="w-full text-left py-1 px-2 -mx-2 rounded-md hover:bg-[#EEF3FA] transition-colors cursor-pointer flex items-start justify-between gap-2 text-xs"
+                            >
+                              <span className="text-[#3B4B68] font-medium break-words leading-snug">
+                                <span className="font-mono-tabular font-bold text-[#1D6BFF] mr-1.5">
+                                  #{idx + 1}
+                                </span>
+                                {cat.tag}
+                              </span>
+                              <span className="font-mono-tabular text-[0.72rem] shrink-0 whitespace-nowrap text-[#0B162C] font-bold">
+                                {cat.total}x
+                                {cat.open > 0 && (
+                                  <span className="text-[#EA580C] ml-1">
+                                    ({cat.open} aktif)
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* BOTTOM OF LEFT PANEL: TOP ASSY SERING NG */}
+              <div className="border-t border-[#D8E2F0] bg-[#F8FAFD] px-5 py-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-sm font-bold text-[#0B162C]">
+                    Assy Sering NG
+                  </h3>
+                  <span className="text-[0.7rem] text-[#64748B]">
+                    Klik untuk menyaring tabel
+                  </span>
+                </div>
+
+                {analytics.topAssyList.length === 0 ? (
+                  <p className="text-xs text-[#94A3B8]">Belum ada data Assy pada periode ini.</p>
+                ) : (
+                  <div className="divide-y divide-[#E6EDF7] bg-white border border-[#E6EDF7] rounded-lg overflow-hidden">
+                    {analytics.topAssyList.map((item) => {
+                      const isSelectedAssy =
+                        tableQuery.trim().toLowerCase() === item.assyNo.toLowerCase();
+                      return (
+                        <button
+                          key={item.assyNo}
+                          type="button"
+                          onClick={() => setTableQuery(isSelectedAssy ? '' : item.assyNo)}
+                          className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            isSelectedAssy
+                              ? 'bg-[#0B162C] text-white'
+                              : 'hover:bg-[#F4F8FF] text-[#0B162C]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`font-mono-tabular text-[0.7rem] font-extrabold ${
+                                isSelectedAssy ? 'text-[#7DD3FC]' : 'text-[#1D6BFF]'
+                              }`}
+                            >
+                              {item.prodDept}
+                            </span>
+                            <span className="font-mono-tabular font-bold truncate">
+                              {item.assyNo}
+                            </span>
+                          </div>
+                          <div className="font-mono-tabular text-[0.72rem] shrink-0 whitespace-nowrap flex items-center gap-2">
+                            <span className="font-bold">{item.total}x</span>
+                            {item.open > 0 ? (
+                              <span
+                                className={
+                                  isSelectedAssy
+                                    ? 'text-[#FDBA74] font-bold'
+                                    : 'text-[#EA580C] font-bold'
+                                }
+                              >
+                                {item.open} aktif
+                              </span>
+                            ) : (
+                              <span
+                                className={
+                                  isSelectedAssy
+                                    ? 'text-[#6EE7B7] font-semibold'
+                                    : 'text-[#059669] font-semibold'
+                                }
+                              >
+                                Solved
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* RIGHT COLUMN (7 COLS): DAILY TREND + FULL-READABLE TOP CATEGORIES */}
+            <section
+              aria-label="Tren Harian dan Kategori Masalah Terbanyak"
+              className="lg:col-span-7 glass-panel rounded-xl overflow-hidden flex flex-col bg-white"
+            >
+              {/* TOP PART: DAILY TREND CHART */}
               <div className="px-5 py-3.5 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-base font-bold text-[#0B162C]">
@@ -614,7 +879,7 @@ export function EngineeringDashboardView({
                     Volume laporan masuk harian dibanding penyelesaian.
                   </p>
                 </div>
-                <div className="flex items-center gap-3 text-[0.7rem] font-semibold shrink-0">
+                <div className="flex items-center gap-3 text-[0.72rem] font-semibold shrink-0">
                   <span className="inline-flex items-center gap-1.5 text-[#0B162C]">
                     <span className="w-2.5 h-2.5 rounded-xs bg-[#1D6BFF]" />
                     Masuk
@@ -626,432 +891,558 @@ export function EngineeringDashboardView({
                 </div>
               </div>
 
-              <div className="h-[230px] w-full p-4 bg-white">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={analytics.dailyTrend}
-                    margin={{ top: 6, right: 10, left: -20, bottom: 0 }}
-                  >
-                    <defs>
-                      <linearGradient id="gradInputNg" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#1D6BFF" stopOpacity={0.22} />
-                        <stop offset="95%" stopColor="#00C6FF" stopOpacity={0.02} />
-                      </linearGradient>
-                      <linearGradient id="gradSolvedNg" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#059669" stopOpacity={0.22} />
-                        <stop offset="95%" stopColor="#059669" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E6EDF7" vertical={false} />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 11, fill: '#64748B' }}
-                      axisLine={{ stroke: '#D8E2F0' }}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      allowDecimals={false}
-                      tick={{ fontSize: 11, fill: '#64748B' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0B162C',
-                        border: '1px solid #1E335A',
-                        borderRadius: '8px',
-                        color: '#FFFFFF',
-                        fontSize: '12px',
-                      }}
-                      itemStyle={{ fontWeight: 700 }}
-                      labelStyle={{ color: '#94A3B8', marginBottom: '4px', fontWeight: 500 }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="masuk"
-                      name="Masuk"
-                      stroke="#1D6BFF"
-                      strokeWidth={2.25}
-                      fill="url(#gradInputNg)"
-                      activeDot={{ r: 4 }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="solved"
-                      name="Solved"
-                      stroke="#059669"
-                      strokeWidth={2.25}
-                      fill="url(#gradSolvedNg)"
-                      activeDot={{ r: 4 }}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </section>
-
-            {/* CHART 2: TOP CATEGORIES */}
-            <section className="lg:col-span-5 glass-panel rounded-xl flex flex-col overflow-hidden">
-              <div className="px-5 py-3.5 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-display text-base font-bold text-[#0B162C]">
-                    Kategori Terbanyak
-                  </h2>
-                  <p className="text-xs text-[#64748B]">
-                    Pilih kategori di bawah untuk menyaring tabel.
+              {analytics.totalCount === 0 ? (
+                <div className="flex-1 p-10 flex flex-col items-center justify-center text-center space-y-2.5">
+                  <h3 className="font-display text-lg font-bold text-[#0B162C]">
+                    Belum ada data pada filter ini
+                  </h3>
+                  <p className="text-xs text-[#64748B] max-w-md leading-relaxed">
+                    {dateRangeFilter !== 'all' || prodDeptFilter !== 'all'
+                      ? 'Tidak ada laporan NG yang cocok dengan departemen atau rentang waktu yang dipilih.'
+                      : 'Laporan NG yang masuk dari Customer akan otomatis terangkum di sini.'}
                   </p>
-                </div>
-                {effectiveCategory !== 'ALL' && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategory('ALL')}
-                    className="text-xs font-semibold text-[#1D6BFF] hover:underline cursor-pointer shrink-0"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-
-              <div className="p-4 bg-white flex-1 flex flex-col justify-between">
-                <div className="h-[185px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={analytics.topCategoriesChart}
-                      layout="vertical"
-                      margin={{ top: 2, right: 12, left: 4, bottom: 2 }}
-                      barSize={14}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E6EDF7" horizontal={false} />
-                      <XAxis
-                        type="number"
-                        allowDecimals={false}
-                        tick={{ fontSize: 11, fill: '#64748B' }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        type="category"
-                        dataKey="name"
-                        width={112}
-                        tick={{ fontSize: 11, fill: '#0B162C', fontWeight: 600 }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0B162C',
-                          border: '1px solid #1E335A',
-                          borderRadius: '8px',
-                          color: '#FFFFFF',
-                          fontSize: '12px',
-                        }}
-                      />
-                      <Bar dataKey="Belum Solved" stackId="cat" fill="#EA580C" radius={[0, 0, 0, 0]} />
-                      <Bar dataKey="Solved" stackId="cat" fill="#1D6BFF" radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-
-                <div className="pt-3 mt-2 border-t border-[#E6EDF7] flex items-center gap-1.5 flex-wrap">
-                  {analytics.categories.slice(0, 6).map((cat) => {
-                    const isActive = effectiveCategory === cat.tag;
-                    return (
+                  <div className="pt-1 flex items-center gap-2 flex-wrap justify-center">
+                    {(dateRangeFilter !== 'all' || prodDeptFilter !== 'all') && (
                       <button
-                        key={cat.tag}
                         type="button"
-                        onClick={() => setSelectedCategory(isActive ? 'ALL' : cat.tag)}
-                        className={`px-2.5 py-1 text-[0.7rem] font-semibold rounded-md border cursor-pointer transition-colors ${
-                          isActive
-                            ? 'bg-[#0B162C] text-white border-[#0B162C]'
-                            : 'bg-[#F8FAFD] text-[#0B162C] border-[#D8E2F0] hover:border-[#1D6BFF]'
-                        }`}
+                        onClick={() => {
+                          onDateRangeFilterChange('all');
+                          onProdDeptFilterChange?.('all');
+                        }}
+                        className="px-4 py-2 text-xs font-bold text-white endoc-gradient hover:brightness-105 rounded-lg cursor-pointer transition-all"
                       >
-                        {cat.tag}{' '}
-                        <span className="font-mono-tabular opacity-75">({cat.total})</span>
+                        Reset Filter
                       </button>
-                    );
-                  })}
+                    )}
+                    <button
+                      type="button"
+                      onClick={onBackToMail}
+                      className="px-4 py-2 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer transition-colors"
+                    >
+                      Ke Kotak Masuk
+                    </button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <>
+                  <div className="h-[195px] w-full px-4 pt-4 pb-2 bg-white">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart
+                        data={analytics.dailyTrend}
+                        margin={{ top: 6, right: 10, left: -20, bottom: 0 }}
+                      >
+                        <defs>
+                          <linearGradient id="gradInputNg" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#1D6BFF" stopOpacity={0.22} />
+                            <stop offset="95%" stopColor="#00C6FF" stopOpacity={0.02} />
+                          </linearGradient>
+                          <linearGradient id="gradSolvedNg" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#059669" stopOpacity={0.22} />
+                            <stop offset="95%" stopColor="#059669" stopOpacity={0.02} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E6EDF7" vertical={false} />
+                        <XAxis
+                          dataKey="label"
+                          tick={{ fontSize: 11, fill: '#64748B' }}
+                          axisLine={{ stroke: '#D8E2F0' }}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          allowDecimals={false}
+                          tick={{ fontSize: 11, fill: '#64748B' }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: '#0B162C',
+                            border: '1px solid #1E335A',
+                            borderRadius: '8px',
+                            color: '#FFFFFF',
+                            fontSize: '12px',
+                          }}
+                          itemStyle={{ fontWeight: 700 }}
+                          labelStyle={{ color: '#94A3B8', marginBottom: '4px', fontWeight: 500 }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="masuk"
+                          name="Masuk"
+                          stroke="#1D6BFF"
+                          strokeWidth={2.25}
+                          fill="url(#gradInputNg)"
+                          activeDot={{ r: 4 }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="solved"
+                          name="Solved"
+                          stroke="#059669"
+                          strokeWidth={2.25}
+                          fill="url(#gradSolvedNg)"
+                          activeDot={{ r: 4 }}
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  {/* BOTTOM PART: TOP CATEGORIES (FULL NAMES, CLEAN HAIRLINE ROWS) */}
+                  <div className="border-t border-[#D8E2F0] flex-1 flex flex-col">
+                    <div className="px-5 py-3 bg-[#F8FAFD] border-b border-[#E6EDF7] flex items-center justify-between gap-2 flex-wrap">
+                      <div>
+                        <h3 className="font-display text-sm font-bold text-[#0B162C]">
+                          Kategori Masalah Terbanyak
+                        </h3>
+                        <p className="text-[0.72rem] text-[#64748B]">
+                          Klik baris kategori untuk menyaring daftar laporan di bawah.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 text-[0.7rem] font-semibold shrink-0">
+                        <span className="inline-flex items-center gap-1.5 text-[#0B162C]">
+                          <span className="w-2.5 h-2.5 rounded-xs bg-[#EA580C]" />
+                          Belum Solved
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 text-[#0B162C]">
+                          <span className="w-2.5 h-2.5 rounded-xs bg-[#1D6BFF]" />
+                          Solved
+                        </span>
+                        {effectiveCategory !== 'ALL' && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedCategory('ALL')}
+                            className="text-xs font-semibold text-[#1D6BFF] hover:underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-[#EEF3FA] flex-1">
+                      {visibleCategories.map((cat, idx) => {
+                        const isActive = effectiveCategory === cat.tag;
+                        const maxTotal = Math.max(1, analytics.maxCategoryTotal);
+                        const openPct = (cat.open / maxTotal) * 100;
+                        const solvedPct = (cat.solved / maxTotal) * 100;
+
+                        return (
+                          <button
+                            key={cat.tag}
+                            type="button"
+                            onClick={() => setSelectedCategory(isActive ? 'ALL' : cat.tag)}
+                            title={`${cat.tag} — Belum Solved: ${cat.open}, Solved: ${cat.solved}, Total: ${cat.total}`}
+                            className={`w-full text-left px-5 py-3 transition-colors cursor-pointer space-y-1.5 ${
+                              isActive ? 'bg-[#EFF6FF]' : 'bg-white hover:bg-[#F8FAFD]'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <span
+                                className={`text-xs font-bold leading-snug break-words ${
+                                  isActive ? 'text-[#1D6BFF]' : 'text-[#0B162C]'
+                                }`}
+                              >
+                                <span className="font-mono-tabular text-[#64748B] mr-2">
+                                  {String(idx + 1).padStart(2, '0')}
+                                </span>
+                                {cat.tag}
+                              </span>
+                              <span className="font-mono-tabular text-[0.72rem] shrink-0 whitespace-nowrap">
+                                {cat.open > 0 && (
+                                  <span className="text-[#EA580C] font-bold mr-2">
+                                    {cat.open} aktif
+                                  </span>
+                                )}
+                                {cat.solved > 0 && (
+                                  <span className="text-[#1D6BFF] font-bold mr-2">
+                                    {cat.solved} solved
+                                  </span>
+                                )}
+                                <span className="font-extrabold text-[#0B162C]">
+                                  {cat.total} total
+                                </span>
+                              </span>
+                            </div>
+
+                            <div className="w-full h-1.5 rounded-full bg-[#E6EDF7] overflow-hidden">
+                              <svg
+                                className="w-full h-1.5 block"
+                                aria-hidden="true"
+                                preserveAspectRatio="none"
+                              >
+                                {openPct > 0 && (
+                                  <rect
+                                    x="0%"
+                                    y="0"
+                                    width={`${openPct}%`}
+                                    height="6"
+                                    fill="#EA580C"
+                                  />
+                                )}
+                                {solvedPct > 0 && (
+                                  <rect
+                                    x={`${openPct}%`}
+                                    y="0"
+                                    width={`${solvedPct}%`}
+                                    height="6"
+                                    fill="#1D6BFF"
+                                  />
+                                )}
+                              </svg>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {analytics.categories.length > 6 && (
+                      <div className="px-5 py-2.5 bg-[#F8FAFD] border-t border-[#E6EDF7] flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setShowAllCategories((prev) => !prev)}
+                          className="text-xs font-semibold text-[#1D6BFF] hover:underline cursor-pointer"
+                        >
+                          {showAllCategories
+                            ? 'Tampilkan Top 6'
+                            : `Lihat Semua (${analytics.categories.length} Kategori)`}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </section>
           </div>
 
-          {/* COMPACT RECURRING ASSY STRIP */}
-          {analytics.topAssyList.length > 0 && (
-            <div className="glass-panel rounded-xl px-4 py-3 flex items-center gap-3 flex-wrap text-xs">
-              <span className="font-display font-bold text-sm text-[#0B162C] shrink-0">
-                Assy Sering NG:
-              </span>
-              <div className="flex items-center gap-2 flex-wrap">
-                {analytics.topAssyList.map((item) => {
-                  const isSelectedAssy =
-                    tableQuery.trim().toLowerCase() === item.assyNo.toLowerCase();
-                  return (
-                    <button
-                      key={item.assyNo}
-                      type="button"
-                      onClick={() => setTableQuery(isSelectedAssy ? '' : item.assyNo)}
-                      className={`px-2.5 py-1 rounded-md border font-mono-tabular cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
-                        isSelectedAssy
-                          ? 'bg-[#0B162C] border-[#0B162C] text-white font-bold'
-                          : 'bg-[#F8FAFD] border-[#D8E2F0] text-[#0B162C] hover:border-[#1D6BFF]'
-                      }`}
-                    >
-                      <span className="font-bold">{item.assyNo}</span>
-                      <span className="opacity-65">{item.total}x</span>
-                      {item.open > 0 && (
-                        <span
-                          className={
-                            isSelectedAssy
-                              ? 'text-[#FDBA74] font-bold'
-                              : 'text-[#EA580C] font-bold'
-                          }
-                        >
-                          · {item.open} aktif
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+          {/* TIER 3: ACTIONABLE PROBLEM NG INVENTORY TABLE */}
+          {analytics.totalCount > 0 && (
+            <section
+              aria-label="Daftar Laporan NG"
+              className="glass-panel rounded-xl overflow-hidden bg-white"
+            >
+              {/* Integrated Title + Search Header */}
+              <div className="px-5 py-3.5 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-4 flex-wrap">
+                <div className="min-w-0">
+                  <h2 className="font-display text-base font-bold text-[#0B162C]">
+                    Daftar Laporan NG
+                  </h2>
+                  <p className="text-xs text-[#64748B] font-mono-tabular">
+                    Menampilkan {filteredRows.length} dari {rangeTickets.length} laporan
+                    {analytics.openSectionSlots + analytics.closedSectionSlots > 0 && (
+                      <>
+                        {' · '}
+                        {analytics.openSectionSlots} slot section masih open
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2.5 flex-1 sm:flex-initial sm:min-w-[340px] max-w-md">
+                  <div className="relative flex-1">
+                    <Search
+                      className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      value={tableQuery}
+                      onChange={(e) => setTableQuery(e.target.value)}
+                      placeholder="Cari Assy, CCT, WP, kategori, PIC, solusi..."
+                      aria-label="Pencarian tabel laporan NG"
+                      className="w-full h-9 pl-9 pr-8 text-xs text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg placeholder:text-[#64748B] focus:outline-none focus:border-[#1D6BFF] focus:ring-2 focus:ring-[#1D6BFF]/15 transition-all"
+                    />
+                    {tableQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setTableQuery('')}
+                        aria-label="Hapus pencarian"
+                        className="p-1 text-[#64748B] hover:text-[#0B162C] absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
 
-          {/* FULL-WIDTH GOOGLE-STYLE GENERAL SEARCH BAR ABOVE TABLE */}
-          <GeneralSearchBar
-            value={tableQuery}
-            onChange={setTableQuery}
-            placeholder="Cari umum tabel laporan NG: No Assy, CCT, WP, kategori NG, PIC, atau solusi..."
-            ariaLabel="Pencarian umum Dashboard Problem NG"
-            accent="blue"
-            resultHint={tableQuery.trim() ? `${filteredRows.length} laporan` : undefined}
-          />
+              {/* Filter Toolbar */}
+              <div className="px-4 py-2.5 bg-white border-b border-[#E6EDF7] flex items-center justify-between gap-3 flex-wrap">
+                <StatusFilterBar
+                  ariaLabel="Filter Status Laporan NG"
+                  compact
+                  value={statusTab}
+                  onChange={setStatusTab}
+                  options={statusTabs.map((tab) => ({
+                    value: tab.value,
+                    label: tab.label,
+                    count: tab.count,
+                    tone: (tab.value === 'all'
+                      ? 'all'
+                      : tab.value === 'unsolved'
+                        ? 'open'
+                        : tab.value === 'pending'
+                          ? 'pending'
+                          : tab.value === 'need_info'
+                            ? 'info'
+                            : 'close') as StatusFilterTone,
+                  }))}
+                />
 
-          {/* INVENTORY TABLE */}
-          <section className="glass-panel rounded-xl overflow-hidden">
-            {/* Table Toolbar */}
-            <div className="px-4 py-3 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-3 flex-wrap">
-              <StatusFilterBar
-                ariaLabel="Filter Status Laporan NG"
-                value={statusTab}
-                onChange={setStatusTab}
-                options={statusTabs.map((tab) => ({
-                  value: tab.value,
-                  label: tab.label,
-                  count: tab.count,
-                  tone: (tab.value === 'all'
-                    ? 'all'
-                    : tab.value === 'unsolved'
-                      ? 'open'
-                      : tab.value === 'pending'
-                        ? 'pending'
-                        : tab.value === 'need_info'
-                          ? 'info'
-                          : 'close') as StatusFilterTone,
-                }))}
-              />
-
-              <div className="flex items-center gap-2 justify-end flex-wrap">
-                <select
-                  aria-label="Filter prioritas"
-                  value={selectedPriority}
-                  onChange={(e) => setSelectedPriority(e.target.value as 'all' | TicketPriority)}
-                  className="px-2.5 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#1D6BFF] cursor-pointer"
-                >
-                  <option value="all">Semua Prioritas</option>
-                  <option value="critical">Kritis ({analytics.criticalCount})</option>
-                  <option value="high">Tinggi ({analytics.highCount})</option>
-                  <option value="normal">Normal ({analytics.normalCount})</option>
-                </select>
-
-                {hasTableFilters && (
-                  <button
-                    type="button"
-                    onClick={resetTableFilters}
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-[#1D6BFF] rounded-lg hover:bg-[#1557D0] cursor-pointer whitespace-nowrap transition-colors"
+                <div className="flex items-center gap-2 justify-end flex-wrap">
+                  <select
+                    aria-label="Filter prioritas"
+                    value={selectedPriority}
+                    onChange={(e) => setSelectedPriority(e.target.value as 'all' | TicketPriority)}
+                    className="h-8 px-2.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#1D6BFF] cursor-pointer"
                   >
-                    Reset
-                  </button>
-                )}
-              </div>
-            </div>
+                    <option value="all">Semua Prioritas</option>
+                    <option value="critical">Kritis ({analytics.criticalCount})</option>
+                    <option value="high">Tinggi ({analytics.highCount})</option>
+                    <option value="normal">Normal ({analytics.normalCount})</option>
+                  </select>
 
-            {/* Active Filter Context Strip */}
-            {(effectiveCategory !== 'ALL' || selectedPriority !== 'all') && (
-              <div className="px-4 py-2 bg-[#EFF6FF] border-b border-[#D8E2F0] flex items-center gap-3 text-xs text-[#0B162C] flex-wrap">
-                <span className="font-semibold text-[#3B4B68]">Filter aktif:</span>
-                {effectiveCategory !== 'ALL' && (
-                  <span className="inline-flex items-center gap-1 font-bold">
-                    <Layers className="w-3 h-3 text-[#1D6BFF]" />
-                    {effectiveCategory}
-                  </span>
-                )}
-                {selectedPriority !== 'all' && (
-                  <span className="inline-flex items-center gap-1 font-bold">
-                    <AlertTriangle className="w-3 h-3 text-[#EA580C]" />
-                    Prioritas {PRIORITY_META[selectedPriority].shortLabel}
-                  </span>
-                )}
-                <span className="text-[#64748B] font-mono-tabular">({filteredRows.length} hasil)</span>
+                  {hasTableFilters && (
+                    <button
+                      type="button"
+                      onClick={resetTableFilters}
+                      className="h-8 px-3 text-xs font-semibold text-white bg-[#1D6BFF] rounded-lg hover:bg-[#1557D0] cursor-pointer whitespace-nowrap transition-colors"
+                    >
+                      Reset Filter
+                    </button>
+                  )}
+                </div>
               </div>
-            )}
 
-            {/* Data Table */}
-            {filteredRows.length === 0 ? (
-              <div className="p-10 text-center space-y-1.5 bg-white">
-                <p className="font-display text-lg font-bold text-[#0B162C]">
-                  Tidak ada laporan yang cocok
-                </p>
-                <p className="text-xs text-[#64748B]">
-                  Coba ubah kata kunci pencarian atau reset filter.
-                </p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto bg-white">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-[#0B162C] text-white text-[0.68rem] font-semibold tracking-wider">
-                      <th className="py-3 px-4 whitespace-nowrap">ASSY · CCT · WP</th>
-                      <th className="py-3 px-3 whitespace-nowrap">KATEGORI</th>
-                      <th className="py-3 px-3 min-w-[260px]">KELUHAN &amp; SOLUSI</th>
-                      <th className="py-3 px-3 whitespace-nowrap">PIC</th>
-                      <th className="py-3 px-3 whitespace-nowrap">STATUS</th>
-                      <th className="py-3 px-3 whitespace-nowrap text-right">WAKTU</th>
-                      <th className="py-3 px-4 whitespace-nowrap text-right">AKSI</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E6EDF7] text-xs">
-                    {filteredRows.map((ticket) => {
-                      const pMeta = PRIORITY_META[ticket.priority];
-                      const primaryTag = ticket.tags[0] || FALLBACK_TAG;
-                      const isSolved = ticket.status === 'solved';
-                      const aging = formatAgingDuration(ticket.reportedAtMs, nowMs);
+              {/* Active Filter Context Strip */}
+              {(prodDeptFilter !== 'all' ||
+                effectiveCategory !== 'ALL' ||
+                selectedPriority !== 'all') && (
+                <div className="px-5 py-2 bg-[#EFF6FF] border-b border-[#D8E2F0] flex items-center gap-3 text-xs text-[#0B162C] flex-wrap">
+                  <span className="font-semibold text-[#3B4B68]">Filter aktif:</span>
+                  {prodDeptFilter !== 'all' && onProdDeptFilterChange && (
+                    <button
+                      type="button"
+                      onClick={() => onProdDeptFilterChange('all')}
+                      className="inline-flex items-center gap-1 font-bold text-[#1D6BFF] hover:underline cursor-pointer"
+                    >
+                      <span>Dept {prodDeptFilter}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {effectiveCategory !== 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategory('ALL')}
+                      className="inline-flex items-center gap-1 font-bold text-[#0B162C] hover:text-[#1D6BFF] cursor-pointer"
+                    >
+                      <Layers className="w-3 h-3 text-[#1D6BFF]" />
+                      <span>{effectiveCategory}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {selectedPriority !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPriority('all')}
+                      className="inline-flex items-center gap-1 font-bold text-[#0B162C] hover:text-[#1D6BFF] cursor-pointer"
+                    >
+                      <AlertTriangle className="w-3 h-3 text-[#EA580C]" />
+                      <span>Prioritas {PRIORITY_META[selectedPriority].shortLabel}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              )}
 
-                      return (
-                        <tr
-                          key={ticket.id}
-                          onClick={() => onOpenTicket(ticket.id)}
-                          className="cursor-pointer transition-colors align-top bg-white hover:bg-[#F4F8FF]"
-                        >
-                          <td className="py-3.5 px-4 whitespace-nowrap">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono-tabular text-[0.62rem] font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded leading-none">
-                                {ticket.prodDept}
-                              </span>
-                              <span className="font-mono-tabular font-bold text-[#0B162C]">
-                                {ticket.assyNo}
-                              </span>
-                            </div>
-                            <div className="font-mono-tabular text-[0.7rem] text-[#64748B] mt-0.5">
-                              {ticket.cctNo}
-                              {ticket.wpNo ? ` · WP ${ticket.wpNo}` : ''}
-                              {ticket.priority !== 'normal' && (
-                                <span className={`ml-1.5 font-bold ${pMeta.textClass}`}>
-                                  · {pMeta.shortLabel}
+              {/* High-Density Data Table */}
+              {filteredRows.length === 0 ? (
+                <div className="p-10 text-center space-y-1.5 bg-white">
+                  <p className="font-display text-lg font-bold text-[#0B162C]">
+                    Tidak ada laporan yang cocok
+                  </p>
+                  <p className="text-xs text-[#64748B]">
+                    Coba ubah kata kunci pencarian atau reset filter di atas.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto bg-white">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#0B162C] text-white text-[0.68rem] font-semibold tracking-wider">
+                        <th className="py-3 px-4 whitespace-nowrap">ASSY · CCT · WP</th>
+                        <th className="py-3 px-3 whitespace-nowrap">KATEGORI</th>
+                        <th className="py-3 px-3 min-w-[240px]">KELUHAN &amp; SOLUSI</th>
+                        <th className="py-3 px-3 whitespace-nowrap">PIC &amp; SECTION</th>
+                        <th className="py-3 px-3 whitespace-nowrap">STATUS</th>
+                        <th className="py-3 px-3 whitespace-nowrap text-right">WAKTU</th>
+                        <th className="py-3 px-4 whitespace-nowrap text-right">AKSI</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6EDF7] text-xs">
+                      {filteredRows.map((ticket) => {
+                        const pMeta = PRIORITY_META[ticket.priority];
+                        const primaryTag = ticket.tags[0] || FALLBACK_TAG;
+                        const isSolved = ticket.status === 'solved';
+                        const aging = formatAgingDuration(ticket.reportedAtMs, nowMs);
+                        const affectedCount = ticket.affectedSections?.length || 0;
+                        const closedSecCount = (ticket.affectedSections || []).filter(
+                          (secId) => getTicketSectionState(ticket, secId).status === 'close'
+                        ).length;
+
+                        return (
+                          <tr
+                            key={ticket.id}
+                            onClick={() => onOpenTicket(ticket.id)}
+                            className="cursor-pointer transition-colors align-top bg-white hover:bg-[#F4F8FF]"
+                          >
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5 font-mono-tabular">
+                                <span className="font-extrabold text-[#1D6BFF]">
+                                  {ticket.prodDept}
                                 </span>
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="py-3.5 px-3 max-w-[160px]">
-                            <div className="font-semibold text-[#0B162C] truncate">{primaryTag}</div>
-                            {ticket.tags.length > 1 && (
-                              <div className="text-[0.68rem] text-[#64748B] font-mono-tabular mt-0.5">
-                                +{ticket.tags.length - 1} lain
-                              </div>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-3 max-w-[400px] space-y-1">
-                            <p className="text-[#0B162C] line-clamp-1 font-semibold">
-                              {ticket.rawText}
-                            </p>
-                            {ticket.engSolution ? (
-                              <p className="text-[#059669] line-clamp-1 inline-flex items-center gap-1 max-w-full font-medium">
-                                <CheckCircle2 className="w-3 h-3 text-[#059669] shrink-0" />
-                                <span className="truncate">{ticket.engSolution}</span>
-                              </p>
-                            ) : ticket.revisionNote ? (
-                              <p className="text-[#D97706] line-clamp-1 text-[0.72rem] font-medium">
-                                Info diminta: {ticket.revisionNote}
-                              </p>
-                            ) : (
-                              <p className="text-[#64748B] text-[0.72rem]">
-                                Menunggu solusi Engineering
-                              </p>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap text-[#64748B]">
-                            <div className="font-semibold text-[#0B162C]">{ticket.prodPic}</div>
-                            {ticket.engPic && (
-                              <div className="text-[0.68rem] text-[#64748B] mt-0.5">
-                                Eng: {ticket.engPic}
-                              </div>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <div className="flex flex-col items-start gap-1">
-                              <TicketStatusMarker status={ticket.status as TicketStatus} />
-                              <MessageDeliveryBadge
-                                ticket={ticket}
-                                role="engineering"
-                                variant="compact"
-                              />
-                            </div>
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap text-right font-mono-tabular">
-                            <div className="text-[#0B162C] font-semibold">
-                              {formatPhaseDateTime(ticket.reportedAtMs)}
-                            </div>
-                            <div className="text-[0.68rem] text-[#64748B] mt-0.5 inline-flex items-center justify-end gap-1">
-                              {isSolved ? (
-                                <span className="text-[#059669] font-semibold">
-                                  Solve {formatPhaseDelta(ticket.reportedAtMs, ticket.validatedAtMs) || ''}
+                                <span className="text-[#CBD5E1]" aria-hidden="true">
+                                  ·
                                 </span>
-                              ) : (
-                                <>
-                                  <Clock className="w-2.5 h-2.5" />
-                                  <span
-                                    className={
-                                      aging.severity === 'overdue'
-                                        ? 'text-[#DC2626] font-bold'
-                                        : aging.severity === 'warning'
-                                          ? 'text-[#D97706] font-semibold'
-                                          : 'text-[#64748B]'
-                                    }
-                                  >
-                                    {aging.label}
+                                <span className="font-bold text-[#0B162C]">{ticket.assyNo}</span>
+                              </div>
+                              <div className="font-mono-tabular text-[0.7rem] text-[#64748B] mt-0.5">
+                                {ticket.cctNo}
+                                {ticket.wpNo ? ` · WP ${ticket.wpNo}` : ''}
+                                {ticket.priority !== 'normal' && (
+                                  <span className={`ml-1.5 font-bold ${pMeta.textClass}`}>
+                                    · {pMeta.shortLabel}
                                   </span>
-                                </>
-                              )}
-                            </div>
-                          </td>
+                                )}
+                              </div>
+                            </td>
 
-                          <td className="py-3.5 px-4 whitespace-nowrap text-right">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onOpenTicket(ticket.id);
-                              }}
-                              className="px-2.5 py-1 text-xs font-semibold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md hover:bg-[#1D6BFF] hover:text-white cursor-pointer inline-flex items-center gap-1 transition-colors"
-                            >
-                              <span>Buka</span>
-                              <ArrowUpRight className="w-3 h-3" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </>
-      )}
+                            <td className="py-3.5 px-3 min-w-[180px] max-w-[260px]">
+                              <div className="font-semibold text-[#0B162C] break-words leading-snug">
+                                {primaryTag}
+                              </div>
+                              {ticket.tags.length > 1 && (
+                                <div className="text-[0.68rem] text-[#64748B] font-mono-tabular mt-0.5">
+                                  +{ticket.tags.length - 1} kategori lain
+                                </div>
+                              )}
+                            </td>
+
+                            <td className="py-3.5 px-3 max-w-[380px] space-y-1">
+                              <p className="text-[#0B162C] line-clamp-1 font-semibold">
+                                {ticket.rawText}
+                              </p>
+                              {ticket.engSolution ? (
+                                <p className="text-[#059669] line-clamp-1 inline-flex items-center gap-1 max-w-full font-medium">
+                                  <CheckCircle2 className="w-3 h-3 text-[#059669] shrink-0" />
+                                  <span className="truncate">{ticket.engSolution}</span>
+                                </p>
+                              ) : ticket.revisionNote ? (
+                                <p className="text-[#D97706] line-clamp-1 text-[0.72rem] font-medium">
+                                  Info diminta: {ticket.revisionNote}
+                                </p>
+                              ) : (
+                                <p className="text-[#64748B] text-[0.72rem]">
+                                  Menunggu solusi Engineering
+                                </p>
+                              )}
+                            </td>
+
+                            <td className="py-3.5 px-3 whitespace-nowrap text-[#64748B]">
+                              <div className="font-semibold text-[#0B162C]">{ticket.prodPic}</div>
+                              <div className="text-[0.68rem] mt-0.5 space-x-1.5">
+                                {ticket.engPic && <span>Eng: {ticket.engPic}</span>}
+                                {affectedCount > 0 && (
+                                  <span
+                                    className={`font-mono-tabular font-semibold ${
+                                      closedSecCount === affectedCount
+                                        ? 'text-[#059669]'
+                                        : 'text-[#1D6BFF]'
+                                    }`}
+                                  >
+                                    {ticket.engPic ? '· ' : ''}
+                                    {closedSecCount}/{affectedCount} Sec
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="py-3.5 px-3 whitespace-nowrap">
+                              <div className="flex flex-col items-start gap-1">
+                                <TicketStatusMarker status={ticket.status as TicketStatus} />
+                                <MessageDeliveryBadge
+                                  ticket={ticket}
+                                  role="engineering"
+                                  variant="compact"
+                                />
+                              </div>
+                            </td>
+
+                            <td className="py-3.5 px-3 whitespace-nowrap text-right font-mono-tabular">
+                              <div className="text-[#0B162C] font-semibold">
+                                {formatPhaseDateTime(ticket.reportedAtMs)}
+                              </div>
+                              <div className="text-[0.68rem] text-[#64748B] mt-0.5 inline-flex items-center justify-end gap-1">
+                                {isSolved ? (
+                                  <span className="text-[#059669] font-semibold">
+                                    Solve {formatPhaseDelta(ticket.reportedAtMs, ticket.validatedAtMs) || ''}
+                                  </span>
+                                ) : (
+                                  <>
+                                    <Clock className="w-2.5 h-2.5" />
+                                    <span
+                                      className={
+                                        aging.severity === 'overdue'
+                                          ? 'text-[#DC2626] font-bold'
+                                          : aging.severity === 'warning'
+                                            ? 'text-[#D97706] font-semibold'
+                                            : 'text-[#64748B]'
+                                      }
+                                    >
+                                      {aging.label}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="py-3.5 px-4 whitespace-nowrap text-right">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {onOpenEnderModal && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onOpenEnderModal(ticket);
+                                    }}
+                                    title="Pratinjau & Unduh Dokumen ENDER (PDF)"
+                                    className="px-2.5 py-1 text-xs font-bold text-[#0B162C] bg-[#F8FAFD] border border-[#D8E2F0] rounded-md hover:bg-[#0B162C] hover:text-white cursor-pointer inline-flex items-center gap-1 transition-colors"
+                                  >
+                                    <FileText className="w-3 h-3" />
+                                    <span>ENDER</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenTicket(ticket.id);
+                                  }}
+                                  className="px-2.5 py-1 text-xs font-semibold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md hover:bg-[#1D6BFF] hover:text-white cursor-pointer inline-flex items-center gap-1 transition-colors"
+                                >
+                                  <span>Buka</span>
+                                  <ArrowUpRight className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
         </>
       )}
     </div>

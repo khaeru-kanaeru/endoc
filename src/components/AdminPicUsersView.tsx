@@ -2,10 +2,11 @@ import React, { useMemo, useState } from 'react';
 import {
   Check,
   Copy,
+  FileSpreadsheet,
   KeyRound,
+  Lock,
   Pencil,
   Power,
-  RefreshCw,
   Trash2,
   UserPlus,
   Users,
@@ -22,11 +23,11 @@ import {
   ENG_SECTION_META,
   formatCanonicalMpName,
   formatPhaseDateTime,
-  generateFourDigitUserCode,
   getTicketSectionState,
   normalizeMpNameKey,
 } from '../utils/ngflow';
 import { GeneralSearchBar } from './GeneralSearchBar';
+import { PicUsersPdfModal } from './PicUsersPdfModal';
 import { StatusFilterBar } from './StatusFilterBar';
 
 interface AdminPicUsersViewProps {
@@ -44,7 +45,6 @@ interface AdminPicUsersViewProps {
       name?: string;
       defaultSection?: EngSectionId | '';
       active?: boolean;
-      userCode?: string;
     }
   ) => Promise<void>;
   onDeletePicUser: (user: PicEngUser) => Promise<void>;
@@ -74,7 +74,7 @@ export function AdminPicUsersView({
   const [editSection, setEditSection] = useState<EngSectionId | ''>('');
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [confirmRegenId, setConfirmRegenId] = useState<string | null>(null);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
 
   const canonicalNewName = formatCanonicalMpName(newName);
   const newNameKey = normalizeMpNameKey(newName);
@@ -182,7 +182,6 @@ export function AdminPicUsersView({
     setEditName(user.name);
     setEditSection(user.defaultSection);
     setConfirmDeleteId(null);
-    setConfirmRegenId(null);
   };
 
   const handleSaveEdit = async (user: PicEngUser) => {
@@ -206,13 +205,6 @@ export function AdminPicUsersView({
     setEditingId(null);
   };
 
-  const handleRegenerateCode = async (user: PicEngUser) => {
-    const otherCodes = picUsers.filter((u) => u.id !== user.id).map((u) => u.userCode);
-    const nextCode = generateFourDigitUserCode([...otherCodes, user.userCode]);
-    await onUpdatePicUser(user.id, { userCode: nextCode });
-    setConfirmRegenId(null);
-  };
-
   return (
     <div className="space-y-6 pb-8 max-w-[1440px] w-full mx-auto">
       {/* HEADER */}
@@ -226,18 +218,30 @@ export function AdminPicUsersView({
           </h1>
         </div>
 
-        <div className="flex items-center gap-4 text-xs font-mono-tabular text-[#64748B]">
-          <span>
-            <strong className="text-[#059669]">{counts.active}</strong> Aktif
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            <strong className="text-[#0B162C]">{counts.inactive}</strong> Nonaktif
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            <strong className="text-[#0B162C]">{counts.total}</strong> Total User
-          </span>
+        <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
+          <div className="flex items-center gap-3 text-xs font-mono-tabular text-[#64748B]">
+            <span>
+              <strong className="text-[#059669]">{counts.active}</strong> Aktif
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <strong className="text-[#0B162C]">{counts.inactive}</strong> Nonaktif
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <strong className="text-[#0B162C]">{counts.total}</strong> Total User
+            </span>
+          </div>
+
+          <button
+            type="button"
+            disabled={picUsers.length === 0}
+            onClick={() => setPdfModalOpen(true)}
+            className="h-9 px-3.5 text-xs font-bold text-white bg-[#0B162C] hover:bg-[#1D6BFF] rounded-lg cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 shadow-xs"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Resume Tabel PDF</span>
+          </button>
         </div>
       </div>
 
@@ -281,8 +285,7 @@ export function AdminPicUsersView({
                 onChange={(e) => setNewName(e.target.value)}
                 maxLength={80}
                 required
-                placeholder="Contoh: Budi Santoso"
-                className="w-full px-3 py-2 text-xs sm:text-sm font-semibold border border-[#D8E2F0] rounded-lg bg-white text-[#0B162C] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#1D6BFF] focus:ring-2 focus:ring-[#1D6BFF]/15"
+                className="w-full px-3 py-2 text-xs sm:text-sm font-semibold border border-[#D8E2F0] rounded-lg bg-white text-[#0B162C] focus:outline-none focus:border-[#1D6BFF] focus:ring-2 focus:ring-[#1D6BFF]/15"
               />
               {duplicateExistingUser ? (
                 <p className="text-[0.7rem] font-semibold text-[#DC2626]">
@@ -513,7 +516,7 @@ export function AdminPicUsersView({
                           <div className="space-y-1">
                             <div className="inline-flex items-center gap-1.5">
                               <span
-                                title="Kode Login Portal PIC ENG (awalan 00)"
+                                title="Kode Login Portal PIC ENG (permanen, tidak dapat diganti)"
                                 className="font-mono-tabular text-xs font-extrabold tracking-[0.14em] text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-0.5 rounded-md"
                               >
                                 00{user.userCode}
@@ -532,38 +535,12 @@ export function AdminPicUsersView({
                                   <Copy className="w-3.5 h-3.5" />
                                 )}
                               </button>
-                              {confirmRegenId === user.id ? (
-                                <div className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={submitting}
-                                    onClick={() => handleRegenerateCode(user)}
-                                    className="px-2 py-0.5 text-[0.68rem] font-bold text-white bg-[#1D6BFF] rounded cursor-pointer"
-                                  >
-                                    Acak Baru
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmRegenId(null)}
-                                    className="px-1.5 py-0.5 text-[0.68rem] font-semibold text-[#64748B] hover:text-[#0B162C] cursor-pointer"
-                                  >
-                                    Batal
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={submitting}
-                                  onClick={() => {
-                                    setConfirmRegenId(user.id);
-                                    setConfirmDeleteId(null);
-                                  }}
-                                  title="Acak ulang kode 4 angka baru"
-                                  className="p-1 text-[#64748B] hover:text-[#1D6BFF] rounded hover:bg-[#EFF6FF] cursor-pointer transition-colors"
-                                >
-                                  <RefreshCw className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                              <span
+                                title="Kode user bersifat permanen"
+                                className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-[#64748B]"
+                              >
+                                <Lock className="w-3 h-3" />
+                              </span>
                             </div>
                             <div className="font-mono-tabular text-[0.66rem] text-[#64748B]">
                               Validasi:{' '}
@@ -666,7 +643,6 @@ export function AdminPicUsersView({
                                 disabled={submitting}
                                 onClick={() => {
                                   setConfirmDeleteId(user.id);
-                                  setConfirmRegenId(null);
                                 }}
                                 title="Hapus User PIC"
                                 className="p-1.5 text-[#3B4B68] hover:text-[#DC2626] hover:bg-red-50 rounded-md cursor-pointer transition-colors"
@@ -685,6 +661,15 @@ export function AdminPicUsersView({
           )}
         </section>
       </div>
+
+      <PicUsersPdfModal
+        open={pdfModalOpen}
+        workspaceName={workspaceName}
+        picUsers={picUsers}
+        tickets={tickets}
+        onClose={() => setPdfModalOpen(false)}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 }

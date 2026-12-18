@@ -4,6 +4,7 @@ import {
   Camera,
   CheckCircle2,
   ClipboardCheck,
+  FileText,
   History,
   MessageSquarePlus,
   MessageSquareWarning,
@@ -42,6 +43,7 @@ interface MailThreadViewProps {
   onEnsurePhoto: (photoId: string) => void;
   onZoomImage: (src: string, caption: string) => void;
   onOpenEngValidationModal?: () => void;
+  onOpenEnderModal?: (ticket: Ticket) => void;
   onSaveAffectedSections?: (
     ticket: Ticket,
     selectedSections: EngSectionId[],
@@ -77,6 +79,7 @@ export function MailThreadView({
   onEnsurePhoto,
   onZoomImage,
   onOpenEngValidationModal,
+  onOpenEnderModal,
   onSaveAffectedSections,
   onSendProdReply,
   onMoveToTrash,
@@ -387,6 +390,18 @@ export function MailThreadView({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 self-center">
+          {!isTrashed && role === 'engineering' && onOpenEnderModal && (
+            <button
+              type="button"
+              onClick={() => onOpenEnderModal(ticket)}
+              title="Pratinjau & Unduh Dokumen ENDER (PDF)"
+              className="h-9 px-3 text-xs font-bold text-white bg-white/15 border border-white/25 rounded-lg hover:bg-white hover:text-[#0B162C] cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span>Laporan ENDER</span>
+            </button>
+          )}
+
           {!isTrashed && !isSolved && role === 'engineering' && onOpenEngValidationModal && (
             <button
               type="button"

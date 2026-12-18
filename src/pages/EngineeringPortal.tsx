@@ -27,6 +27,7 @@ import endocWordmarkImg from '../assets/endoc-wordmark.png';
 import { DesktopNotificationPermission } from '../utils/desktopNotifications';
 import { AdminPicUsersView } from '../components/AdminPicUsersView';
 import { AdminSectionMonitoringView } from '../components/AdminSectionMonitoringView';
+import { EnderReportModal } from '../components/EnderReportModal';
 import { EngineeringDashboardView } from '../components/EngineeringDashboardView';
 import { FilterDropdown } from '../components/FilterDropdown';
 import { GeneralSearchBar } from '../components/GeneralSearchBar';
@@ -62,6 +63,7 @@ interface EngineeringPortalProps {
   loading: boolean;
   syncError: string | null;
   allActiveTickets: Ticket[];
+  allDeptTickets: Ticket[];
   inboxTotalCount: number;
   inboxUnreadCount: number;
   outboxTotalCount: number;
@@ -137,7 +139,6 @@ interface EngineeringPortalProps {
       name?: string;
       defaultSection?: EngSectionId | '';
       active?: boolean;
-      userCode?: string;
     }
   ) => Promise<void>;
   onDeletePicUser: (user: PicEngUser) => Promise<void>;
@@ -152,6 +153,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
     loading,
     syncError,
     allActiveTickets,
+    allDeptTickets,
     inboxTotalCount,
     inboxUnreadCount,
     outboxTotalCount,
@@ -291,6 +293,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
         : trashTotalCount;
 
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [enderTicket, setEnderTicket] = useState<Ticket | null>(null);
 
   const availableGridTags = useMemo(() => {
     const counts = new Map<string, number>();
@@ -890,6 +893,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                   onEnsurePhoto={onEnsurePhoto}
                   onZoomImage={onZoomImage}
                   onOpenEngValidationModal={onOpenEngValidationModal}
+                  onOpenEnderModal={(t) => setEnderTicket(t)}
                   onSaveAffectedSections={onSaveAffectedSections}
                   onMoveToTrash={onMoveToTrash}
                   onRestoreFromTrash={onRestoreFromTrash}
@@ -932,12 +936,13 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
             onToggleAdminSectionPending={onToggleAdminSectionPending}
             onOpenTicketThread={onOpenTicket}
             onOpenEngValidationForTicket={onOpenEngValidationForTicket}
+            onOpenEnderModal={(t) => setEnderTicket(t)}
           />
         ) : activeView === 'pic_users' ? (
           <AdminPicUsersView
             workspaceName={workspace?.name || 'Ruang Kerja Engineering'}
             picUsers={picUsers}
-            tickets={allActiveTickets}
+            tickets={allDeptTickets}
             submitting={submitting}
             onCreatePicUser={onCreatePicUser}
             onUpdatePicUser={onUpdatePicUser}
@@ -948,6 +953,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
           <EngineeringDashboardView
             workspaceName={workspace?.name || 'Ruang Kerja Engineering'}
             tickets={allActiveTickets}
+            allDeptTickets={allDeptTickets}
             picUsers={picUsers}
             nowMs={nowMs}
             dateRangeFilter={dateRangeFilter}
@@ -956,6 +962,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
             onProdDeptFilterChange={onProdDeptFilterChange}
             onDateRangeFilterChange={onDateRangeFilterChange}
             onOpenTicket={onOpenTicket}
+            onOpenEnderModal={(t) => setEnderTicket(t)}
             onOpenGlobalSearch={onOpenGlobalSearch}
             onBackToMail={() => onChangeView('mail')}
           />
@@ -987,6 +994,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
               onEnsurePhoto={onEnsurePhoto}
               onZoomImage={onZoomImage}
               onOpenEngValidationModal={onOpenEngValidationModal}
+              onOpenEnderModal={(t) => setEnderTicket(t)}
               onSaveAffectedSections={onSaveAffectedSections}
               onMoveToTrash={onMoveToTrash}
               onRestoreFromTrash={onRestoreFromTrash}
@@ -996,6 +1004,25 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
           </div>
         </div>
       )}
+
+      {/* ADMIN ENG ONLY: ENGINEERING NG DOCUMENT REPORT (ENDER) MODAL */}
+      <EnderReportModal
+        open={Boolean(enderTicket)}
+        workspaceId={workspace?.id || enderTicket?.workspaceId || ''}
+        workspaceName={workspace?.name || 'Ruang Kerja Engineering'}
+        workspaceEngCode={workspace?.engCode}
+        ticket={enderTicket}
+        initialMessages={
+          enderTicket && activeThreadTicket && enderTicket.id === activeThreadTicket.id
+            ? activeThreadMessages
+            : undefined
+        }
+        picUsers={picUsers}
+        photoCache={photoCache}
+        onClose={() => setEnderTicket(null)}
+        onZoomImage={onZoomImage}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 }

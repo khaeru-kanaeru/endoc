@@ -1445,6 +1445,9 @@ export default function App() {
       }
 
       if (e.key === 'Escape') {
+        if (document.querySelector('[data-lightbox-open="true"], [data-ender-open="true"], [data-pic-pdf-open="true"]')) {
+          return;
+        }
         if (lightbox) {
           setLightbox(null);
           return;
@@ -2464,22 +2467,13 @@ export default function App() {
       name?: string;
       defaultSection?: EngSectionId | '';
       active?: boolean;
-      userCode?: string;
     }
   ) => {
     if (!session || !workspace || role !== 'engineering') return;
     setMutating(true);
     try {
-      await updatePicEngUserInFirestore(workspace.id, session.code, userId, {
-        ...updates,
-        workspaceName: workspace.name,
-      });
-      if (updates.userCode) {
-        showToast(
-          `Kode baru (${updates.userCode} · Login 00${updates.userCode}) berhasil dibuat.`,
-          'success'
-        );
-      } else if (typeof updates.active === 'boolean') {
+      await updatePicEngUserInFirestore(workspace.id, session.code, userId, updates);
+      if (typeof updates.active === 'boolean') {
         showToast(
           updates.active ? 'User PIC diaktifkan kembali.' : 'User PIC dinonaktifkan.',
           'success'
@@ -2885,6 +2879,7 @@ export default function App() {
           loading={isInitialLoading}
           syncError={syncError}
           allActiveTickets={activeTickets}
+          allDeptTickets={allNonDeletedTickets}
           inboxTotalCount={inboxTickets.length}
           inboxUnreadCount={inboxUnreadCount}
           outboxTotalCount={outboxTickets.length}

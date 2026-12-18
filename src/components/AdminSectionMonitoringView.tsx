@@ -7,6 +7,7 @@ import {
   Columns3,
   ExternalLink,
   Eye,
+  FileText,
   Filter,
   Layers,
   List,
@@ -65,6 +66,7 @@ interface AdminSectionMonitoringViewProps {
   ) => Promise<void>;
   onOpenTicketThread: (ticketId: string) => void;
   onOpenEngValidationForTicket: (ticketId: string) => void;
+  onOpenEnderModal?: (ticket: Ticket) => void;
 }
 
 interface MergedSectionSummary {
@@ -114,6 +116,7 @@ export function AdminSectionMonitoringView({
   onToggleAdminSectionPending,
   onOpenTicketThread,
   onOpenEngValidationForTicket,
+  onOpenEnderModal,
 }: AdminSectionMonitoringViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [sectionFilter, setSectionFilter] = useState<'ALL' | EngSectionId>('ALL');
@@ -436,7 +439,7 @@ export function AdminSectionMonitoringView({
     if (!detailAssyKey && !unassignedModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (document.querySelector('[data-lightbox-open="true"]')) return;
+        if (document.querySelector('[data-lightbox-open="true"], [data-ender-open="true"]')) return;
         if (detailAssyKey) {
           e.stopPropagation();
           handleCloseAssyDetail();
@@ -1057,7 +1060,18 @@ export function AdminSectionMonitoringView({
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                {onOpenEnderModal && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenEnderModal(detailTicket)}
+                    className="h-8 px-3 text-xs font-bold text-white bg-white/15 border border-white/25 rounded-lg hover:bg-white hover:text-[#1E1B4B] cursor-pointer inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Laporan ENDER</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {

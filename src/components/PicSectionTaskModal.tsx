@@ -698,47 +698,6 @@ export function PicSectionTaskModal({
                   )}
                 </div>
               )}
-
-              {/* Other affected sections overview (Read-only) */}
-              {ticket.affectedSections.length > 1 && (
-                <div className="p-3 rounded-xl bg-white border border-slate-200/80 space-y-2">
-                  <div className="text-[0.7rem] font-bold text-slate-600">
-                    Section Lain yang Juga Terdampak ({ticket.affectedSections.length} total):
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ticket.affectedSections.map((sec) => {
-                      const st = getTicketSectionState(ticket, sec);
-                      const isCurrent = sec === sectionId;
-                      const chipCls =
-                        st.status === 'close'
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : st.status === 'pending'
-                            ? 'bg-amber-50 text-amber-900 border-amber-300'
-                            : 'bg-slate-50 text-slate-700 border-slate-200';
-                      return (
-                        <span
-                          key={sec}
-                          className={`px-2 py-0.5 text-[0.68rem] font-bold rounded-md border ${chipCls} ${
-                            isCurrent ? 'ring-1 ring-indigo-500' : ''
-                          }`}
-                        >
-                          {ENG_SECTION_META[sec].label} ·{' '}
-                          {st.status === 'close'
-                            ? 'Close'
-                            : st.status === 'pending'
-                              ? 'Pending'
-                              : 'Open'}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 text-[0.72rem] text-indigo-950 leading-relaxed">
-                <strong>Catatan Peran PIC ENG:</strong> Section hanya mengerjakan temuan pada modul
-                ini dan melaporkan status serta evidence langsung ke <strong>Admin ENG</strong>.
-              </div>
             </div>
 
             {/* RIGHT: WORKFLOW ORDER -> 1. LAPORAN -> 2. USER PIC -> 3. EVIDENCE -> (4. PENDING REASON) */}
@@ -1006,7 +965,6 @@ export function PicSectionTaskModal({
                     }}
                     maxLength={80}
                     autoComplete="off"
-                    placeholder="Contoh: Budi Santoso"
                     className="w-full px-3 py-2 text-xs sm:text-sm font-semibold border border-slate-300 rounded-xl bg-white text-slate-900 focus:outline-none focus:border-[#1D6BFF]"
                   />
                   {knownPicNames.length > 0 && (
