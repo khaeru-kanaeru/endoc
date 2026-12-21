@@ -19,7 +19,9 @@ import {
 } from 'lucide-react';
 import {
   EngSectionId,
+  PicEngUser,
   Role,
+  SectionPicAssignmentMap,
   SlaConfig,
   ThreadMessage,
   Ticket,
@@ -54,6 +56,7 @@ interface MailThreadViewProps {
   floatingModal?: boolean;
   slaConfig?: SlaConfig;
   nowMs?: number;
+  picUsers?: PicEngUser[];
   onCloseThread: () => void;
   onEnsurePhoto: (photoId: string) => void;
   onZoomImage: (src: string, caption: string) => void;
@@ -62,7 +65,8 @@ interface MailThreadViewProps {
   onSaveAffectedSections?: (
     ticket: Ticket,
     selectedSections: EngSectionId[],
-    adminPicName: string
+    adminPicName: string,
+    sectionPicAssignments?: SectionPicAssignmentMap
   ) => Promise<void>;
   onSendProdReply?: (payload: {
     ticketId: string;
@@ -92,6 +96,7 @@ export function MailThreadView({
   floatingModal = false,
   slaConfig,
   nowMs,
+  picUsers,
   onCloseThread,
   onEnsurePhoto,
   onZoomImage,
@@ -1255,6 +1260,7 @@ export function MailThreadView({
           <SectionFilterSelector
             ticket={ticket}
             defaultAdminPic={defaultSenderName}
+            picUsers={picUsers}
             submitting={submitting}
             compact
             photoCache={photoCache}

@@ -1,23 +1,31 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Bell,
+  BellOff,
   CheckCircle2,
   Clock,
   Columns3,
   Database,
+  EyeOff,
   Keyboard,
   List,
+  Lock,
   LogOut,
   Paperclip,
   PauseCircle,
   ShieldCheck,
   Trash2,
+  UserCheck,
 } from 'lucide-react';
 import endocWordmarkImg from '../assets/endoc-wordmark.png';
+import { DesktopNotificationPermission } from '../utils/desktopNotifications';
+import { AppTheme } from '../utils/theme';
 import { GeneralSearchBar } from '../components/GeneralSearchBar';
 import { KebabMenu, KebabMenuGroup } from '../components/KebabMenu';
 import { PicSectionTaskModal } from '../components/PicSectionTaskModal';
 import { StatusFilterBar } from '../components/StatusFilterBar';
+import { ThemeSwitcher } from '../components/ThemeSwitcher';
 import {
   ENG_SECTION_IDS,
   EngSectionId,
@@ -29,6 +37,7 @@ import {
 } from '../types/ngflow';
 import {
   ENG_SECTION_META,
+  evaluateSectionPicAssignment,
   extractCanonicalPicEngNames,
   formatDateTime,
   formatPhaseDateTime,
@@ -44,11 +53,20 @@ interface PicEngPortalProps {
   defaultPicUserId?: string;
   loggedInPicUser: PicEngUser | null;
   picUsers: PicEngUser[];
+  selectedSection: EngSectionId | null;
+  onSelectSection: (section: EngSectionId | null) => void;
+  activeTaskTicketId: string | null;
+  onSelectTaskTicketId: (ticketId: string | null) => void;
   loading: boolean;
   syncError: string | null;
   allActiveTickets: Ticket[];
   photoCache: Record<string, string>;
   submitting: boolean;
+  notificationPermission: DesktopNotificationPermission;
+  desktopNotifEnabled: boolean;
+  onToggleDesktopNotification: () => void;
+  theme: AppTheme;
+  onChangeTheme: (theme: AppTheme) => void;
   onEnsurePhoto: (photoId: string) => void;
   onZoomImage: (src: string, caption: string) => void;
   onSaveSectionTask: (
@@ -88,11 +106,20 @@ export function PicEngPortal({
   defaultPicUserId = '',
   loggedInPicUser,
   picUsers,
+  selectedSection,
+  onSelectSection,
+  activeTaskTicketId,
+  onSelectTaskTicketId,
   loading,
   syncError,
   allActiveTickets,
   photoCache,
   submitting,
+  notificationPermission,
+  desktopNotifEnabled,
+  onToggleDesktopNotification,
+  theme,
+  onChangeTheme,
   onEnsurePhoto,
   onZoomImage,
   onSaveSectionTask,
@@ -102,10 +129,9 @@ export function PicEngPortal({
   onSignOut,
   onShowToast,
 }: PicEngPortalProps) {
-  const [selectedSection, setSelectedSection] = useState<EngSectionId | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<'all' | TicketPriority>('all');
-  const [activeTaskTicketId, setActiveTaskTicketId] = useState<string | null>(null);
+  const watchedNotifSection = selectedSection || (loggedInPicUser?.defaultSection || null);
 
   const headerUtilityGroups: KebabMenuGroup[] = [
     {
@@ -155,10 +181,10 @@ export function PicEngPortal({
   const moduleStats = useMemo(() => {
     const map = new Map<
       EngSectionId,
-      { open: number; pending: number; close: number; total: number; criticalOpen: number }
+      { open: number; pending: number; close: number; ignored: number; total: number; criticalOpen: number }
     >();
     ENG_SECTION_IDS.forEach((sec) =>
-      map.set(sec, { open: 0, pending: 0, close: 0, total: 0, criticalOpen: 0 })
+      map.set(sec, { open: 0, pending: 0, close: 0, ignored: 0, total: 0, criticalOpen: 0 })
     );
 
     for (const t of allActiveTickets) {
@@ -167,7 +193,12 @@ export function PicEngPortal({
         const entry = map.get(sec);
         if (!entry) continue;
         const st = getTicketSectionState(t, sec);
+        const assign = evaluateSectionPicAssignment(st, loggedInPicUser);
         entry.total += 1;
+        if (assign.isIgnoredForCurrentPic) {
+          entry.ignored += 1;
+          continue;
+        }
         if (st.status === 'close') entry.close += 1;
         else if (st.status === 'pending') entry.pending += 1;
         else {
@@ -177,11 +208,11 @@ export function PicEngPortal({
       }
     }
     return map;
-  }, [allActiveTickets]);
+  }, [allActiveTickets, loggedInPicUser]);
 
   const sectionBuckets = useMemo(() => {
     if (!selectedSection) {
-      return { open: [], pending: [], close: [], total: 0 };
+      return { open: [], pending: [], close: [], ignored: [], total: 0 };
     }
 
     const assignedTickets = allActiveTickets.filter(
@@ -191,11 +222,17 @@ export function PicEngPortal({
     const openList: Ticket[] = [];
     const pendingList: Ticket[] = [];
     const closeList: Ticket[] = [];
+    const ignoredList: Ticket[] = [];
 
     for (const t of assignedTickets) {
       if (priorityFilter !== 'all' && t.priority !== priorityFilter) continue;
       if (!matchesSmartQuery(t, searchQuery)) continue;
       const st = getTicketSectionState(t, selectedSection);
+      const assign = evaluateSectionPicAssignment(st, loggedInPicUser);
+      if (assign.isIgnoredForCurrentPic) {
+        ignoredList.push(t);
+        continue;
+      }
       if (st.status === 'close') closeList.push(t);
       else if (st.status === 'pending') pendingList.push(t);
       else openList.push(t);
@@ -215,9 +252,10 @@ export function PicEngPortal({
       open: sortQueue(openList),
       pending: sortQueue(pendingList),
       close: sortQueue(closeList),
+      ignored: sortQueue(ignoredList),
       total: assignedTickets.length,
     };
-  }, [allActiveTickets, selectedSection, priorityFilter, searchQuery]);
+  }, [allActiveTickets, selectedSection, priorityFilter, searchQuery, loggedInPicUser]);
 
   const activeTaskTicket = useMemo(() => {
     if (!activeTaskTicketId || !selectedSection) return null;
@@ -231,14 +269,20 @@ export function PicEngPortal({
     [allActiveTickets]
   );
 
-  const [statusTab, setStatusTab] = useState<'all' | SectionTaskStatus>('all');
+  const [statusTab, setStatusTab] = useState<'all' | SectionTaskStatus | 'ignored'>('all');
   const [boardLayout, setBoardLayout] = useState<'list' | 'kanban'>('list');
 
   const filteredListTickets = useMemo(() => {
     if (statusTab === 'open') return sectionBuckets.open;
     if (statusTab === 'pending') return sectionBuckets.pending;
     if (statusTab === 'close') return sectionBuckets.close;
-    return [...sectionBuckets.open, ...sectionBuckets.pending, ...sectionBuckets.close];
+    if (statusTab === 'ignored') return sectionBuckets.ignored;
+    return [
+      ...sectionBuckets.open,
+      ...sectionBuckets.pending,
+      ...sectionBuckets.close,
+      ...sectionBuckets.ignored,
+    ];
   }, [sectionBuckets, statusTab]);
 
   const renderQueueCard = (ticket: Ticket) => {
@@ -246,20 +290,27 @@ export function PicEngPortal({
     const st = getTicketSectionState(ticket, selectedSection);
     const pMeta = PRIORITY_META[ticket.priority];
     const title = summarizeComplaintTitle(ticket.rawText, ticket.tags[0]);
+    const assign = evaluateSectionPicAssignment(st, loggedInPicUser);
+    const isIgnored = assign.isIgnoredForCurrentPic;
+    const isAssignedToMe = assign.isAssignedToMe;
 
     return (
       <article
         key={ticket.id}
-        onClick={() => setActiveTaskTicketId(ticket.id)}
+        onClick={() => onSelectTaskTicketId(ticket.id)}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            setActiveTaskTicketId(ticket.id);
+            onSelectTaskTicketId(ticket.id);
           }
         }}
-        className="rounded-lg border border-[#D8E2F0] bg-white hover:border-[#1D6BFF]/60 hover:shadow-xs p-3.5 space-y-2 cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D6BFF]"
+        className={`rounded-lg border p-3.5 space-y-2 cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D6BFF] ${
+          isIgnored
+            ? 'border-[#CBD5E1] bg-[#F8FAFD] opacity-80 hover:opacity-100 hover:border-[#94A3B8]'
+            : 'border-[#D8E2F0] bg-white hover:border-[#1D6BFF]/60 hover:shadow-xs'
+        }`}
       >
         <div className="flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 min-w-0 truncate">
@@ -287,6 +338,25 @@ export function PicEngPortal({
           {title}
         </p>
 
+        {assign.hasSpecificPic && (
+          <div className="flex items-center gap-1.5 text-[0.7rem] font-bold flex-wrap">
+            {isAssignedToMe ? (
+              <span className="inline-flex items-center gap-1 text-[#059669]">
+                <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Tugas Khusus Anda ({assign.assignedPicName})</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[#64748B]">
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>Ignored · Khusus {assign.assignedPicName}</span>
+                {st.status === 'close' && (
+                  <span className="text-[#059669]">· Sudah Close</span>
+                )}
+              </span>
+            )}
+          </div>
+        )}
+
         {st.status === 'pending' && st.pendingReason && (
           <p className="text-xs text-[#D97706] font-medium line-clamp-1">
             Pending: {st.pendingReason}
@@ -298,7 +368,7 @@ export function PicEngPortal({
             <span className={`font-bold ${pMeta.textClass}`}>{pMeta.shortLabel}</span>
             <span aria-hidden="true">·</span>
             <span className="truncate">
-              {st.picName || ticket.affectedSectionsBy || 'Admin ENG'}
+              {st.picName || assign.assignedPicName || ticket.affectedSectionsBy || 'Admin ENG'}
             </span>
           </div>
           {st.hasEvidence && (
@@ -347,7 +417,8 @@ export function PicEngPortal({
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedSection(null);
+                  onSelectSection(null);
+                  onSelectTaskTicketId(null);
                   setSearchQuery('');
                   setPriorityFilter('all');
                   setStatusTab('all');
@@ -360,7 +431,7 @@ export function PicEngPortal({
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {loggedInPicUser && (
               <div
                 title={`Masuk dengan kode pribadi 00${loggedInPicUser.userCode}`}
@@ -372,6 +443,41 @@ export function PicEngPortal({
                   00{loggedInPicUser.userCode}
                 </span>
               </div>
+            )}
+
+            <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
+
+            {notificationPermission !== 'unsupported' && (
+              <button
+                type="button"
+                onClick={onToggleDesktopNotification}
+                title={
+                  watchedNotifSection
+                    ? notificationPermission === 'granted' && desktopNotifEnabled
+                      ? `Notifikasi Job Baru Aktif untuk Section ${ENG_SECTION_META[watchedNotifSection].label} (klik untuk nonaktifkan)`
+                      : `Aktifkan Notifikasi Job Baru untuk Section ${ENG_SECTION_META[watchedNotifSection].label}`
+                    : 'Pilih Section terlebih dahulu untuk menerima notifikasi job masuk'
+                }
+                aria-label="Notifikasi Job Baru Section"
+                className={`h-8 px-2.5 rounded-lg border cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 text-xs font-semibold ${
+                  notificationPermission === 'granted' && desktopNotifEnabled && watchedNotifSection
+                    ? 'bg-[#059669] border-[#059669] text-white hover:bg-[#047857]'
+                    : 'bg-white border-[#D8E2F0] text-[#3B4B68] hover:bg-[#EEF3FA] hover:text-[#0B162C]'
+                }`}
+              >
+                {notificationPermission === 'granted' && desktopNotifEnabled ? (
+                  <Bell className="w-3.5 h-3.5 shrink-0" />
+                ) : notificationPermission === 'default' ? (
+                  <Bell className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <BellOff className="w-3.5 h-3.5 shrink-0" />
+                )}
+                {watchedNotifSection && (
+                  <span className="hidden lg:inline whitespace-nowrap">
+                    {ENG_SECTION_META[watchedNotifSection].shortTag}
+                  </span>
+                )}
+              </button>
             )}
 
             <button
@@ -456,7 +562,7 @@ export function PicEngPortal({
                       >
                         <button
                           type="button"
-                          onClick={() => setSelectedSection(secId)}
+                          onClick={() => onSelectSection(secId)}
                           aria-label={`${orderNum} ${ENG_SECTION_META[secId].label}`}
                           className="section-blade-trigger group relative w-full h-full focus:outline-none cursor-pointer"
                         >
@@ -498,7 +604,7 @@ export function PicEngPortal({
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedSection(null);
+                    onSelectSection(null);
                     setSearchQuery('');
                     setPriorityFilter('all');
                     setStatusTab('all');
@@ -514,7 +620,7 @@ export function PicEngPortal({
                 <select
                   aria-label="Pindah Section"
                   value={selectedSection}
-                  onChange={(e) => setSelectedSection(e.target.value as EngSectionId)}
+                  onChange={(e) => onSelectSection(e.target.value as EngSectionId)}
                   className="h-9 px-3 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#1D6BFF] cursor-pointer"
                 >
                   {ENG_SECTION_IDS.map((secId) => {
@@ -583,7 +689,12 @@ export function PicEngPortal({
                 accent="blue"
                 resultHint={
                   searchQuery.trim()
-                    ? `${sectionBuckets.open.length + sectionBuckets.pending.length + sectionBuckets.close.length} tugas`
+                    ? `${
+                        sectionBuckets.open.length +
+                        sectionBuckets.pending.length +
+                        sectionBuckets.close.length +
+                        sectionBuckets.ignored.length
+                      } tugas`
                     : undefined
                 }
               />
@@ -604,7 +715,8 @@ export function PicEngPortal({
                         count:
                           sectionBuckets.open.length +
                           sectionBuckets.pending.length +
-                          sectionBuckets.close.length,
+                          sectionBuckets.close.length +
+                          sectionBuckets.ignored.length,
                         tone: 'all',
                       },
                       {
@@ -624,6 +736,13 @@ export function PicEngPortal({
                         label: 'Close',
                         count: sectionBuckets.close.length,
                         tone: 'close',
+                      },
+                      {
+                        value: 'ignored',
+                        label: 'Ignored',
+                        count: sectionBuckets.ignored.length,
+                        tone: 'neutral',
+                        icon: <EyeOff className="w-3.5 h-3.5 shrink-0" />,
                       },
                     ]}
                   />
@@ -648,10 +767,16 @@ export function PicEngPortal({
                       const st = getTicketSectionState(ticket, selectedSection);
                       const pMeta = PRIORITY_META[ticket.priority];
                       const title = summarizeComplaintTitle(ticket.rawText, ticket.tags[0]);
-                      const statusLabel =
+                      const assign = evaluateSectionPicAssignment(st, loggedInPicUser);
+                      const isIgnored = assign.isIgnoredForCurrentPic;
+                      const isAssignedToMe = assign.isAssignedToMe;
+
+                      const realStatusLabel =
                         st.status === 'close' ? 'Close' : st.status === 'pending' ? 'Pending' : 'Open';
-                      const statusTone =
-                        st.status === 'close'
+                      const statusLabel = isIgnored ? 'Ignored' : realStatusLabel;
+                      const statusTone = isIgnored
+                        ? 'text-[#64748B]'
+                        : st.status === 'close'
                           ? 'text-[#059669]'
                           : st.status === 'pending'
                             ? 'text-[#D97706]'
@@ -661,8 +786,12 @@ export function PicEngPortal({
                         <button
                           key={ticket.id}
                           type="button"
-                          onClick={() => setActiveTaskTicketId(ticket.id)}
-                          className="w-full text-left px-4 sm:px-5 py-4 hover:bg-[#F4F8FF] transition-colors cursor-pointer grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-center"
+                          onClick={() => onSelectTaskTicketId(ticket.id)}
+                          className={`w-full text-left px-4 sm:px-5 py-4 transition-colors cursor-pointer grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-center ${
+                            isIgnored
+                              ? 'bg-[#F8FAFD]/80 opacity-80 hover:opacity-100 hover:bg-[#EEF3FA]/70'
+                              : 'hover:bg-[#F4F8FF]'
+                          }`}
                         >
                           <div className="md:col-span-3 min-w-0">
                             <div className="flex items-center gap-1.5 min-w-0">
@@ -683,7 +812,7 @@ export function PicEngPortal({
                             <p className="text-[0.84rem] font-semibold text-[#0B162C] truncate">
                               {title}
                             </p>
-                            <div className="flex items-center gap-1.5 text-xs text-[#64748B] truncate">
+                            <div className="flex items-center gap-1.5 text-xs text-[#64748B] flex-wrap">
                               <span className={`font-semibold ${pMeta.textClass}`}>
                                 {pMeta.shortLabel}
                               </span>
@@ -691,6 +820,22 @@ export function PicEngPortal({
                               <span className="truncate">
                                 {st.picName || ticket.affectedSectionsBy || 'Admin ENG'}
                               </span>
+                              {assign.hasSpecificPic && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  {isAssignedToMe ? (
+                                    <span className="inline-flex items-center gap-1 font-bold text-[#059669]">
+                                      <UserCheck className="w-3 h-3 shrink-0" />
+                                      <span>Khusus Anda</span>
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 font-semibold text-[#64748B]">
+                                      <Lock className="w-3 h-3 shrink-0" />
+                                      <span>Khusus: {assign.assignedPicName}</span>
+                                    </span>
+                                  )}
+                                </>
+                              )}
                               {st.hasEvidence && (
                                 <>
                                   <span aria-hidden="true">·</span>
@@ -703,8 +848,23 @@ export function PicEngPortal({
                             </div>
                           </div>
 
-                          <div className="md:col-span-2 flex items-center md:justify-end">
-                            <span className={`text-xs font-bold ${statusTone}`}>{statusLabel}</span>
+                          <div className="md:col-span-2 flex flex-col items-start md:items-end justify-center">
+                            <span
+                              title={
+                                isIgnored
+                                  ? `Status aktual di ${assign.assignedPicName}: ${realStatusLabel}`
+                                  : undefined
+                              }
+                              className={`text-xs font-bold inline-flex items-center gap-1 ${statusTone}`}
+                            >
+                              {isIgnored && <EyeOff className="w-3.5 h-3.5 shrink-0" />}
+                              <span>{statusLabel}</span>
+                            </span>
+                            {isIgnored && (
+                              <span className="text-[0.66rem] text-[#64748B] font-medium">
+                                PIC: {assign.assignedPicName} ({realStatusLabel})
+                              </span>
+                            )}
                           </div>
 
                           <div className="md:col-span-2 text-left md:text-right font-mono-tabular text-xs text-[#64748B]">
@@ -717,8 +877,12 @@ export function PicEngPortal({
                 )}
               </div>
             ) : (
-              /* 3 CLEAN ENDOC COLUMNS: OPEN / PENDING / CLOSE */
-              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+              /* CLEAN ENDOC COLUMNS: OPEN / PENDING / CLOSE (+ IGNORED WHEN PRESENT) */
+              <div
+                className={`flex-1 min-h-0 grid grid-cols-1 gap-4 items-stretch ${
+                  sectionBuckets.ignored.length > 0 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
+                }`}
+              >
                 {(
                   [
                     {
@@ -748,6 +912,19 @@ export function PicEngPortal({
                       icon: <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] shrink-0" />,
                       items: sectionBuckets.close,
                     },
+                    ...(sectionBuckets.ignored.length > 0
+                      ? [
+                          {
+                            key: 'ignored' as const,
+                            index: '04',
+                            title: 'Ignored',
+                            topBarClass: 'bg-[#64748B]',
+                            countClass: 'text-[#64748B]',
+                            icon: <EyeOff className="w-3.5 h-3.5 text-[#64748B] shrink-0" />,
+                            items: sectionBuckets.ignored,
+                          },
+                        ]
+                      : []),
                   ] as const
                 ).map((col) => (
                   <section
@@ -797,7 +974,7 @@ export function PicEngPortal({
         picUsers={picUsers}
         photoCache={photoCache}
         submitting={submitting}
-        onClose={() => setActiveTaskTicketId(null)}
+        onClose={() => onSelectTaskTicketId(null)}
         onEnsurePhoto={onEnsurePhoto}
         onZoomImage={onZoomImage}
         onSaveTask={onSaveSectionTask}

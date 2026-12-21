@@ -10,6 +10,7 @@ import { PortalGate } from './components/PortalGate';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { ToastContainer } from './components/ToastContainer';
 import { EngineeringPortal } from './pages/EngineeringPortal';
+import { ManagerPortal } from './pages/ManagerPortal';
 import { PicEngPortal } from './pages/PicEngPortal';
 import { ProductionPortal } from './pages/ProductionPortal';
 import {
@@ -54,6 +55,7 @@ import {
   ProdDept,
   QueueStatusFilter,
   Role,
+  SectionPicAssignmentMap,
   SectionTaskStatus,
   ThreadMessage,
   Ticket,
@@ -64,7 +66,9 @@ import {
   WorkspaceMember,
 } from './types/ngflow';
 import {
+  areAllAffectedSectionsClosed,
   DEFAULT_ENG_CODE,
+  DEFAULT_MANAGER_CODE,
   DEFAULT_PIC_ENG_CODE,
   DEFAULT_PROD_CODE,
   DEFAULT_PROD_HA_CODE,
@@ -74,10 +78,14 @@ import {
   DEFAULT_PROD_VCFP_CODE,
   DEFAULT_WORKSPACE_ID,
   ENG_SECTION_META,
+  evaluateSectionPicAssignment,
   FALLBACK_TAG,
   formatCanonicalMpName,
   generateEntityId,
   getRoleDisplayLabel,
+  getSectionAssignedPicKey,
+  getTicketSectionState,
+  isValidEngSectionId,
   isValidProdDept,
   loadWorkspaceDrafts,
   matchesDateRange,
@@ -95,8 +103,10 @@ import {
   requestDesktopNotificationPermission,
   saveDesktopNotificationEnabled,
   sendDesktopNotification,
+  unlockInboxAudio,
   watchDesktopNotificationPermission,
 } from './utils/desktopNotifications';
+import { AppTheme, applyAppTheme, loadStoredTheme, saveStoredTheme } from './utils/theme';
 
 const SESSION_STORAGE_KEY = 'ngflow_manual_code_session_v2';
 const CLIENT_ID_STORAGE_KEY = 'ngflow_client_id_v1';
@@ -233,6 +243,7 @@ function getBasePath(): string {
 function readPortalFromPath(pathOrHash: string): Role | null {
   const normalized = (pathOrHash || '').toLowerCase();
   if (normalized.includes('pic-eng')) return 'pic_eng';
+  if (normalized.includes('manager')) return 'manager';
   if (normalized.includes('produksi')) return 'produksi';
   if (normalized.includes('engineering')) return 'engineering';
   return null;
@@ -249,6 +260,7 @@ function readPortalFromLocation(): Role | null {
 function getPortalPath(role: Role): string {
   if (role === 'engineering') return '#/engineering';
   if (role === 'pic_eng') return '#/pic-eng';
+  if (role === 'manager') return '#/manager';
   return '#/produksi';
 }
 
@@ -275,7 +287,10 @@ function loadStoredSession(): CredentialSession | null {
       parsed &&
       typeof parsed.code === 'string' &&
       /^[0-9]{6}$/.test(parsed.code) &&
-      (parsed.role === 'produksi' || parsed.role === 'engineering' || parsed.role === 'pic_eng') &&
+      (parsed.role === 'produksi' ||
+        parsed.role === 'engineering' ||
+        parsed.role === 'pic_eng' ||
+        parsed.role === 'manager') &&
       typeof parsed.workspaceId === 'string' &&
       typeof parsed.sessionId === 'string'
     ) {
@@ -394,6 +409,9 @@ export default function App() {
     loadDesktopNotificationEnabled()
   );
   const [bulletinItems, setBulletinItems] = useState<IdleBulletinItem[]>([]);
+  const [theme, setTheme] = useState<AppTheme>(() => loadStoredTheme());
+  const [selectedPicSection, setSelectedPicSection] = useState<EngSectionId | null>(null);
+  const [activePicTaskTicketId, setActivePicTaskTicketId] = useState<string | null>(null);
 
   // Refs
   const importFileRef = useRef<HTMLInputElement>(null);
@@ -405,8 +423,25 @@ export default function App() {
   const readReceiptInFlight = useRef<Set<string>>(new Set());
   const inboxBaselineSeededRef = useRef(false);
   const prevInboxStateRef = useRef<
-    Map<string, { lastMessageAtMs: number; unread: boolean; status: Ticket['status'] }>
+    Map<
+      string,
+      {
+        lastMessageAtMs: number;
+        messageCount: number;
+        solveCount: number;
+        unreadForEng: boolean;
+        unreadForProd: boolean;
+        status: Ticket['status'];
+        lastSenderRole: Ticket['lastSenderRole'];
+        validatedAtMs: number | null;
+        affectedSections: EngSectionId[];
+        sectionStatuses: Partial<Record<EngSectionId, SectionTaskStatus>>;
+        sectionAssignedPics: Partial<Record<EngSectionId, string>>;
+      }
+    >
   >(new Map());
+  const localSelfSolvedTicketsRef = useRef<Map<string, number>>(new Map());
+  const localSelfPicUpdatesRef = useRef<Map<string, number>>(new Map());
   const notifiedMessageKeysRef = useRef<Set<string>>(new Set());
   const pendingBulletinRef = useRef<IdleBulletinItem[]>([]);
   const isAwayRef = useRef(false);
@@ -430,6 +465,33 @@ export default function App() {
     if (role !== 'pic_eng' || !session?.picUserId) return null;
     return picUsers.find((u) => u.id === session.picUserId && u.active) || null;
   }, [role, session?.picUserId, picUsers]);
+
+  const watchedPicSection: EngSectionId | null =
+    role === 'pic_eng' ? selectedPicSection || (loggedInPicUser?.defaultSection || null) : null;
+  const watchedPicSectionRef = useRef<EngSectionId | null>(watchedPicSection);
+  watchedPicSectionRef.current = watchedPicSection;
+
+  useEffect(() => {
+    applyAppTheme(theme);
+  }, [theme]);
+
+  const handleChangeTheme = useCallback((nextTheme: AppTheme) => {
+    setTheme(nextTheme);
+    saveStoredTheme(nextTheme);
+    applyAppTheme(nextTheme);
+  }, []);
+
+  // Reset notification baseline whenever watched PIC section changes so existing backlog doesn't spam
+  const prevWatchedPicSectionRef = useRef<EngSectionId | null>(watchedPicSection);
+  useEffect(() => {
+    if (prevWatchedPicSectionRef.current !== watchedPicSection) {
+      prevWatchedPicSectionRef.current = watchedPicSection;
+      inboxBaselineSeededRef.current = false;
+      prevInboxStateRef.current.clear();
+      pendingBulletinRef.current = [];
+      setBulletinItems([]);
+    }
+  }, [watchedPicSection]);
 
   const rememberSessionPic = useCallback(
     (rawPic: string, extra?: { picUserId?: string }) => {
@@ -609,6 +671,9 @@ export default function App() {
         setSession(hydratedSession);
         setWorkspace(result.workspace);
         saveStoredSession(hydratedSession);
+        if (hydratedSession.role === 'manager') {
+          setActiveView('monitoring');
+        }
         if (!readPortalFromLocation()) {
           navigateTo(getPortalPath(hydratedSession.role), true);
         }
@@ -740,7 +805,10 @@ export default function App() {
   }, [tickets, activeThreadId, role, activeProdDept]);
 
   const isThreadVisible =
-    (activeView === 'mail' || activeView === 'grid') && !composeOpen && role !== 'pic_eng';
+    (activeView === 'mail' || activeView === 'grid') &&
+    !composeOpen &&
+    role !== 'pic_eng' &&
+    role !== 'manager';
 
   // Auto-close Engineering Validation Modal if ticket becomes solved or unavailable
   useEffect(() => {
@@ -939,15 +1007,32 @@ export default function App() {
     });
 
     const handleSwMessage = (event: MessageEvent) => {
-      if (roleRef.current === 'pic_eng') return;
-      const payload = event.data as { type?: string; ticketId?: string } | null;
-      if (payload?.type === 'NGFLOW_OPEN_TICKET' && payload.ticketId) {
-        setActiveView((prev) => (prev === 'grid' ? 'grid' : 'mail'));
-        setActiveFolder('inbox');
-        setComposeOpen(false);
-        setActiveDraft(null);
-        setActiveThreadId(payload.ticketId);
+      const payload = event.data as {
+        type?: string;
+        ticketId?: string;
+        sectionId?: string;
+      } | null;
+      if (payload?.type !== 'NGFLOW_OPEN_TICKET' || !payload.ticketId) return;
+
+      if (roleRef.current === 'manager') return;
+
+      if (roleRef.current === 'pic_eng') {
+        const targetSec =
+          payload.sectionId && isValidEngSectionId(payload.sectionId)
+            ? payload.sectionId
+            : watchedPicSectionRef.current;
+        if (targetSec) {
+          setSelectedPicSection(targetSec);
+        }
+        setActivePicTaskTicketId(payload.ticketId);
+        return;
       }
+
+      setActiveView((prev) => (prev === 'grid' ? 'grid' : 'mail'));
+      setActiveFolder('inbox');
+      setComposeOpen(false);
+      setActiveDraft(null);
+      setActiveThreadId(payload.ticketId);
     };
 
     if ('serviceWorker' in navigator) {
@@ -962,10 +1047,9 @@ export default function App() {
     };
   }, []);
 
-  // Proactively request notification permission on first user interaction if still 'default' while logged in
+  // Unlock Web Audio + proactively request OS notification permission on first user interaction
   useEffect(() => {
-    if (!session || !workspace || !desktopNotifEnabled) return;
-    if (getDesktopNotificationPermission() !== 'default') return;
+    if (!session || !workspace || role === 'manager') return;
 
     let triggered = false;
     const handleFirstGesture = () => {
@@ -973,6 +1057,8 @@ export default function App() {
       triggered = true;
       window.removeEventListener('pointerdown', handleFirstGesture);
       window.removeEventListener('keydown', handleFirstGesture);
+      unlockInboxAudio();
+      if (!desktopNotifEnabled) return;
       if (getDesktopNotificationPermission() !== 'default') return;
       void requestDesktopNotificationPermission().then((nextPerm) => {
         setNotificationPermission(nextPerm);
@@ -991,10 +1077,14 @@ export default function App() {
     };
   }, [session, workspace, desktopNotifEnabled]);
 
-  // Real-time Desktop Notifications & Idle/Away Mading Bulletin when new Inbox messages arrive
+  // Guaranteed Real-Time Notifications (In-App Toast + Chime + OS Desktop + Idle Mading)
+  // Covers:
+  // 1) Customer (produksi): new Engineering message / solution / need_info for their dept
+  // 2) Admin ENG (engineering): new Customer message/reply AND problem auto-closed by PIC ENG
+  // 3) PIC ENG (pic_eng): new jobdesk entering ONLY their watched section (zero notif if not affected)
   useEffect(() => {
     if (!workspaceId || !sessionCode || !ticketsLoaded) return;
-    if (role === 'pic_eng' || (role === 'produksi' && !activeProdDept)) {
+    if (role === 'manager' || (role === 'produksi' && !activeProdDept)) {
       pendingBulletinRef.current = [];
       setBulletinItems((prev) => (prev.length === 0 ? prev : []));
       return;
@@ -1006,35 +1096,73 @@ export default function App() {
     const activeTicketMap = new Map(activeList.map((t) => [t.id, t]));
     const nextSnapshotMap = new Map<
       string,
-      { lastMessageAtMs: number; unread: boolean; status: Ticket['status'] }
+      {
+        lastMessageAtMs: number;
+        messageCount: number;
+        solveCount: number;
+        unreadForEng: boolean;
+        unreadForProd: boolean;
+        status: Ticket['status'];
+        lastSenderRole: Ticket['lastSenderRole'];
+        validatedAtMs: number | null;
+        affectedSections: EngSectionId[];
+        sectionStatuses: Partial<Record<EngSectionId, SectionTaskStatus>>;
+        sectionAssignedPics: Partial<Record<EngSectionId, string>>;
+      }
     >();
 
     activeList.forEach((t) => {
-      const isUnreadForMe = role === 'engineering' ? t.unreadForEng : t.unreadForProd;
+      const sectionStatuses: Partial<Record<EngSectionId, SectionTaskStatus>> = {};
+      const sectionAssignedPics: Partial<Record<EngSectionId, string>> = {};
+      for (const sec of t.affectedSections || []) {
+        const secState = t.sectionStates?.[sec];
+        sectionStatuses[sec] = secState?.status || 'open';
+        sectionAssignedPics[sec] = getSectionAssignedPicKey(secState);
+      }
       nextSnapshotMap.set(t.id, {
         lastMessageAtMs: t.lastMessageAtMs,
-        unread: isUnreadForMe,
+        messageCount: t.messageCount,
+        solveCount: t.solveCount,
+        unreadForEng: t.unreadForEng,
+        unreadForProd: t.unreadForProd,
         status: t.status,
+        lastSenderRole: t.lastSenderRole,
+        validatedAtMs: t.validatedAtMs,
+        affectedSections: [...(t.affectedSections || [])],
+        sectionStatuses,
+        sectionAssignedPics,
       });
     });
 
-    // Keep pending & visible bulletin items synced (remove items that were read or deleted)
-    const isStillUnreadForMe = (ticketId: string) => {
-      const t = activeTicketMap.get(ticketId);
+    // Keep pending & visible bulletin items synced
+    const isBulletinItemStillRelevant = (item: IdleBulletinItem) => {
+      const t = activeTicketMap.get(item.ticketId);
       if (!t) return false;
-      return role === 'engineering'
-        ? t.unreadForEng && t.lastSenderRole === 'produksi'
-        : t.unreadForProd && t.lastSenderRole === 'engineering';
+      if (role === 'pic_eng') {
+        const affected = t.affectedSections || [];
+        return affected.some((sec) => {
+          const secState = getTicketSectionState(t, sec);
+          if (secState.status === 'close') return false;
+          const assign = evaluateSectionPicAssignment(secState, loggedInPicUser);
+          if (assign.isIgnoredForCurrentPic) return false;
+          return assign.isAssignedToMe || watchedPicSection === sec;
+        });
+      }
+      if (role === 'engineering') {
+        if (item.eventTag === 'Auto-Close PIC') {
+          return t.status === 'solved';
+        }
+        return t.unreadForEng && t.lastSenderRole === 'produksi';
+      }
+      return t.unreadForProd && t.lastSenderRole === 'engineering';
     };
 
     if (pendingBulletinRef.current.length > 0) {
-      pendingBulletinRef.current = pendingBulletinRef.current.filter((item) =>
-        isStillUnreadForMe(item.ticketId)
-      );
+      pendingBulletinRef.current = pendingBulletinRef.current.filter(isBulletinItemStillRelevant);
     }
     setBulletinItems((prev) => {
       if (prev.length === 0) return prev;
-      const filtered = prev.filter((item) => isStillUnreadForMe(item.ticketId));
+      const filtered = prev.filter(isBulletinItemStillRelevant);
       return filtered.length === prev.length ? prev : filtered;
     });
 
@@ -1045,38 +1173,244 @@ export default function App() {
     }
 
     const prevMap = prevInboxStateRef.current;
-    const newlyArrived: Ticket[] = [];
+    const nowTs = Date.now();
+
+    type AlertEvent = {
+      key: string;
+      ticket: Ticket;
+      title: string;
+      body: string;
+      toastType: ToastType;
+      sectionId?: EngSectionId;
+      bulletin: IdleBulletinItem;
+      urgent: boolean;
+    };
+
+    const detectedEvents: AlertEvent[] = [];
 
     for (const t of activeList) {
-      const isForMyInbox =
-        role === 'engineering'
-          ? t.unreadForEng && t.lastSenderRole === 'produksi'
-          : t.unreadForProd && t.lastSenderRole === 'engineering';
-
-      if (!isForMyInbox) continue;
-
       const prev = prevMap.get(t.id);
-      const isNewOrUpdated = !prev || t.lastMessageAtMs > prev.lastMessageAtMs || !prev.unread;
-      if (!isNewOrUpdated) continue;
 
-      const viewingRightNow =
-        typeof document !== 'undefined' &&
-        document.visibilityState === 'visible' &&
-        document.hasFocus() &&
-        !isIdleRef.current &&
-        activeThreadId === t.id &&
-        isThreadVisible;
+      if (role === 'produksi') {
+        const isFromEng =
+          t.lastSenderRole === 'engineering' &&
+          (t.unreadForProd || t.status === 'solved' || t.status === 'need_info');
+        if (!isFromEng) continue;
 
-      if (!viewingRightNow) {
-        newlyArrived.push(t);
+        const changed =
+          !prev ||
+          t.messageCount > prev.messageCount ||
+          t.solveCount > prev.solveCount ||
+          t.lastMessageAtMs !== prev.lastMessageAtMs ||
+          t.status !== prev.status ||
+          (!prev.unreadForProd && t.unreadForProd);
+
+        if (!changed) continue;
+
+        const kindLabel =
+          t.status === 'solved'
+            ? 'Solusi Engineering'
+            : t.status === 'need_info'
+              ? 'Perlu Info Engineering'
+              : 'Pesan Baru Engineering';
+        const sender = t.lastSenderName || t.engPic || 'Engineering';
+        const preview = (
+          t.lastMessagePreview ||
+          t.engSolution ||
+          t.revisionNote ||
+          'Ada pembaruan dari Engineering.'
+        ).trim();
+
+        detectedEvents.push({
+          key: `prod:${t.id}:${t.messageCount}:${t.solveCount}:${t.lastMessageAtMs}:${t.status}`,
+          ticket: t,
+          title: `[${kindLabel}] ${t.assyNo} · ${t.cctNo}`,
+          body: `${sender}: ${preview}`,
+          toastType: t.status === 'need_info' ? 'warning' : 'success',
+          urgent: t.priority === 'critical' || t.status === 'need_info',
+          bulletin: {
+            ticketId: t.id,
+            senderName: sender,
+            senderRole: 'engineering',
+            snippet: preview,
+            summaryTitle: summarizeComplaintTitle(t.rawText, t.tags[0]),
+            priority: t.priority,
+            status: t.status,
+            assyNo: t.assyNo,
+            cctNo: t.cctNo,
+            arrivedAtMs: t.lastMessageAtMs || nowTs,
+          },
+        });
+        continue;
+      }
+
+      if (role === 'engineering') {
+        // Event A: New message / report / clarification from Customer
+        const isCustMsg = t.lastSenderRole === 'produksi' && t.unreadForEng;
+        const custChanged =
+          !prev ||
+          t.messageCount > prev.messageCount ||
+          t.lastMessageAtMs !== prev.lastMessageAtMs ||
+          t.status !== prev.status ||
+          (!prev.unreadForEng && t.unreadForEng);
+
+        if (isCustMsg && custChanged) {
+          const primaryTag = t.tags[0] || FALLBACK_TAG;
+          const criticalPrefix = t.priority === 'critical' ? 'KRITIS · ' : '';
+          const sender = t.lastSenderName || t.prodPic || 'Customer';
+          const preview = (t.lastMessagePreview || t.rawText || 'Laporan NG baru masuk.').trim();
+
+          detectedEvents.push({
+            key: `eng-cust:${t.id}:${t.messageCount}:${t.lastMessageAtMs}:${t.status}`,
+            ticket: t,
+            title: `[${criticalPrefix}Pesan Customer · ${primaryTag}] ${t.assyNo} · ${t.cctNo}`,
+            body: `${sender} (${t.prodDept}): ${preview}`,
+            toastType: t.priority === 'critical' ? 'warning' : 'success',
+            urgent: t.priority === 'critical',
+            bulletin: {
+              ticketId: t.id,
+              senderName: `${sender} (${t.prodDept})`,
+              senderRole: 'produksi',
+              snippet: preview,
+              summaryTitle: summarizeComplaintTitle(t.rawText, t.tags[0]),
+              priority: t.priority,
+              status: t.status,
+              assyNo: t.assyNo,
+              cctNo: t.cctNo,
+              arrivedAtMs: t.lastMessageAtMs || nowTs,
+            },
+          });
+        }
+
+        // Event B: Problem auto-closed by PIC ENG (all affected sections became Close -> status solved)
+        const becameSolvedNow =
+          Boolean(prev) &&
+          t.status === 'solved' &&
+          (prev!.status !== 'solved' || t.solveCount > prev!.solveCount);
+        const allSectionsClosed =
+          (t.affectedSections || []).length > 0 &&
+          areAllAffectedSectionsClosed(t.affectedSections, t.sectionStates);
+        const selfSolvedAt = localSelfSolvedTicketsRef.current.get(t.id) || 0;
+        const wasLocalAdminAction = selfSolvedAt > 0 && nowTs - selfSolvedAt < 15_000;
+
+        if (becameSolvedNow && allSectionsClosed && !wasLocalAdminAction) {
+          const picLabel = t.engPic || t.lastSenderName || 'PIC ENG';
+          const secCount = t.affectedSections.length;
+          const summaryMsg = `Seluruh ${secCount} section telah Close oleh ${picLabel} — validasi otomatis terkirim ke Customer (${t.prodDept}).`;
+
+          detectedEvents.push({
+            key: `eng-autoclose:${t.id}:${t.solveCount}:${t.validatedAtMs || t.lastMessageAtMs}`,
+            ticket: t,
+            title: `[Auto-Close PIC ENG] ${t.assyNo} · ${t.cctNo}`,
+            body: summaryMsg,
+            toastType: 'success',
+            urgent: true,
+            bulletin: {
+              ticketId: t.id,
+              senderName: picLabel,
+              senderRole: 'pic_eng',
+              eventTag: 'Auto-Close PIC',
+              snippet: summaryMsg,
+              summaryTitle: summarizeComplaintTitle(t.rawText, t.tags[0]),
+              priority: t.priority,
+              status: 'solved',
+              assyNo: t.assyNo,
+              cctNo: t.cctNo,
+              arrivedAtMs: t.validatedAtMs || t.lastMessageAtMs || nowTs,
+            },
+          });
+        }
+        continue;
+      }
+
+      if (role === 'pic_eng') {
+        const affectedList = t.affectedSections || [];
+        if (affectedList.length === 0) continue;
+
+        for (const sec of affectedList) {
+          const currSecState = getTicketSectionState(t, sec);
+          const currSecStatus: SectionTaskStatus = currSecState.status;
+          if (currSecStatus === 'close') continue;
+
+          const assign = evaluateSectionPicAssignment(currSecState, loggedInPicUser);
+
+          // Strict Rule: When a specific PIC is assigned, ONLY that PIC license receives notifications.
+          // All other PIC licenses (and generic PIN logins) see the task as Ignored with ZERO alerts.
+          if (assign.isIgnoredForCurrentPic) continue;
+
+          // If no specific PIC is assigned, notify strictly for the active/watched section ONLY.
+          if (!assign.hasSpecificPic && watchedPicSection !== sec) continue;
+
+          const wasInSection = prev ? prev.affectedSections.includes(sec) : false;
+          const prevSecStatus = prev?.sectionStatuses?.[sec];
+          const prevAssignedKey = prev?.sectionAssignedPics?.[sec] || '';
+          const currAssignedKey = getSectionAssignedPicKey(currSecState);
+
+          const newlyAssignedToSection = !wasInSection;
+          const reopenedInSection = wasInSection && prevSecStatus === 'close';
+          const newlyTargetedToMe =
+            assign.isAssignedToMe && prevAssignedKey !== currAssignedKey;
+
+          if (!newlyAssignedToSection && !reopenedInSection && !newlyTargetedToMe) continue;
+
+          const selfPicAt = localSelfPicUpdatesRef.current.get(`${t.id}:${sec}`) || 0;
+          if (selfPicAt > 0 && nowTs - selfPicAt < 10_000) continue;
+
+          const secLabel = ENG_SECTION_META[sec]?.label || sec;
+          const prefix = assign.isAssignedToMe
+            ? `Tugas Khusus Anda · ${secLabel}`
+            : reopenedInSection
+              ? `Job Dibuka Kembali · ${secLabel}`
+              : `Job Baru · ${secLabel}`;
+          const problemTitle = summarizeComplaintTitle(t.rawText, t.tags[0]);
+          const targetInfo = assign.assignedPicName
+            ? ` [Khusus: ${assign.assignedPicName}]`
+            : '';
+          const bodyText = `${t.prodDept} · ${problemTitle}${targetInfo} (dari ${
+            t.affectedSectionsBy || 'Admin ENG'
+          })`;
+
+          detectedEvents.push({
+            key: `pic:${sec}:${t.id}:${
+              t.affectedSectionsUpdatedAtMs || t.lastMessageAtMs
+            }:${currSecStatus}:${currAssignedKey}:${reopenedInSection ? 'reopen' : 'new'}`,
+            ticket: t,
+            title: `[${prefix}] ${t.assyNo} · ${t.cctNo}`,
+            body: bodyText,
+            toastType: t.priority === 'critical' ? 'warning' : 'success',
+            sectionId: sec,
+            urgent: t.priority === 'critical' || assign.isAssignedToMe,
+            bulletin: {
+              ticketId: t.id,
+              senderName: t.affectedSectionsBy || 'Admin ENG',
+              senderRole: 'engineering',
+              eventTag: assign.isAssignedToMe ? 'Tugas Anda' : 'Job Baru',
+              snippet: bodyText,
+              summaryTitle: `${secLabel} · ${problemTitle}`,
+              priority: t.priority,
+              status: t.status,
+              assyNo: t.assyNo,
+              cctNo: t.cctNo,
+              arrivedAtMs: t.affectedSectionsUpdatedAtMs || nowTs,
+            },
+          });
+        }
       }
     }
 
     prevInboxStateRef.current = nextSnapshotMap;
 
-    if (newlyArrived.length === 0) return;
+    if (detectedEvents.length === 0) return;
 
-    // Surface incoming messages that arrived while screen was idle or away
+    const unsentEvents = detectedEvents.filter((evt) => {
+      if (notifiedMessageKeysRef.current.has(evt.key)) return false;
+      notifiedMessageKeysRef.current.add(evt.key);
+      return true;
+    });
+
+    if (unsentEvents.length === 0) return;
+
+    // Surface incoming alerts on Idle Mading card when screen was hidden / unfocused / idle
     const currentlyHiddenOrIdle =
       isAwayRef.current ||
       isIdleRef.current ||
@@ -1086,128 +1420,75 @@ export default function App() {
       Date.now() - lastReturnedAtMsRef.current < RETURN_CATCHUP_WINDOW_MS;
 
     if (currentlyHiddenOrIdle || withinReturnCatchup) {
-      const incomingItems: IdleBulletinItem[] = newlyArrived.map((t) => {
-        const senderRole: Role =
-          t.lastSenderRole || (role === 'engineering' ? 'produksi' : 'engineering');
-        const senderName =
-          t.lastSenderName ||
-          (senderRole === 'produksi' ? t.prodPic : t.engPic || 'Engineering');
-        const snippet = (
-          t.lastMessagePreview ||
-          (senderRole === 'engineering'
-            ? t.engSolution || t.revisionNote || t.rawText
-            : t.rawText) ||
-          'Pesan baru masuk.'
-        ).trim();
-
-        return {
-          ticketId: t.id,
-          senderName,
-          senderRole,
-          snippet,
-          summaryTitle: summarizeComplaintTitle(t.rawText, t.tags[0]),
-          priority: t.priority,
-          status: t.status,
-          assyNo: t.assyNo,
-          cctNo: t.cctNo,
-          arrivedAtMs: t.lastMessageAtMs,
-        };
-      });
-
+      const incomingBulletins = unsentEvents.map((e) => e.bulletin);
       if (currentlyHiddenOrIdle) {
         pendingBulletinRef.current = mergeBulletinItems(
           pendingBulletinRef.current,
-          incomingItems
+          incomingBulletins
         );
       } else {
-        setBulletinItems((prev) => mergeBulletinItems(prev, incomingItems));
+        setBulletinItems((prev) => mergeBulletinItems(prev, incomingBulletins));
       }
     }
 
-    if (!desktopNotifEnabled) return;
+    const openTarget = (evt: AlertEvent) => {
+      if (role === 'pic_eng') {
+        if (evt.sectionId) {
+          setSelectedPicSection(evt.sectionId);
+        }
+        setActivePicTaskTicketId(evt.ticket.id);
+        return;
+      }
+      setActiveView((prev) => (prev === 'grid' || prev === 'monitoring' ? prev : 'mail'));
+      setActiveFolder(evt.bulletin.eventTag === 'Auto-Close PIC' ? 'outbox' : 'inbox');
+      setComposeOpen(false);
+      setActiveDraft(null);
+      setActiveThreadId(evt.ticket.id);
+    };
 
-    const unsentNotifs = newlyArrived.filter((t) => {
-      const key = `${role}:${t.id}:${t.lastMessageAtMs}`;
-      if (notifiedMessageKeysRef.current.has(key)) return false;
-      notifiedMessageKeysRef.current.add(key);
-      return true;
-    });
-
-    if (unsentNotifs.length === 0) return;
-
-    playInboxChime();
+    // Play chime whenever notifications are enabled
+    if (desktopNotifEnabled) {
+      playInboxChime();
+    }
 
     const livePermission = getDesktopNotificationPermission();
     if (livePermission !== notificationPermission) {
       setNotificationPermission(livePermission);
     }
 
-    const openThisMessage = (ticketId: string) => {
-      setActiveView((prev) => (prev === 'grid' ? 'grid' : 'mail'));
-      setActiveFolder('inbox');
-      setComposeOpen(false);
-      setActiveDraft(null);
-      setActiveThreadId(ticketId);
-    };
+    const individualItems = unsentEvents.slice(0, 5);
+    const overflowCount = unsentEvents.length - individualItems.length;
 
-    const individualItems = unsentNotifs.slice(0, 5);
-    const overflowCount = unsentNotifs.length - individualItems.length;
+    individualItems.forEach((evt) => {
+      // ALWAYS show high-visibility in-app toast so notification is 100% guaranteed visible
+      showToast(`${evt.title} — ${evt.body.slice(0, 110)}`, evt.toastType, {
+        actionLabel: 'Buka',
+        durationMs: 8500,
+        onAction: () => openTarget(evt),
+      });
 
-    individualItems.forEach((t) => {
-      const primaryTag = t.tags[0] || FALLBACK_TAG;
-      let title = '';
-      let body = '';
-
-      if (role === 'engineering') {
-        const criticalPrefix = t.priority === 'critical' ? 'KRITIS · ' : '';
-        title = `[${criticalPrefix}Kotak Masuk Eng · ${primaryTag}] ${t.assyNo} · ${t.cctNo}`;
-        body = `${t.lastSenderName || t.prodPic}: ${t.lastMessagePreview || t.rawText}`;
-      } else {
-        const kindLabel =
-          t.status === 'solved'
-            ? 'Solusi Engineering'
-            : t.status === 'need_info'
-              ? 'Perlu Info Engineering'
-              : 'Balasan Engineering';
-        title = `[${kindLabel}] ${t.assyNo} · ${t.cctNo}`;
-        body = `${t.lastSenderName || t.engPic || 'Engineering'}: ${
-          t.lastMessagePreview || t.engSolution || t.revisionNote || 'Pesan baru masuk.'
-        }`;
-      }
-
-      if (livePermission === 'granted') {
+      // Also dispatch OS Desktop Notification whenever permitted & enabled
+      if (desktopNotifEnabled && livePermission === 'granted') {
         void sendDesktopNotification({
-          title,
-          body,
-          tag: `ngflow-${role}-${t.id}-${t.lastMessageAtMs}`,
-          ticketId: t.id,
-          requireInteraction: currentlyHiddenOrIdle || t.priority === 'critical',
-          onClick: () => openThisMessage(t.id),
-        }).then((dispatched) => {
-          if (!dispatched) {
-            showToast(`${title} — ${body.slice(0, 90)}`, 'success', {
-              actionLabel: 'Buka',
-              durationMs: 6000,
-              onAction: () => openThisMessage(t.id),
-            });
-          }
-        });
-      } else {
-        showToast(`${title} — ${body.slice(0, 90)}`, 'success', {
-          actionLabel: 'Buka',
-          durationMs: 6000,
-          onAction: () => openThisMessage(t.id),
+          title: evt.title,
+          body: evt.body,
+          tag: `endoc-${evt.key}`,
+          ticketId: evt.ticket.id,
+          sectionId: evt.sectionId,
+          requireInteraction: currentlyHiddenOrIdle || evt.urgent,
+          onClick: () => openTarget(evt),
         });
       }
     });
 
-    if (overflowCount > 0 && livePermission === 'granted') {
+    if (overflowCount > 0 && desktopNotifEnabled && livePermission === 'granted') {
       void sendDesktopNotification({
-        title: `ENDOC · +${overflowCount} Pesan Baru Lainnya`,
-        body: `Ada ${unsentNotifs.length} pesan baru menunggu di Kotak Masuk ${
-          role === 'engineering' ? 'Engineering' : 'Customer'
-        }.`,
-        tag: `ngflow-${role}-overflow-${Date.now()}`,
+        title: `ENDOC · +${overflowCount} Notifikasi Baru Lainnya`,
+        body:
+          role === 'pic_eng' && watchedPicSection
+            ? `Ada ${unsentEvents.length} job baru masuk ke section ${ENG_SECTION_META[watchedPicSection].label}.`
+            : `Ada ${unsentEvents.length} pembaruan baru di portal ${getRoleDisplayLabel(role)}.`,
+        tag: `endoc-${role}-overflow-${Date.now()}`,
         requireInteraction: true,
       });
     }
@@ -1218,9 +1499,10 @@ export default function App() {
     sessionCode,
     role,
     activeProdDept,
-    activeThreadId,
-    isThreadVisible,
+    watchedPicSection,
+    loggedInPicUser,
     desktopNotifEnabled,
+    notificationPermission,
     showToast,
   ]);
 
@@ -1256,7 +1538,9 @@ export default function App() {
           ? DEFAULT_ENG_CODE
           : role === 'engineering'
             ? DEFAULT_PIC_ENG_CODE
-            : DEFAULT_PROD_PP_CODE;
+            : role === 'pic_eng'
+              ? DEFAULT_MANAGER_CODE
+              : DEFAULT_PROD_PP_CODE;
       const clientId = getOrCreateClientId();
       authenticateWithCredentialCode(targetCode, '', clientId)
         .then((result) => {
@@ -1275,7 +1559,7 @@ export default function App() {
           setSession(hydratedSession);
           setWorkspace(result.workspace);
           saveStoredSession(hydratedSession);
-          setActiveView('mail');
+          setActiveView(result.session.role === 'manager' ? 'monitoring' : 'mail');
           setActiveFolder('inbox');
           setActiveThreadId(null);
           setComposeOpen(false);
@@ -1335,6 +1619,11 @@ export default function App() {
         code: workspace.picEngCode || DEFAULT_PIC_ENG_CODE,
         label: 'PIC ENG',
       },
+      {
+        role: 'manager',
+        code: workspace.managerCode || DEFAULT_MANAGER_CODE,
+        label: 'Manager (Read-Only)',
+      },
     ];
 
     const currentIdx = demoSequence.findIndex(
@@ -1347,6 +1636,7 @@ export default function App() {
     if (
       isDefaultWs &&
       (!workspace.picEngCode ||
+        !workspace.managerCode ||
         !workspace.prodCodePP ||
         !workspace.prodCodeHA ||
         !workspace.prodCodeVCFP ||
@@ -1360,6 +1650,7 @@ export default function App() {
               ? {
                   ...prev,
                   picEngCode: prev.picEngCode || DEFAULT_PIC_ENG_CODE,
+                  managerCode: prev.managerCode || DEFAULT_MANAGER_CODE,
                   prodCodePP: prev.prodCodePP || DEFAULT_PROD_PP_CODE,
                   prodCodeHA: prev.prodCodeHA || DEFAULT_PROD_HA_CODE,
                   prodCodeVCFP: prev.prodCodeVCFP || DEFAULT_PROD_VCFP_CODE,
@@ -1403,7 +1694,7 @@ export default function App() {
     setProdDeptFilter('all');
     setSession(switchedSession);
     saveStoredSession(switchedSession);
-    setActiveView('mail');
+    setActiveView(nextStep.role === 'manager' ? 'monitoring' : 'mail');
     setActiveFolder('inbox');
     setActiveThreadId(null);
     setOpenedUnreadAnchorId(null);
@@ -1415,7 +1706,7 @@ export default function App() {
   }, [session, workspace, role, lastPicMap, navigateTo, showToast]);
 
   const handleRequestClearSampleData = useCallback(() => {
-    if (!session || !workspace) return;
+    if (!session || !workspace || role === 'manager') return;
     const sampleTargets = tickets.filter((t) => isSampleTicket(t));
     if (sampleTargets.length === 0) {
       showToast('Tidak ada data contoh di ruang kerja ini.', 'warning');
@@ -1483,7 +1774,7 @@ export default function App() {
       }
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        if (role === 'pic_eng') return;
+        if (role === 'pic_eng' || role === 'manager') return;
         e.preventDefault();
         setGlobalSearchInitialQuery('');
         setGlobalSearchOpen((prev) => !prev);
@@ -1548,7 +1839,7 @@ export default function App() {
           workspaceModalOpen
       );
 
-      if (e.key === '/' && !anyOverlayOpen && role !== 'pic_eng') {
+      if (e.key === '/' && !anyOverlayOpen && role !== 'pic_eng' && role !== 'manager') {
         e.preventDefault();
         if (
           activeView === 'dashboard' ||
@@ -1624,7 +1915,7 @@ export default function App() {
     if (role === 'produksi') {
       return allNonDeletedTickets.filter((t) => t.prodDept === activeProdDept);
     }
-    if (role === 'engineering') {
+    if (role === 'engineering' || role === 'manager') {
       if (prodDeptFilter === 'all') return allNonDeletedTickets;
       return allNonDeletedTickets.filter((t) => t.prodDept === prodDeptFilter);
     }
@@ -1639,7 +1930,7 @@ export default function App() {
           if (role === 'produksi') {
             return Boolean(activeProdDept && t.prodDept === activeProdDept);
           }
-          if (role === 'engineering' && prodDeptFilter !== 'all') {
+          if ((role === 'engineering' || role === 'manager') && prodDeptFilter !== 'all') {
             return t.prodDept === prodDeptFilter;
           }
           return true;
@@ -1768,9 +2059,27 @@ export default function App() {
       return;
     }
     if (role === 'pic_eng') {
+      if (watchedPicSection) {
+        const openSecCount = activeTickets.filter((t) => {
+          if (!(t.affectedSections || []).includes(watchedPicSection)) return false;
+          const secState = getTicketSectionState(t, watchedPicSection);
+          if (secState.status === 'close') return false;
+          return !evaluateSectionPicAssignment(secState, loggedInPicUser).isIgnoredForCurrentPic;
+        }).length;
+        const secLabel = ENG_SECTION_META[watchedPicSection]?.label || watchedPicSection;
+        document.title =
+          openSecCount > 0
+            ? `(${openSecCount}) ${secLabel} · ENDOC · PIC ENG`
+            : `${secLabel} · ENDOC · PIC ENG`;
+        return;
+      }
       document.title = loggedInPicUser
         ? `ENDOC · PIC ENG · ${loggedInPicUser.name}`
         : 'ENDOC (Engineering NG Document) · Portal PIC ENG';
+      return;
+    }
+    if (role === 'manager') {
+      document.title = 'ENDOC · Manager (Read-Only)';
       return;
     }
     const roleLabel =
@@ -1781,9 +2090,10 @@ export default function App() {
       inboxUnreadCount > 0
         ? `(${inboxUnreadCount}) Kotak Masuk · ENDOC (Engineering NG Document) · ${roleLabel}`
         : `ENDOC (Engineering NG Document) · Portal ${roleLabel}`;
-  }, [session, workspace, role, activeProdDept, loggedInPicUser, inboxUnreadCount]);
+  }, [session, workspace, role, activeProdDept, loggedInPicUser, inboxUnreadCount, watchedPicSection, activeTickets]);
 
   const handleToggleDesktopNotification = useCallback(async () => {
+    unlockInboxAudio();
     const currentPerm = getDesktopNotificationPermission();
     setNotificationPermission(currentPerm);
 
@@ -1807,12 +2117,17 @@ export default function App() {
         setDesktopNotifEnabled(true);
         saveDesktopNotificationEnabled(true);
         playInboxChime();
+        const picBody = watchedPicSection
+          ? `Anda akan menerima notifikasi setiap ada job baru masuk ke section ${ENG_SECTION_META[watchedPicSection].label}.`
+          : 'Pilih section Anda untuk menerima notifikasi setiap ada job baru masuk ke section tersebut.';
         sendDesktopNotification({
           title: `Notifikasi Desktop ENDOC (${getRoleDisplayLabel(role)}) Aktif`,
           body:
             role === 'engineering'
-              ? 'Anda akan menerima notifikasi desktop setiap ada laporan atau balasan NG masuk dari Customer.'
-              : 'Anda akan menerima notifikasi desktop setiap ada solusi atau balasan baru dari Admin ENG.',
+              ? 'Anda akan menerima notifikasi setiap ada pesan baru dari Customer atau problem yang auto-close oleh PIC ENG.'
+              : role === 'pic_eng'
+                ? picBody
+                : 'Anda akan menerima notifikasi setiap ada solusi atau balasan baru dari Engineering.',
           tag: `ngflow-enabled-${role}`,
         });
         showToast('Notifikasi desktop berhasil diaktifkan.', 'success');
@@ -1832,7 +2147,7 @@ export default function App() {
       nextEnabled ? 'Notifikasi desktop diaktifkan.' : 'Notifikasi desktop dinonaktifkan.',
       nextEnabled ? 'success' : 'warning'
     );
-  }, [desktopNotifEnabled, role, showToast]);
+  }, [desktopNotifEnabled, role, watchedPicSection, showToast]);
 
   const criticalInboxCount = useMemo(
     () => inboxTickets.filter((t) => t.status !== 'solved' && t.priority === 'critical').length,
@@ -1909,10 +2224,12 @@ export default function App() {
   // View & Folder Navigation Handlers
   const handleChangeView = useCallback(
     (view: ActiveView) => {
-      if (
-        role === 'produksi' &&
-        (view === 'dashboard' || view === 'monitoring' || view === 'pic_users')
-      ) {
+      if (role === 'manager') {
+        setActiveView(view === 'dashboard' ? 'dashboard' : 'monitoring');
+        setComposeOpen(false);
+        return;
+      }
+      if (role === 'produksi' && (view === 'dashboard' || view === 'pic_users')) {
         setActiveView('mail');
         return;
       }
@@ -2097,7 +2414,7 @@ export default function App() {
       setWorkspace(result.workspace);
       saveStoredSession(hydratedSession);
       setProdDeptFilter('all');
-      setActiveView('mail');
+      setActiveView(result.session.role === 'manager' ? 'monitoring' : 'mail');
       setActiveFolder('inbox');
       setActiveThreadId(null);
       setComposeOpen(false);
@@ -2135,6 +2452,8 @@ export default function App() {
     setActiveDraft(null);
     setDeleteConfirmRequest(null);
     setProdDeptFilter('all');
+    setSelectedPicSection(null);
+    setActivePicTaskTicketId(null);
     setSession(null);
     setWorkspace(null);
     setMembers([]);
@@ -2152,7 +2471,7 @@ export default function App() {
   };
 
   const handleLoadSampleData = async () => {
-    if (!session || !workspace) return;
+    if (!session || !workspace || role === 'manager') return;
     setMutating(true);
     try {
       if (workspace.id === DEFAULT_WORKSPACE_ID) {
@@ -2347,6 +2666,7 @@ export default function App() {
       return;
     }
     setMutating(true);
+    localSelfSolvedTicketsRef.current.set(activeThreadTicket.id, Date.now());
     try {
       const { newEngPhotoId } = await validateAndSolveTicket(
         workspace.id,
@@ -2369,6 +2689,7 @@ export default function App() {
         'success'
       );
     } catch {
+      localSelfSolvedTicketsRef.current.delete(activeThreadTicket.id);
       showToast('Gagal mengirim solusi Engineering.', 'error');
     } finally {
       setMutating(false);
@@ -2378,17 +2699,22 @@ export default function App() {
   const handleSaveAffectedSections = async (
     ticket: Ticket,
     selectedSections: EngSectionId[],
-    adminPicName: string
+    adminPicName: string,
+    sectionPicAssignments?: SectionPicAssignmentMap
   ) => {
     if (!session || !workspace || role !== 'engineering') return;
     setMutating(true);
+    if (areAllAffectedSectionsClosed(selectedSections, ticket.sectionStates)) {
+      localSelfSolvedTicketsRef.current.set(ticket.id, Date.now());
+    }
     try {
       const { autoValidated } = await assignTicketAffectedSectionsInFirestore(
         workspace.id,
         ticket,
         session.code,
         adminPicName,
-        selectedSections
+        selectedSections,
+        sectionPicAssignments
       );
       markEngTicketReadLocally(ticket.id, ticket.lastMessageAtMs || Date.now());
       if (adminPicName.trim()) {
@@ -2456,6 +2782,16 @@ export default function App() {
     }
   ) => {
     if (!session || !workspace || role !== 'pic_eng') return;
+    const currentSecState = getTicketSectionState(ticket, sectionId);
+    const assignEval = evaluateSectionPicAssignment(currentSecState, loggedInPicUser);
+    if (assignEval.isIgnoredForCurrentPic) {
+      showToast(
+        `Tugas ini ditugaskan khusus ke ${assignEval.assignedPicName || 'PIC terpilih'} dan hanya dapat dikerjakan oleh akun tersebut.`,
+        'error'
+      );
+      return;
+    }
+    localSelfPicUpdatesRef.current.set(`${ticket.id}:${sectionId}`, Date.now());
     setMutating(true);
     try {
       const normalizedPicName = formatCanonicalMpName(payload.picName) || payload.picName.trim();
@@ -2705,70 +3041,84 @@ export default function App() {
 
   const handleExportJson = async () => {
     if (!workspace) return;
-    const exportRecords = await Promise.all(
-      activeTickets.map(async (t) => {
-        let prodPhoto: string | null = null;
-        let engPhoto: string | null = null;
-        if (t.hasProdPhoto && t.prodPhotoId) {
-          prodPhoto =
-            photoCache[t.prodPhotoId] || (await fetchTicketPhoto(workspace.id, t.prodPhotoId));
-        }
-        if (t.hasEngPhoto && t.engPhotoId) {
-          engPhoto =
-            photoCache[t.engPhotoId] || (await fetchTicketPhoto(workspace.id, t.engPhotoId));
-        }
-        return {
-          id: t.id,
-          prodDept: t.prodDept,
-          assyNo: t.assyNo,
-          cctNo: t.cctNo,
-          wpNo: t.wpNo,
-          priority: t.priority,
-          prodPic: t.prodPic,
-          rawText: t.rawText,
-          prodPhoto,
-          reportedAtMs: t.reportedAtMs,
-          createdAt: new Date(t.reportedAtMs).toISOString(),
-          status: t.status,
-          tags: t.tags,
-          revisionNote: t.revisionNote,
-          revisionReply: t.revisionReply,
-          revisionRequestedBy: t.revisionRequestedBy,
-          engPic: t.engPic,
-          engSolution: t.engSolution,
-          engPhoto,
-          validatedAtMs: t.validatedAtMs,
-          validatedAt: t.validatedAtMs ? new Date(t.validatedAtMs).toISOString() : null,
-        };
-      })
-    );
+    try {
+      const exportRecords = await Promise.all(
+        activeTickets.map(async (t) => {
+          let prodPhoto: string | null = null;
+          let engPhoto: string | null = null;
+          if (t.hasProdPhoto && t.prodPhotoId) {
+            prodPhoto =
+              photoCache[t.prodPhotoId] || (await fetchTicketPhoto(workspace.id, t.prodPhotoId));
+          }
+          if (t.hasEngPhoto && t.engPhotoId) {
+            engPhoto =
+              photoCache[t.engPhotoId] || (await fetchTicketPhoto(workspace.id, t.engPhotoId));
+          }
+          return {
+            id: t.id,
+            prodDept: t.prodDept,
+            assyNo: t.assyNo,
+            cctNo: t.cctNo,
+            wpNo: t.wpNo,
+            priority: t.priority,
+            prodPic: t.prodPic,
+            rawText: t.rawText,
+            prodPhoto,
+            reportedAtMs: t.reportedAtMs,
+            createdAt: new Date(t.reportedAtMs).toISOString(),
+            status: t.status,
+            tags: t.tags,
+            revisionNote: t.revisionNote,
+            revisionReply: t.revisionReply,
+            revisionRequestedBy: t.revisionRequestedBy,
+            engPic: t.engPic,
+            engSolution: t.engSolution,
+            engPhoto,
+            validatedAtMs: t.validatedAtMs,
+            validatedAt: t.validatedAtMs ? new Date(t.validatedAtMs).toISOString() : null,
+          };
+        })
+      );
 
-    const payload: BackupPayload = {
-      app: 'ENDOC Dokumen Customer-Engineering',
-      exportedAt: new Date().toISOString(),
-      workspaceName: workspace.name,
-      tickets: exportRecords,
-    };
+      const payload: BackupPayload = {
+        app: 'ENDOC Dokumen Customer-Engineering',
+        exportedAt: new Date().toISOString(),
+        workspaceName: workspace.name,
+        tickets: exportRecords,
+      };
 
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const dateTag = new Date().toISOString().slice(0, 10);
-    a.href = url;
-    a.download = `backup-dokumen-ng-${dateTag}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    showToast('File backup JSON berhasil diunduh.', 'success');
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const dateTag = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `backup-dokumen-ng-${dateTag}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('File backup JSON berhasil diunduh.', 'success');
+    } catch (err) {
+      showToast(
+        'Gagal mengunduh backup JSON: ' + (err instanceof Error ? err.message : 'Terjadi kesalahan'),
+        'error'
+      );
+    }
   };
 
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !session || !workspace) return;
+    if (file.size > 15 * 1024 * 1024) {
+      showToast('Ukuran file backup terlalu besar (maksimal 15 MB).', 'error');
+      return;
+    }
 
     const reader = new FileReader();
+    reader.onerror = () => {
+      showToast('Gagal membaca file backup JSON.', 'error');
+    };
     reader.onload = async (ev) => {
       setMutating(true);
       try {
@@ -2797,7 +3147,7 @@ export default function App() {
 
   const hasActiveFilters = Boolean(
     globalWorkspaceQuery.trim() ||
-      (role === 'engineering' && prodDeptFilter !== 'all') ||
+      ((role === 'engineering' || role === 'manager') && prodDeptFilter !== 'all') ||
       effectiveTagFilter !== 'ALL' ||
       priorityFilter !== 'all' ||
       queueStatusFilter !== 'all' ||
@@ -2851,6 +3201,8 @@ export default function App() {
         <PortalGate
           busy={authBusy}
           errorMessage={authError}
+          theme={theme}
+          onChangeTheme={handleChangeTheme}
           onLoginWithCode={handleLoginWithCode}
           onClearError={() => setAuthError(null)}
         />
@@ -2907,17 +3259,51 @@ export default function App() {
           defaultPicUserId={defaultPicEngUserId}
           loggedInPicUser={loggedInPicUser}
           picUsers={picUsers}
+          selectedSection={selectedPicSection}
+          onSelectSection={setSelectedPicSection}
+          activeTaskTicketId={activePicTaskTicketId}
+          onSelectTaskTicketId={setActivePicTaskTicketId}
           loading={isInitialLoading}
           syncError={syncError}
           allActiveTickets={activeTickets}
           photoCache={photoCache}
           submitting={mutating}
+          notificationPermission={notificationPermission}
+          desktopNotifEnabled={desktopNotifEnabled}
+          onToggleDesktopNotification={handleToggleDesktopNotification}
+          theme={theme}
+          onChangeTheme={handleChangeTheme}
           onEnsurePhoto={ensurePhotoLoaded}
           onZoomImage={(src, caption) => setLightbox({ src, caption })}
           onSaveSectionTask={handleSavePicSectionTask}
           onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
           onLoadSampleData={handleLoadSampleData}
           onClearSampleData={handleRequestClearSampleData}
+          onSignOut={() => handleSignOut()}
+          onShowToast={showToast}
+        />
+      ) : role === 'manager' ? (
+        <ManagerPortal
+          workspace={workspace}
+          activeView={activeView}
+          nowMs={nowMs}
+          loading={isInitialLoading}
+          syncError={syncError}
+          allActiveTickets={activeTickets}
+          allDeptTickets={allNonDeletedTickets}
+          picUsers={picUsers}
+          prodDeptFilter={prodDeptFilter}
+          deptCounts={deptCounts}
+          dateRangeFilter={dateRangeFilter}
+          photoCache={photoCache}
+          theme={theme}
+          onChangeTheme={handleChangeTheme}
+          onChangeView={handleChangeView}
+          onProdDeptFilterChange={setProdDeptFilter}
+          onDateRangeFilterChange={setDateRangeFilter}
+          onEnsurePhoto={ensurePhotoLoaded}
+          onZoomImage={(src, caption) => setLightbox({ src, caption })}
+          onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
           onSignOut={() => handleSignOut()}
           onShowToast={showToast}
         />
@@ -2991,6 +3377,8 @@ export default function App() {
           notificationPermission={notificationPermission}
           desktopNotifEnabled={desktopNotifEnabled}
           onToggleDesktopNotification={handleToggleDesktopNotification}
+          theme={theme}
+          onChangeTheme={handleChangeTheme}
           onEnsurePhoto={ensurePhotoLoaded}
           onZoomImage={(src, caption) => setLightbox({ src, caption })}
           onShowToast={showToast}
@@ -3007,9 +3395,7 @@ export default function App() {
           workspace={workspace}
           members={members}
           activeView={
-            activeView === 'dashboard' || activeView === 'monitoring' || activeView === 'pic_users'
-              ? 'mail'
-              : activeView
+            activeView === 'dashboard' || activeView === 'pic_users' ? 'mail' : activeView
           }
           activeFolder={activeFolder}
           nowMs={nowMs}
@@ -3079,6 +3465,8 @@ export default function App() {
           notificationPermission={notificationPermission}
           desktopNotifEnabled={desktopNotifEnabled}
           onToggleDesktopNotification={handleToggleDesktopNotification}
+          theme={theme}
+          onChangeTheme={handleChangeTheme}
           onEnsurePhoto={ensurePhotoLoaded}
           onZoomImage={(src, caption) => setLightbox({ src, caption })}
           onShowToast={showToast}
@@ -3086,7 +3474,7 @@ export default function App() {
       )}
 
       {/* GLOBAL SEARCH MODAL (Across all messages & past solutions — Produksi & Admin ENG only) */}
-      {role !== 'pic_eng' && (
+      {role !== 'pic_eng' && role !== 'manager' && (
         <GlobalSearchModal
           open={globalSearchOpen}
           role={role}
@@ -3131,21 +3519,34 @@ export default function App() {
 
       <Lightbox lightbox={lightbox} onClose={() => setLightbox(null)} />
 
-      {role !== 'pic_eng' && (
-        <IdleBulletinCard
-          items={bulletinItems}
-          role={role}
-          onOpenTicket={(ticketId) => {
-            pendingBulletinRef.current = [];
-            setBulletinItems([]);
-            handleOpenTicket(ticketId);
-          }}
-          onDismiss={() => {
-            pendingBulletinRef.current = [];
-            setBulletinItems([]);
-          }}
-        />
-      )}
+      <IdleBulletinCard
+        items={role === 'manager' ? [] : bulletinItems}
+        role={role}
+        onOpenTicket={(ticketId) => {
+          pendingBulletinRef.current = [];
+          setBulletinItems([]);
+          if (role === 'pic_eng') {
+            const matchedTicket = activeTickets.find((t) => t.id === ticketId);
+            const assignedSec =
+              matchedTicket?.affectedSections.find((sec) =>
+                evaluateSectionPicAssignment(
+                  getTicketSectionState(matchedTicket, sec),
+                  loggedInPicUser
+                ).isAssignedToMe
+              ) || watchedPicSection;
+            if (assignedSec) {
+              setSelectedPicSection(assignedSec);
+            }
+            setActivePicTaskTicketId(ticketId);
+            return;
+          }
+          handleOpenTicket(ticketId);
+        }}
+        onDismiss={() => {
+          pendingBulletinRef.current = [];
+          setBulletinItems([]);
+        }}
+      />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </>

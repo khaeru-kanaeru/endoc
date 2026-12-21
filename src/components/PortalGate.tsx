@@ -8,10 +8,14 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import endocWordmarkImg from '../assets/endoc-wordmark.png';
+import { AppTheme } from '../utils/theme';
+import { ThemeSwitcher } from './ThemeSwitcher';
 
 interface PortalGateProps {
   busy: boolean;
   errorMessage: string | null;
+  theme: AppTheme;
+  onChangeTheme: (theme: AppTheme) => void;
   onLoginWithCode: (code: string) => Promise<void>;
   onClearError?: () => void;
 }
@@ -19,6 +23,8 @@ interface PortalGateProps {
 export function PortalGate({
   busy,
   errorMessage,
+  theme,
+  onChangeTheme,
   onLoginWithCode,
   onClearError,
 }: PortalGateProps) {
@@ -181,12 +187,17 @@ export function PortalGate({
             </span>
           </div>
 
-          <div className="hidden sm:flex items-center gap-3 text-xs font-semibold text-[#64748B] whitespace-nowrap shrink-0">
-            <span className="text-[#EA580C]">Customer</span>
-            <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-            <span className="text-[#1D6BFF]">Admin ENG</span>
-            <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-            <span className="text-[#0B162C]">PIC ENG</span>
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="hidden sm:flex items-center gap-3 text-xs font-semibold text-[#64748B] whitespace-nowrap">
+              <span className="text-[#EA580C]">Customer</span>
+              <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+              <span className="text-[#1D6BFF]">Admin ENG</span>
+              <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+              <span className="text-[#0B162C]">PIC ENG</span>
+              <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+              <span className="text-[#0F766E]">Manager</span>
+            </div>
+            <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
           </div>
         </div>
       </header>
@@ -204,19 +215,19 @@ export function PortalGate({
               <span className="endoc-gradient-text">laporan &amp; validasi</span> temuan NG.
             </h1>
 
-            {/* Clean 3-Role Overview */}
-            <div className="border-t border-[#D8E2F0] pt-6 grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-0 sm:divide-x sm:divide-[#D8E2F0]">
-              <div className="sm:pr-5 space-y-1.5">
+            {/* Clean 4-Role Overview */}
+            <div className="border-t border-[#D8E2F0] pt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-y-6 sm:gap-x-0 lg:divide-x lg:divide-[#D8E2F0]">
+              <div className="lg:pr-4 space-y-1.5">
                 <div className="font-mono-tabular text-xs font-bold text-[#EA580C]">01</div>
                 <div className="font-display text-sm font-bold text-[#0B162C]">
                   Customer
                 </div>
                 <p className="text-xs text-[#64748B] leading-relaxed">
-                  Laporkan temuan NG baru, balas klarifikasi, dan terima hasil validasi sesuai departemen.
+                  Laporkan temuan NG baru, balas klarifikasi, dan pantau hasil validasi departemen.
                 </p>
               </div>
 
-              <div className="sm:px-5 space-y-1.5">
+              <div className="lg:px-4 space-y-1.5">
                 <div className="font-mono-tabular text-xs font-bold text-[#1D6BFF]">02</div>
                 <div className="font-display text-sm font-bold text-[#0B162C]">Admin ENG</div>
                 <p className="text-xs text-[#64748B] leading-relaxed">
@@ -224,11 +235,19 @@ export function PortalGate({
                 </p>
               </div>
 
-              <div className="sm:pl-5 space-y-1.5">
+              <div className="lg:px-4 space-y-1.5">
                 <div className="font-mono-tabular text-xs font-bold text-[#4338CA]">03</div>
                 <div className="font-display text-sm font-bold text-[#0B162C]">PIC ENG</div>
                 <p className="text-xs text-[#64748B] leading-relaxed">
                   Tangani perbaikan dokumen per modul section dan perbarui status pengerjaan.
+                </p>
+              </div>
+
+              <div className="lg:pl-4 space-y-1.5">
+                <div className="font-mono-tabular text-xs font-bold text-[#0F766E]">04</div>
+                <div className="font-display text-sm font-bold text-[#0B162C]">Manager</div>
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  Akses read-only Monitoring Section dan Dashboard performa ENG lintas departemen.
                 </p>
               </div>
             </div>
@@ -256,7 +275,7 @@ export function PortalGate({
                     Masukkan Kode Akses
                   </h2>
                   <p className="text-xs sm:text-[13px] text-[#64748B] leading-relaxed">
-                    Masukkan 6 digit kode peran Customer, Admin ENG, atau PIC ENG.
+                    Masukkan 6 digit kode peran Customer, Admin ENG, PIC ENG, atau Manager.
                   </p>
                 </div>
 

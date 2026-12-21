@@ -8,10 +8,13 @@ import {
   PauseCircle,
   Save,
   User,
+  UserCheck,
 } from 'lucide-react';
 import {
   ENG_SECTION_IDS,
   EngSectionId,
+  PicEngUser,
+  SectionPicAssignmentMap,
   Ticket,
 } from '../types/ngflow';
 import {
@@ -23,6 +26,7 @@ import {
 interface SectionFilterSelectorProps {
   ticket: Ticket;
   defaultAdminPic: string;
+  picUsers?: PicEngUser[];
   submitting: boolean;
   compact?: boolean;
   photoCache?: Record<string, string>;
@@ -31,13 +35,41 @@ interface SectionFilterSelectorProps {
   onSaveSections: (
     ticket: Ticket,
     selectedSections: EngSectionId[],
-    adminPicName: string
+    adminPicName: string,
+    sectionPicAssignments?: SectionPicAssignmentMap
   ) => Promise<void>;
+}
+
+function buildSavedAssignments(ticket: Ticket): SectionPicAssignmentMap {
+  const map: SectionPicAssignmentMap = {};
+  for (const secId of ticket.affectedSections || []) {
+    const st = ticket.sectionStates?.[secId];
+    if (st?.assignedPicName?.trim()) {
+      map[secId] = {
+        picUserId: st.assignedPicUserId || '',
+        picName: st.assignedPicName.trim(),
+      };
+    }
+  }
+  return map;
+}
+
+function serializeAssignments(
+  sections: EngSectionId[],
+  assignments: SectionPicAssignmentMap
+): string {
+  return ENG_SECTION_IDS.filter((id) => sections.includes(id))
+    .map((id) => {
+      const a = assignments[id];
+      return `${id}:${a?.picUserId || ''}:${a?.picName || ''}`;
+    })
+    .join('|');
 }
 
 export function SectionFilterSelector({
   ticket,
   defaultAdminPic,
+  picUsers = [],
   submitting,
   compact = false,
   photoCache,
@@ -49,31 +81,38 @@ export function SectionFilterSelector({
     defaultAdminPic || ticket.affectedSectionsBy || ticket.engPic || 'Admin ENG';
 
   const [selected, setSelected] = useState<EngSectionId[]>(ticket.affectedSections || []);
+  const [picAssignments, setPicAssignments] = useState<SectionPicAssignmentMap>(() =>
+    buildSavedAssignments(ticket)
+  );
   const [adminPic, setAdminPic] = useState<string>(initialAdminPicValue);
 
-  const savedSectionsKey = useMemo(
-    () => ENG_SECTION_IDS.filter((id) => (ticket.affectedSections || []).includes(id)).join('|'),
-    [ticket.affectedSections]
+  const savedAssignments = useMemo(() => buildSavedAssignments(ticket), [ticket]);
+
+  const savedSignature = useMemo(
+    () => serializeAssignments(ticket.affectedSections || [], savedAssignments),
+    [ticket.affectedSections, savedAssignments]
   );
 
   const prevTicketIdRef = useRef<string>(ticket.id);
-  const prevSavedKeyRef = useRef<string>(savedSectionsKey);
+  const prevSavedSigRef = useRef<string>(savedSignature);
   const initialAdminPicRef = useRef<string>(initialAdminPicValue);
 
   useEffect(() => {
     if (prevTicketIdRef.current !== ticket.id) {
       prevTicketIdRef.current = ticket.id;
-      prevSavedKeyRef.current = savedSectionsKey;
+      prevSavedSigRef.current = savedSignature;
       const nextPic = defaultAdminPic || ticket.affectedSectionsBy || ticket.engPic || 'Admin ENG';
       initialAdminPicRef.current = nextPic;
       setSelected(ticket.affectedSections || []);
+      setPicAssignments(buildSavedAssignments(ticket));
       setAdminPic(nextPic);
       return;
     }
 
-    if (prevSavedKeyRef.current !== savedSectionsKey) {
-      prevSavedKeyRef.current = savedSectionsKey;
+    if (prevSavedSigRef.current !== savedSignature) {
+      prevSavedSigRef.current = savedSignature;
       setSelected(ticket.affectedSections || []);
+      setPicAssignments(buildSavedAssignments(ticket));
     }
 
     if (
@@ -85,12 +124,9 @@ export function SectionFilterSelector({
       setAdminPic(defaultAdminPic);
     }
   }, [
-    ticket.id,
-    ticket.affectedSections,
-    ticket.affectedSectionsBy,
-    ticket.engPic,
+    ticket,
     defaultAdminPic,
-    savedSectionsKey,
+    savedSignature,
     adminPic,
   ]);
 
@@ -104,15 +140,47 @@ export function SectionFilterSelector({
     }
   }, [ticket.affectedSections, ticket.sectionStates, onEnsurePhoto]);
 
+  const activePicUsers = useMemo(
+    () =>
+      picUsers
+        .filter((u) => u.active)
+        .sort((a, b) => a.name.localeCompare(b.name, 'id')),
+    [picUsers]
+  );
+
+  const picUsersBySection = useMemo(() => {
+    const map: Record<EngSectionId, PicEngUser[]> = {
+      'Part List': [],
+      WOS: [],
+      JointDrawing: [],
+      HousingDrawing: [],
+      JigDrawing: [],
+      DrawingVisual: [],
+      JobStationACC: [],
+      JobStationFin: [],
+      JigBoard: [],
+    };
+    for (const u of activePicUsers) {
+      if (u.defaultSection && map[u.defaultSection]) {
+        map[u.defaultSection].push(u);
+      }
+    }
+    return map;
+  }, [activePicUsers]);
+
+  const generalPicUsers = useMemo(
+    () => activePicUsers.filter((u) => !u.defaultSection),
+    [activePicUsers]
+  );
+
   const savedSet = useMemo(
     () => new Set<EngSectionId>(ticket.affectedSections || []),
     [ticket.affectedSections]
   );
 
   const isDirty = useMemo(() => {
-    const sectionsChanged =
-      selected.length !== savedSet.size || selected.some((s) => !savedSet.has(s));
-    if (sectionsChanged) return true;
+    const currentSig = serializeAssignments(selected, picAssignments);
+    if (currentSig !== savedSignature) return true;
     if (
       savedSet.size > 0 &&
       Boolean(adminPic.trim()) &&
@@ -121,7 +189,7 @@ export function SectionFilterSelector({
       return true;
     }
     return false;
-  }, [selected, savedSet, adminPic]);
+  }, [selected, picAssignments, savedSignature, savedSet.size, adminPic]);
 
   const monitoringStatus = computeAdminMonitoringStatus(ticket);
 
@@ -140,12 +208,36 @@ export function SectionFilterSelector({
     );
   };
 
+  const handleSelectSectionPic = (sectionId: EngSectionId, rawValue: string) => {
+    if (submitting) return;
+    if (!rawValue) {
+      setPicAssignments((prev) => ({ ...prev, [sectionId]: null }));
+      return;
+    }
+
+    const matchedUser = activePicUsers.find((u) => u.id === rawValue);
+    if (matchedUser) {
+      setPicAssignments((prev) => ({
+        ...prev,
+        [sectionId]: {
+          picUserId: matchedUser.id,
+          picName: matchedUser.name,
+        },
+      }));
+      setSelected((prev) => (prev.includes(sectionId) ? prev : [...prev, sectionId]));
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || !isDirty) return;
     const orderedSelection = ENG_SECTION_IDS.filter((id) => selected.includes(id));
     const cleanPic = adminPic.trim() || 'Admin ENG';
-    await onSaveSections(ticket, orderedSelection, cleanPic);
+    const nextAssignments: SectionPicAssignmentMap = {};
+    for (const secId of orderedSelection) {
+      nextAssignments[secId] = picAssignments[secId] ?? null;
+    }
+    await onSaveSections(ticket, orderedSelection, cleanPic, nextAssignments);
     initialAdminPicRef.current = cleanPic;
   };
 
@@ -202,7 +294,7 @@ export function SectionFilterSelector({
       {/* Quick-Triage Preset Strip */}
       <div className="px-4 py-2 bg-white border-b border-[#E2E8F0] flex items-center justify-between gap-2 flex-wrap">
         <span className="text-[0.7rem] font-semibold text-[#64748B]">
-          Pilih cepat:
+          Pilih cepat (opsional tentukan PIC spesifik per section):
         </span>
         <div className="flex items-center gap-1.5 flex-wrap">
           <button
@@ -249,7 +341,10 @@ export function SectionFilterSelector({
             <button
               type="button"
               disabled={submitting}
-              onClick={() => setSelected([])}
+              onClick={() => {
+                setSelected([]);
+                setPicAssignments({});
+              }}
               className="px-2 py-1 text-[0.7rem] font-semibold text-[#DC2626] bg-white hover:bg-red-50 border border-red-200 rounded-md cursor-pointer whitespace-nowrap transition-colors disabled:opacity-50"
             >
               Kosongkan
@@ -265,14 +360,17 @@ export function SectionFilterSelector({
             <thead>
               <tr className="bg-[#0B162C] text-white text-[0.68rem] font-extrabold uppercase tracking-wider">
                 <th className="py-2.5 px-3 w-10 text-center border-r border-white/10">No</th>
-                <th className="py-2.5 px-3.5 w-[185px] border-r border-white/10">Section ENG</th>
+                <th className="py-2.5 px-3.5 w-[170px] border-r border-white/10">Section ENG</th>
+                <th className="py-2.5 px-3 w-[195px] border-r border-white/10">
+                  Target PIC (Opsional)
+                </th>
                 <th className="py-2.5 px-3.5 border-r border-white/10">
                   Laporan Remarks &amp; Tindakan PIC ENG
                 </th>
-                <th className="py-2.5 px-3 w-[110px] text-center border-r border-white/10">
+                <th className="py-2.5 px-3 w-[105px] text-center border-r border-white/10">
                   Status
                 </th>
-                <th className="py-2.5 px-3 w-[72px] text-center">Pilih</th>
+                <th className="py-2.5 px-3 w-[68px] text-center">Pilih</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
@@ -281,6 +379,16 @@ export function SectionFilterSelector({
                 const isChecked = selected.includes(secId);
                 const wasSaved = savedSet.has(secId);
                 const savedState = wasSaved ? ticket.sectionStates?.[secId] : undefined;
+                const currentAssigned = picAssignments[secId] || null;
+                const sectionPics = picUsersBySection[secId] || [];
+                const hasAssignedUserInList = currentAssigned?.picUserId
+                  ? sectionPics.some((u) => u.id === currentAssigned.picUserId) ||
+                    generalPicUsers.some((u) => u.id === currentAssigned.picUserId)
+                  : false;
+                const selectValue = currentAssigned?.picUserId
+                  ? currentAssigned.picUserId
+                  : '';
+
                 const evidenceSrc =
                   savedState?.hasEvidence && savedState.evidencePhotoId && photoCache
                     ? photoCache[savedState.evidencePhotoId]
@@ -321,17 +429,17 @@ export function SectionFilterSelector({
                       isChecked
                         ? savedState?.status === 'close'
                           ? 'bg-emerald-50/30 hover:bg-emerald-50/55'
-                          : 'bg-[#F0F6FF]/70 hover:bg-[#E6F0FF]/80'
+                          : 'bg-[#EFF6FF] hover:bg-blue-100/60'
                         : 'bg-white hover:bg-[#F8FAFD]'
                     } ${submitting ? 'opacity-65 pointer-events-none' : ''}`}
                   >
                     {/* No */}
-                    <td className="py-2.5 px-3 text-center font-mono-tabular text-xs font-bold text-[#64748B] align-top border-r border-[#EDF2F7]">
+                    <td className="py-2.5 px-3 text-center font-mono-tabular text-xs font-bold text-[#64748B] align-top border-r border-[#D8E2F0]">
                       {index + 1}
                     </td>
 
                     {/* Section ENG */}
-                    <td className="py-2.5 px-3.5 align-top border-r border-[#EDF2F7]">
+                    <td className="py-2.5 px-3.5 align-top border-r border-[#D8E2F0]">
                       <div className="flex items-start gap-2">
                         <span
                           className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
@@ -353,21 +461,88 @@ export function SectionFilterSelector({
                             {meta.label}
                           </div>
                           <div className="text-[0.68rem] text-[#64748B] leading-tight mt-0.5">
-                            {meta.shortTag}
+                            {meta.shortTag} · {sectionPics.length} PIC
                           </div>
                         </div>
                       </div>
                     </td>
 
+                    {/* Optional Specific PIC Dropdown per Section */}
+                    <td
+                      className="py-2.5 px-3 align-top border-r border-[#D8E2F0]"
+                      onClick={(ev) => ev.stopPropagation()}
+                    >
+                      <select
+                        aria-label={`Pilih PIC spesifik untuk ${meta.label}`}
+                        disabled={submitting}
+                        value={selectValue}
+                        onChange={(ev) => handleSelectSectionPic(secId, ev.target.value)}
+                        className={`w-full px-2 py-1.5 text-[0.72rem] font-semibold rounded-lg border transition-colors focus:outline-none focus:border-[#1D6BFF] cursor-pointer ${
+                          currentAssigned?.picName
+                            ? 'bg-[#EFF6FF] border-blue-300 text-[#0B162C]'
+                            : 'bg-white border-[#D8E2F0] text-[#3B4B68]'
+                        }`}
+                      >
+                        <option value="">
+                          {sectionPics.length > 0
+                            ? `Semua PIC ${meta.shortTag}`
+                            : generalPicUsers.length > 0
+                              ? 'Semua PIC (Umum)'
+                              : 'Belum ada PIC terdaftar'}
+                        </option>
+
+                        {currentAssigned?.picName && !hasAssignedUserInList && (
+                          <option value={currentAssigned.picUserId || '__legacy__'}>
+                            {currentAssigned.picName} (Tersimpan)
+                          </option>
+                        )}
+
+                        {sectionPics.length > 0 && (
+                          <optgroup label={`PIC Section ${meta.label}`}>
+                            {sectionPics.map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.name}
+                                {u.userCode ? ` (${u.userCode})` : ''}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+
+                        {generalPicUsers.length > 0 && (
+                          <optgroup label="PIC Umum / Lintas Section">
+                            {generalPicUsers.map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.name}
+                                {u.userCode ? ` (${u.userCode})` : ''}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                      {currentAssigned?.picName && (
+                        <div className="mt-1 inline-flex items-center gap-1 text-[0.65rem] font-bold text-[#1D6BFF]">
+                          <UserCheck className="w-3 h-3 shrink-0" />
+                          <span className="truncate">Target: {currentAssigned.picName}</span>
+                        </div>
+                      )}
+                    </td>
+
                     {/* Wide Middle Column: PIC ENG Remarks & Report Details */}
-                    <td className="py-2.5 px-3.5 align-top border-r border-[#EDF2F7]">
+                    <td className="py-2.5 px-3.5 align-top border-r border-[#D8E2F0]">
                       {wasSaved && savedState ? (
                         <div className="space-y-1.5">
                           <div className="flex items-center gap-2 flex-wrap text-[0.7rem]">
                             <span className="inline-flex items-center gap-1 font-bold text-[#0B162C]">
                               <User className="w-3 h-3 text-[#1D6BFF] shrink-0" />
-                              <span>{savedState.picName || 'Belum ada PIC'}</span>
+                              <span>{savedState.picName || 'Belum dikerjakan PIC'}</span>
                             </span>
+                            {savedState.assignedPicName &&
+                              savedState.assignedPicName !== savedState.picName && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-blue-200 bg-blue-50 text-[0.64rem] font-bold text-blue-700">
+                                  <UserCheck className="w-2.5 h-2.5 shrink-0" />
+                                  Ditugaskan: {savedState.assignedPicName}
+                                </span>
+                              )}
                             {(savedState.closedAtMs || savedState.updatedAtMs) && (
                               <span className="font-mono-tabular text-[0.68rem] text-[#64748B]">
                                 ·{' '}
@@ -393,11 +568,11 @@ export function SectionFilterSelector({
                           )}
 
                           {savedState.note ? (
-                            <p className="text-xs text-[#1E293B] whitespace-pre-wrap break-words leading-relaxed">
+                            <p className="text-xs text-[#334155] whitespace-pre-wrap break-words leading-relaxed">
                               {savedState.note}
                             </p>
                           ) : (
-                            <p className="text-[0.72rem] italic text-[#94A3B8]">
+                            <p className="text-[0.72rem] italic text-[#64748B]">
                               {savedState.status === 'close'
                                 ? 'Section ditutup tanpa remarks tambahan.'
                                 : 'Menunggu input laporan remarks dari PIC ENG.'}
@@ -434,15 +609,17 @@ export function SectionFilterSelector({
                         </div>
                       ) : isChecked ? (
                         <p className="text-xs italic text-[#1D6BFF]">
-                          Dipilih — akan masuk ke antrean PIC ENG {meta.label} setelah disimpan.
+                          Dipilih — akan masuk ke antrean PIC ENG {meta.label}
+                          {currentAssigned?.picName ? ` (Target PIC: ${currentAssigned.picName})` : ''}{' '}
+                          setelah disimpan.
                         </p>
                       ) : (
-                        <span className="text-xs text-[#94A3B8]">—</span>
+                        <span className="text-xs text-[#64748B]">—</span>
                       )}
                     </td>
 
                     {/* Status Column */}
-                    <td className="py-2.5 px-3 text-center align-top border-r border-[#EDF2F7]">
+                    <td className="py-2.5 px-3 text-center align-top border-r border-[#D8E2F0]">
                       {statusBadge ? (
                         <span
                           className={`inline-flex items-center justify-center gap-1 px-2 py-0.5 text-[0.66rem] font-extrabold uppercase tracking-wider rounded-md border ${statusBadge.cls}`}
@@ -451,7 +628,7 @@ export function SectionFilterSelector({
                           <span>{statusBadge.label}</span>
                         </span>
                       ) : (
-                        <span className="text-xs font-medium text-[#CBD5E1]">—</span>
+                        <span className="text-xs font-medium text-[#64748B]">—</span>
                       )}
                     </td>
 

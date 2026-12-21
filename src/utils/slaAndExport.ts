@@ -277,8 +277,8 @@ export function sortTicketsByMode(
 function escapeCsvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return '';
   let str = String(value);
-  // Prevent CSV formula injection in spreadsheet apps without altering normal numeric or ASSY-01 codes
-  if (/^[=+@\t\r]/.test(str)) {
+  // Prevent CSV formula injection in spreadsheet apps without altering plain negative numbers
+  if (/^[=+@\t\r]|^-(?![0-9]+(\.[0-9]+)?$)/.test(str)) {
     str = `'${str}`;
   }
   if (/[",\n\r]/.test(str)) {

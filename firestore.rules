@@ -63,7 +63,7 @@ service cloud.firestore {
           keys.hasOnly(['code', 'workspaceId', 'role', 'workspaceName', 'prodDept', 'picUserId', 'actorCode', 'createdAt']) &&
           data.code == code && isValidPin(data.code) &&
           isValidWorkspaceId(data.workspaceId) &&
-          data.role in ['produksi', 'engineering', 'pic_eng'] &&
+          data.role in ['produksi', 'engineering', 'pic_eng', 'manager'] &&
           data.workspaceName is string && data.workspaceName.size() >= 1 && data.workspaceName.size() <= 80 &&
           pDept in ['', 'PP', 'HA', 'VCFP', 'Proto', 'HE-DOM'] &&
           picUid is string && picUid.size() <= 128 &&
@@ -75,7 +75,8 @@ service cloud.firestore {
         let wsAfter = getAfter(/databases/$(database)/documents/workspaces/$(data.workspaceId)).data;
         return (data.role == 'produksi' && isCustomerPin(wsAfter, code)) ||
           (data.role == 'engineering' && wsAfter.engCode == code) ||
-          (data.role == 'pic_eng' && wsAfter.get('picEngCode', '') == code);
+          (data.role == 'pic_eng' && wsAfter.get('picEngCode', '') == code) ||
+          (data.role == 'manager' && wsAfter.get('managerCode', '') == code);
       }
 
       allow get: if isValidPin(code);
@@ -121,13 +122,14 @@ service cloud.firestore {
       function isValidWorkspace(data) {
         let keys = data.keys();
         let picCode = data.get('picEngCode', '');
+        let mgrCode = data.get('managerCode', '');
         let ppCode = data.get('prodCodePP', '');
         let haCode = data.get('prodCodeHA', '');
         let vcfpCode = data.get('prodCodeVCFP', '');
         let protoCode = data.get('prodCodeProto', '');
         let hedomCode = data.get('prodCodeHEDOM', '');
         return keys.hasAll(['id', 'name', 'prodCode', 'engCode', 'createdAt']) &&
-          keys.hasOnly(['id', 'name', 'prodCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM', 'engCode', 'picEngCode', 'createdAt']) &&
+          keys.hasOnly(['id', 'name', 'prodCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM', 'engCode', 'picEngCode', 'managerCode', 'createdAt']) &&
           data.id == workspaceId && isValidWorkspaceId(data.id) &&
           data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
           isValidPin(data.prodCode) &&
@@ -138,24 +140,28 @@ service cloud.firestore {
             (isValidPin(picCode) && picCode != data.prodCode && picCode != data.engCode)
           ) &&
           (
+            mgrCode == '' ||
+            (isValidPin(mgrCode) && mgrCode != data.prodCode && mgrCode != data.engCode && mgrCode != picCode)
+          ) &&
+          (
             ppCode == '' ||
-            (isValidPin(ppCode) && ppCode != data.engCode && ppCode != picCode)
+            (isValidPin(ppCode) && ppCode != data.engCode && ppCode != picCode && ppCode != mgrCode)
           ) &&
           (
             haCode == '' ||
-            (isValidPin(haCode) && haCode != data.engCode && haCode != picCode)
+            (isValidPin(haCode) && haCode != data.engCode && haCode != picCode && haCode != mgrCode)
           ) &&
           (
             vcfpCode == '' ||
-            (isValidPin(vcfpCode) && vcfpCode != data.engCode && vcfpCode != picCode)
+            (isValidPin(vcfpCode) && vcfpCode != data.engCode && vcfpCode != picCode && vcfpCode != mgrCode)
           ) &&
           (
             protoCode == '' ||
-            (isValidPin(protoCode) && protoCode != data.engCode && protoCode != picCode)
+            (isValidPin(protoCode) && protoCode != data.engCode && protoCode != picCode && protoCode != mgrCode)
           ) &&
           (
             hedomCode == '' ||
-            (isValidPin(hedomCode) && hedomCode != data.engCode && hedomCode != picCode)
+            (isValidPin(hedomCode) && hedomCode != data.engCode && hedomCode != picCode && hedomCode != mgrCode)
           ) &&
           data.createdAt is timestamp;
       }
@@ -174,11 +180,12 @@ service cloud.firestore {
       allow create: if isValidWorkspaceId(workspaceId) &&
         isValidWorkspace(request.resource.data) &&
         request.resource.data.createdAt == request.time;
-      // Allow one-time initialization of picEngCode & per-department Customer PINs without overwriting existing PINs
+      // Allow one-time initialization of picEngCode, managerCode & per-department Customer PINs without overwriting existing PINs
       allow update: if isValidWorkspaceId(workspaceId) &&
         isValidWorkspace(request.resource.data) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['picEngCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['picEngCode', 'managerCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM']) &&
         canOneTimeBackfillPin('picEngCode') &&
+        canOneTimeBackfillPin('managerCode') &&
         canOneTimeBackfillPin('prodCodePP') &&
         canOneTimeBackfillPin('prodCodeHA') &&
         canOneTimeBackfillPin('prodCodeVCFP') &&
@@ -195,7 +202,7 @@ service cloud.firestore {
             data.uid == memberUid && isValidId(data.uid) &&
             data.workspaceId == workspaceId && isValidWorkspaceId(data.workspaceId) &&
             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
-            data.activeRole in ['produksi', 'engineering', 'pic_eng'] &&
+            data.activeRole in ['produksi', 'engineering', 'pic_eng', 'manager'] &&
             isValidPin(data.actorCode) &&
             data.joinedAt is timestamp &&
             data.updatedAt is timestamp;
@@ -205,7 +212,8 @@ service cloud.firestore {
           let ws = getWorkspaceData(workspaceId);
           return (data.activeRole == 'produksi' && isCustomerPin(ws, data.actorCode)) ||
             (data.activeRole == 'engineering' && ws.engCode == data.actorCode) ||
-            (data.activeRole == 'pic_eng' && ws.get('picEngCode', '') == data.actorCode);
+            (data.activeRole == 'pic_eng' && ws.get('picEngCode', '') == data.actorCode) ||
+            (data.activeRole == 'manager' && ws.get('managerCode', '') == data.actorCode);
         }
 
         allow get: if isValidWorkspaceId(workspaceId) && isValidId(memberUid);

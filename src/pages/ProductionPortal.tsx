@@ -8,6 +8,7 @@ import {
   FileEdit,
   Inbox,
   Keyboard,
+  Layers,
   LayoutGrid,
   LogOut,
   Mail,
@@ -17,9 +18,12 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { FALLBACK_TAG, PROD_DEPT_META } from '../utils/ngflow';
+import { FALLBACK_TAG, normalizeAssyKey, PROD_DEPT_META } from '../utils/ngflow';
+import { loadSlaConfig } from '../utils/slaAndExport';
 import endocWordmarkImg from '../assets/endoc-wordmark.png';
 import { DesktopNotificationPermission } from '../utils/desktopNotifications';
+import { AppTheme } from '../utils/theme';
+import { AdminSectionMonitoringView } from '../components/AdminSectionMonitoringView';
 import { FilterDropdown } from '../components/FilterDropdown';
 import { GeneralSearchBar } from '../components/GeneralSearchBar';
 import { InlineComposePanel, InlineComposePanelHandle } from '../components/InlineComposePanel';
@@ -28,6 +32,7 @@ import { MailSidebarList } from '../components/MailSidebarList';
 import { MailThreadView } from '../components/MailThreadView';
 import { PhaseGridBoardView } from '../components/PhaseGridBoardView';
 import { ReportNgEdgeDock } from '../components/ReportNgEdgeDock';
+import { ThemeSwitcher } from '../components/ThemeSwitcher';
 import {
   ActiveView,
   DateRangeFilter,
@@ -35,6 +40,7 @@ import {
   MailFolder,
   ProdDept,
   QueueStatusFilter,
+  SlaConfig,
   ThreadMessage,
   Ticket,
   TicketPriority,
@@ -52,6 +58,7 @@ interface ProductionPortalProps {
   activeView: ActiveView;
   activeFolder: MailFolder;
   nowMs: number;
+  slaConfig?: SlaConfig;
   loading: boolean;
   syncError: string | null;
   inboxTotalCount: number;
@@ -150,6 +157,8 @@ interface ProductionPortalProps {
   notificationPermission: DesktopNotificationPermission;
   desktopNotifEnabled: boolean;
   onToggleDesktopNotification: () => void;
+  theme: AppTheme;
+  onChangeTheme: (theme: AppTheme) => void;
   onEnsurePhoto: (photoId: string) => void;
   onZoomImage: (src: string, caption: string) => void;
   onShowToast: (message: string, type?: ToastType) => void;
@@ -162,6 +171,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
     activeView,
     activeFolder,
     nowMs,
+    slaConfig,
     loading,
     syncError,
     inboxTotalCount,
@@ -224,6 +234,8 @@ export function ProductionPortal(props: ProductionPortalProps) {
     notificationPermission,
     desktopNotifEnabled,
     onToggleDesktopNotification,
+    theme,
+    onChangeTheme,
     onEnsurePhoto,
     onZoomImage,
     onShowToast,
@@ -324,6 +336,21 @@ export function ProductionPortal(props: ProductionPortalProps) {
       : 'ALL';
   }, [selectedTagFilter, availableGridTags]);
 
+  const customerMonitoredAssyCount = useMemo(() => {
+    const keys = new Set<string>();
+    existingTickets.forEach((t) => {
+      if (!t.isDeleted && t.prodDept === activeProdDept) {
+        keys.add(normalizeAssyKey(t.assyNo) || t.id);
+      }
+    });
+    return keys.size;
+  }, [existingTickets, activeProdDept]);
+
+  const effectiveSlaConfig = useMemo(
+    () => slaConfig || loadSlaConfig(workspace?.id || ''),
+    [slaConfig, workspace?.id]
+  );
+
   const [composeDrawerMounted, setComposeDrawerMounted] = useState(composeOpen);
   const [composeDrawerVisible, setComposeDrawerVisible] = useState(composeOpen);
   const drawerCloseTimerRef = useRef<number | null>(null);
@@ -385,7 +412,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
   return (
     <div
       className={`${
-        activeView === 'grid' ? 'lg:h-screen lg:overflow-hidden ' : ''
+        activeView === 'grid' || activeView === 'monitoring' ? 'lg:h-screen lg:overflow-hidden ' : ''
       }min-h-screen app-canvas flex flex-col`}
     >
       {/* ENDOC HEADER */}
@@ -465,6 +492,26 @@ export function ProductionPortal(props: ProductionPortalProps) {
                 {existingTickets.length}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                guardComposeThen(() => {
+                  onChangeView('monitoring');
+                })
+              }
+              className={`relative h-full px-2 sm:px-1 text-xs sm:text-[0.8125rem] font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+                activeView === 'monitoring'
+                  ? 'border-[#EA580C] text-[#0B162C]'
+                  : 'border-transparent text-[#64748B] hover:text-[#0B162C]'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0 opacity-80" />
+              <span>Monitoring</span>
+              <span className="hidden sm:inline font-mono-tabular text-[0.7rem] text-[#64748B]">
+                {customerMonitoredAssyCount}
+              </span>
+            </button>
           </nav>
 
           {/* Zone 3: Search Modal + Report NG CTA + Utilities */}
@@ -491,6 +538,8 @@ export function ProductionPortal(props: ProductionPortalProps) {
               <Plus className="w-3.5 h-3.5 shrink-0" />
               <span>Report NG</span>
             </button>
+
+            <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
 
             {notificationPermission !== 'unsupported' && (
               <button
@@ -566,6 +615,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
       )}
 
       {/* WORKSPACE TOOLBAR (Folder Tabs + Compact Filters) */}
+      {activeView !== 'monitoring' && (
       <div className="glass-subbar shrink-0">
         <div className="w-full px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 flex-wrap">
           {activeView === 'mail' ? (
@@ -740,11 +790,12 @@ export function ProductionPortal(props: ProductionPortalProps) {
               </div>
             </div>
           </div>
+      )}
 
           {/* MAIN CONTENT AREA */}
           <main
             className={`w-full pl-4 sm:pl-6 py-4 flex-1 min-h-0 flex flex-col gap-3 ${
-              activeView === 'grid' ? 'lg:overflow-hidden ' : ''
+              activeView === 'grid' || activeView === 'monitoring' ? 'lg:overflow-hidden ' : ''
             }${
               !loading && !composeOpen && !activeThreadTicket
                 ? 'pr-16 sm:pr-[78px]'
@@ -752,7 +803,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
             }`}
           >
             {/* FULL-WIDTH GOOGLE-STYLE GENERAL SEARCH BAR DIRECTLY ABOVE CARD CONTAINER */}
-            {(activeView === 'grid' || activeFolder !== 'drafts') && (
+            {activeView !== 'monitoring' && (activeView === 'grid' || activeFolder !== 'drafts') && (
               <GeneralSearchBar
                 ref={globalSearchRef}
                 value={globalWorkspaceQuery}
@@ -840,6 +891,22 @@ export function ProductionPortal(props: ProductionPortalProps) {
                   </section>
                 )}
               </div>
+            ) : activeView === 'monitoring' ? (
+              <AdminSectionMonitoringView
+                readOnly
+                customerDept={activeProdDept}
+                tickets={existingTickets}
+                defaultAdminPic={defaultProdPic}
+                photoCache={photoCache}
+                submitting={submitting}
+                nowMs={nowMs}
+                slaConfig={effectiveSlaConfig}
+                workspaceName={workspace?.name}
+                onShowToast={onShowToast}
+                onEnsurePhoto={onEnsurePhoto}
+                onZoomImage={onZoomImage}
+                onOpenTicketThread={(ticketId) => guardComposeThen(() => onOpenTicket(ticketId))}
+              />
             ) : (
               <PhaseGridBoardView
                 workspaceId={workspace?.id || existingTickets[0]?.workspaceId || ''}
@@ -861,8 +928,11 @@ export function ProductionPortal(props: ProductionPortalProps) {
             )}
           </main>
 
-          {/* FLOATING THREAD DETAIL MODAL (WHEN OPENING A MESSAGE IN MODE GRID) */}
-          {!loading && activeView === 'grid' && activeThreadTicket && !composeOpen && (
+          {/* FLOATING THREAD DETAIL MODAL (WHEN OPENING A MESSAGE IN MODE GRID OR MONITORING) */}
+          {!loading &&
+            (activeView === 'grid' || activeView === 'monitoring') &&
+            activeThreadTicket &&
+            !composeOpen && (
             <div
               className="fixed inset-0 z-60 bg-[#0B162C]/55 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-5"
               role="dialog"

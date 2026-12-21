@@ -1,4 +1,4 @@
-export type Role = 'produksi' | 'engineering' | 'pic_eng';
+export type Role = 'produksi' | 'engineering' | 'pic_eng' | 'manager';
 
 export type ThreadParticipantRole = 'produksi' | 'engineering';
 
@@ -42,6 +42,8 @@ export interface SectionTaskState {
   status: SectionTaskStatus;
   picName: string;
   picUserId?: string;
+  assignedPicName?: string;
+  assignedPicUserId?: string;
   note: string;
   pendingReason: string;
   hasEvidence: boolean;
@@ -49,6 +51,10 @@ export interface SectionTaskState {
   updatedAtMs: number;
   closedAtMs: number | null;
 }
+
+export type SectionPicAssignmentMap = Partial<
+  Record<EngSectionId, { picUserId: string; picName: string } | null>
+>;
 
 export interface PicEngUser {
   id: string;
@@ -73,6 +79,7 @@ export interface Workspace {
   prodCodeHEDOM?: string;
   engCode: string;
   picEngCode: string;
+  managerCode?: string;
   createdAtMs: number;
 }
 

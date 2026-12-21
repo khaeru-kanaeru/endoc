@@ -73,7 +73,7 @@ interface PicEngPerformanceSectionProps {
   nowMs: number;
   dateRangeFilter: DateRangeFilter;
   onDateRangeFilterChange: (range: DateRangeFilter) => void;
-  onOpenTicket: (ticketId: string) => void;
+  onOpenTicket?: (ticketId: string) => void;
 }
 
 function formatDurationMs(ms: number | null): string {
@@ -1126,17 +1126,19 @@ export function PicEngPerformanceSection({
                           )}
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedMpKey(null);
-                            onOpenTicket(item.ticket.id);
-                          }}
-                          className="px-2.5 py-1 text-xs font-semibold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md hover:bg-[#1D6BFF] hover:text-white cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap"
-                        >
-                          <span>Buka Pesan</span>
-                          <ArrowUpRight className="w-3 h-3" />
-                        </button>
+                        {onOpenTicket && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedMpKey(null);
+                              onOpenTicket(item.ticket.id);
+                            }}
+                            className="px-2.5 py-1 text-xs font-semibold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md hover:bg-[#1D6BFF] hover:text-white cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                          >
+                            <span>Buka Pesan</span>
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

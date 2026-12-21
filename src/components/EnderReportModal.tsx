@@ -287,7 +287,7 @@ export function EnderReportModal({
 
         {/* DOCUMENT SHEET PREVIEW AREA */}
         <div className="flex-1 overflow-y-auto p-3 sm:p-6">
-          <div className="max-w-[920px] mx-auto bg-white border border-[#64748B] shadow-lg p-5 sm:p-8 space-y-5 text-[#0F172A]">
+          <div className="ender-paper-sheet max-w-[920px] mx-auto bg-white border border-[#64748B] shadow-lg p-5 sm:p-8 space-y-5 text-[#0F172A]">
             {/* CONTROLLED JAPANESE QUALITY HEADER GRID */}
             <div className="border-2 border-[#0F172A] grid grid-cols-1 md:grid-cols-12">
               <div className="md:col-span-8 border-b md:border-b-0 md:border-r border-[#0F172A] flex flex-col justify-between">

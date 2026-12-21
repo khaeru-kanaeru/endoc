@@ -11,11 +11,17 @@ export function ShortcutsModal({ open, role, onClose }: ShortcutsModalProps) {
   if (!open) return null;
 
   const roleLabel =
-    role === 'engineering' ? 'Admin ENG' : role === 'pic_eng' ? 'PIC ENG' : 'Customer';
+    role === 'engineering'
+      ? 'Admin ENG'
+      : role === 'pic_eng'
+        ? 'PIC ENG'
+        : role === 'manager'
+          ? 'Manager'
+          : 'Customer';
 
   const shortcuts = [
-    { key: 'Alt + X', desc: 'Pindah cepat Portal Customer (PP/HA/VCFP/Proto/HE-DOM) ↔ Admin ENG ↔ PIC ENG (Mode Demo)' },
-    ...(role !== 'pic_eng'
+    { key: 'Alt + X', desc: 'Pindah cepat Portal Customer ↔ Admin ENG ↔ PIC ENG ↔ Manager (Mode Demo)' },
+    ...(role !== 'pic_eng' && role !== 'manager'
       ? [
           {
             key: 'Ctrl + K',
@@ -31,16 +37,22 @@ export function ShortcutsModal({ open, role, onClose }: ShortcutsModalProps) {
         ]
       : []),
     { key: 'Esc', desc: 'Tutup pesan yang sedang dibuka, modal, atau preview foto' },
-    {
-      key: 'Ctrl + V',
-      desc:
-        role === 'produksi'
-          ? 'Tempel screenshot foto bukti pada form input / klarifikasi'
-          : role === 'pic_eng'
-            ? 'Tempel screenshot foto evidence penyelesaian pada modal section'
-            : 'Tempel screenshot foto standar pada form validasi Engineering',
-    },
-    { key: 'Alt + Delete', desc: 'Hapus seluruh data contoh dari ruang kerja' },
+    ...(role !== 'manager'
+      ? [
+          {
+            key: 'Ctrl + V',
+            desc:
+              role === 'produksi'
+                ? 'Tempel screenshot foto bukti pada form input / klarifikasi'
+                : role === 'pic_eng'
+                  ? 'Tempel screenshot foto evidence penyelesaian pada modal section'
+                  : 'Tempel screenshot foto standar pada form validasi Engineering',
+          },
+        ]
+      : []),
+    ...(role !== 'manager'
+      ? [{ key: 'Alt + Delete', desc: 'Hapus seluruh data contoh dari ruang kerja' }]
+      : []),
     { key: '?', desc: 'Tampilkan atau tutup panduan pintasan keyboard' },
   ];
 

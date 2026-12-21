@@ -35,6 +35,7 @@ import {
 } from '../utils/slaAndExport';
 import endocWordmarkImg from '../assets/endoc-wordmark.png';
 import { DesktopNotificationPermission } from '../utils/desktopNotifications';
+import { AppTheme } from '../utils/theme';
 import { AdminPicUsersView } from '../components/AdminPicUsersView';
 import { AdminSectionMonitoringView } from '../components/AdminSectionMonitoringView';
 import { EnderReportModal } from '../components/EnderReportModal';
@@ -46,6 +47,7 @@ import { MailSidebarList } from '../components/MailSidebarList';
 import { MailThreadView } from '../components/MailThreadView';
 import { PhaseGridBoardView } from '../components/PhaseGridBoardView';
 import { SlaConfigModal } from '../components/SlaConfigModal';
+import { ThemeSwitcher } from '../components/ThemeSwitcher';
 import {
   ActiveView,
   DateRangeFilter,
@@ -55,6 +57,7 @@ import {
   PROD_DEPTS,
   ProdDept,
   QueueStatusFilter,
+  SectionPicAssignmentMap,
   SlaConfig,
   ThreadMessage,
   Ticket,
@@ -111,7 +114,8 @@ interface EngineeringPortalProps {
   onSaveAffectedSections: (
     ticket: Ticket,
     selectedSections: EngSectionId[],
-    adminPicName: string
+    adminPicName: string,
+    sectionPicAssignments?: SectionPicAssignmentMap
   ) => Promise<void>;
   onToggleAdminSectionPending: (
     ticket: Ticket,
@@ -138,6 +142,8 @@ interface EngineeringPortalProps {
   notificationPermission: DesktopNotificationPermission;
   desktopNotifEnabled: boolean;
   onToggleDesktopNotification: () => void;
+  theme: AppTheme;
+  onChangeTheme: (theme: AppTheme) => void;
   onEnsurePhoto: (photoId: string) => void;
   onZoomImage: (src: string, caption: string) => void;
   onShowToast: (message: string, type: ToastType) => void;
@@ -220,6 +226,8 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
     notificationPermission,
     desktopNotifEnabled,
     onToggleDesktopNotification,
+    theme,
+    onChangeTheme,
     onEnsurePhoto,
     onZoomImage,
     onShowToast,
@@ -621,6 +629,8 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
               </kbd>
             </button>
 
+            <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
+
             {notificationPermission !== 'unsupported' && (
               <button
                 type="button"
@@ -1008,6 +1018,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                   submitting={submitting}
                   slaConfig={slaConfig}
                   nowMs={nowMs}
+                  picUsers={picUsers}
                   onCloseThread={onCloseThread}
                   onEnsurePhoto={onEnsurePhoto}
                   onZoomImage={onZoomImage}
@@ -1044,6 +1055,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
           <AdminSectionMonitoringView
             tickets={allActiveTickets}
             defaultAdminPic={defaultEngPic}
+            picUsers={picUsers}
             photoCache={photoCache}
             submitting={submitting}
             nowMs={nowMs}

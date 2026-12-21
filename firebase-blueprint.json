@@ -19,7 +19,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["produksi", "engineering", "pic_eng"]
+          "enum": ["produksi", "engineering", "pic_eng", "manager"]
         },
         "workspaceName": {
           "type": "string",
@@ -111,6 +111,12 @@
           "maxLength": 6,
           "pattern": "^[0-9]{6}$"
         },
+        "managerCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -142,7 +148,7 @@
         },
         "activeRole": {
           "type": "string",
-          "enum": ["produksi", "engineering", "pic_eng"]
+          "enum": ["produksi", "engineering", "pic_eng", "manager"]
         },
         "actorCode": {
           "type": "string",

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Eye,
   FileText,
   Layers,
   Search,
@@ -63,6 +64,7 @@ interface EngineeringDashboardViewProps {
   picUsers?: PicEngUser[];
   nowMs: number;
   slaConfig?: SlaConfig;
+  readOnly?: boolean;
   dateRangeFilter: DateRangeFilter;
   prodDeptFilter?: 'all' | ProdDept;
   deptCounts?: Record<ProdDept, number>;
@@ -70,10 +72,10 @@ interface EngineeringDashboardViewProps {
   onDateRangeFilterChange: (range: DateRangeFilter) => void;
   onOpenSlaConfig?: () => void;
   onShowToast?: (message: string, type: ToastType) => void;
-  onOpenTicket: (ticketId: string) => void;
+  onOpenTicket?: (ticketId: string) => void;
   onOpenEnderModal?: (ticket: Ticket) => void;
-  onOpenGlobalSearch: (initialQuery?: string) => void;
-  onBackToMail: () => void;
+  onOpenGlobalSearch?: (initialQuery?: string) => void;
+  onBackToMail?: () => void;
 }
 
 function formatAverageMs(totalMs: number, count: number): string {
@@ -104,6 +106,7 @@ export function EngineeringDashboardView({
   picUsers = [],
   nowMs,
   slaConfig,
+  readOnly = false,
   dateRangeFilter,
   prodDeptFilter = 'all',
   deptCounts,
@@ -478,17 +481,25 @@ export function EngineeringDashboardView({
       {/* CLEAN WORKSPACE HEADER */}
       <div className="flex items-end justify-between gap-4 flex-wrap pb-4 border-b border-[#D8E2F0]">
         <div className="space-y-1 min-w-0">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B162C] leading-tight">
-            {dashboardMode === 'pic_performance' ? (
-              <>
-                Performa <span className="endoc-gradient-text">PIC ENG</span>
-              </>
-            ) : (
-              <>
-                Dashboard <span className="endoc-gradient-text">Problem NG</span>
-              </>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B162C] leading-tight">
+              {dashboardMode === 'pic_performance' ? (
+                <>
+                  Performa <span className="endoc-gradient-text">PIC ENG</span>
+                </>
+              ) : (
+                <>
+                  Dashboard <span className="endoc-gradient-text">Problem NG</span>
+                </>
+              )}
+            </h1>
+            {readOnly && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.62rem] font-extrabold uppercase tracking-wider bg-[#EEF3FA] text-[#3B4B68] border border-[#D8E2F0]">
+                <Eye className="w-3 h-3 shrink-0" />
+                <span>Read-Only</span>
+              </span>
             )}
-          </h1>
+          </div>
           <div className="flex items-center gap-2 text-xs text-[#64748B] flex-wrap">
             <span className="font-semibold text-[#0B162C]">{workspaceName}</span>
             <span aria-hidden="true">·</span>
@@ -579,14 +590,16 @@ export function EngineeringDashboardView({
             <span>Export CSV</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onOpenGlobalSearch('')}
-            className="px-3.5 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-          >
-            <Search className="w-3.5 h-3.5 text-[#1D6BFF]" />
-            <span>Cari Solusi</span>
-          </button>
+          {onOpenGlobalSearch && (
+            <button
+              type="button"
+              onClick={() => onOpenGlobalSearch('')}
+              className="px-3.5 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Search className="w-3.5 h-3.5 text-[#1D6BFF]" />
+              <span>Cari Solusi</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -998,13 +1011,15 @@ export function EngineeringDashboardView({
                         Reset Filter
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={onBackToMail}
-                      className="px-4 py-2 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer transition-colors"
-                    >
-                      Ke Kotak Masuk
-                    </button>
+                    {onBackToMail && (
+                      <button
+                        type="button"
+                        onClick={onBackToMail}
+                        className="px-4 py-2 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer transition-colors"
+                      >
+                        Ke Kotak Masuk
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -1385,8 +1400,13 @@ export function EngineeringDashboardView({
                         return (
                           <tr
                             key={ticket.id}
-                            onClick={() => onOpenTicket(ticket.id)}
-                            className="cursor-pointer transition-colors align-top bg-white hover:bg-[#F4F8FF]"
+                            onClick={() => {
+                              if (onOpenTicket) onOpenTicket(ticket.id);
+                              else if (onOpenEnderModal) onOpenEnderModal(ticket);
+                            }}
+                            className={`${
+                              onOpenTicket || onOpenEnderModal ? 'cursor-pointer hover:bg-[#F4F8FF]' : ''
+                            } transition-colors align-top bg-white`}
                           >
                             <td className="py-3.5 px-4 whitespace-nowrap">
                               <div className="flex items-center gap-1.5 font-mono-tabular">
@@ -1522,17 +1542,19 @@ export function EngineeringDashboardView({
                                     <span>ENDER</span>
                                   </button>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onOpenTicket(ticket.id);
-                                  }}
-                                  className="px-2.5 py-1 text-xs font-semibold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md hover:bg-[#1D6BFF] hover:text-white cursor-pointer inline-flex items-center gap-1 transition-colors"
-                                >
-                                  <span>Buka</span>
-                                  <ArrowUpRight className="w-3 h-3" />
-                                </button>
+                                {onOpenTicket && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onOpenTicket(ticket.id);
+                                    }}
+                                    className="px-2.5 py-1 text-xs font-semibold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md hover:bg-[#1D6BFF] hover:text-white cursor-pointer inline-flex items-center gap-1 transition-colors"
+                                  >
+                                    <span>Buka</span>
+                                    <ArrowUpRight className="w-3 h-3" />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>

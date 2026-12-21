@@ -4,6 +4,7 @@ import {
   DraftItem,
   ENG_SECTION_IDS,
   EngSectionId,
+  PicEngUser,
   PROD_DEPTS,
   ProdDept,
   Role,
@@ -799,6 +800,7 @@ export const DEFAULT_PROD_PROTO_CODE = '102034';
 export const DEFAULT_PROD_HEDOM_CODE = '102035';
 export const DEFAULT_ENG_CODE = '405060';
 export const DEFAULT_PIC_ENG_CODE = '708090';
+export const DEFAULT_MANAGER_CODE = '111111';
 
 export const ENG_SECTION_META: Record<
   EngSectionId,
@@ -889,6 +891,62 @@ export function getTicketSectionState(
   const existing = ticket.sectionStates?.[sectionId];
   if (existing) return existing;
   return createEmptySectionState(ticket.affectedSectionsUpdatedAtMs || ticket.reportedAtMs);
+}
+
+export interface SectionPicAssignmentEvaluation {
+  hasSpecificPic: boolean;
+  assignedPicName: string;
+  assignedPicUserId: string;
+  isAssignedToMe: boolean;
+  isIgnoredForCurrentPic: boolean;
+}
+
+export function getSectionAssignedPicKey(
+  state?: Pick<SectionTaskState, 'assignedPicName' | 'assignedPicUserId'> | null
+): string {
+  if (!state) return '';
+  const uid = (state.assignedPicUserId || '').trim();
+  const nameKey = normalizeMpNameKey(state.assignedPicName || '');
+  if (!uid && !nameKey) return '';
+  return `${uid}|${nameKey}`;
+}
+
+export function evaluateSectionPicAssignment(
+  state?: Pick<SectionTaskState, 'assignedPicName' | 'assignedPicUserId'> | null,
+  loggedInPicUser?: PicEngUser | null
+): SectionPicAssignmentEvaluation {
+  const assignedPicName = (state?.assignedPicName || '').trim();
+  const assignedPicUserId = (state?.assignedPicUserId || '').trim();
+  const hasSpecificPic = Boolean(assignedPicUserId || assignedPicName);
+
+  if (!hasSpecificPic) {
+    return {
+      hasSpecificPic: false,
+      assignedPicName: '',
+      assignedPicUserId: '',
+      isAssignedToMe: false,
+      isIgnoredForCurrentPic: false,
+    };
+  }
+
+  const assignedNameKey = normalizeMpNameKey(assignedPicName);
+  const loggedInNameKey = loggedInPicUser
+    ? loggedInPicUser.nameKey || normalizeMpNameKey(loggedInPicUser.name)
+    : '';
+
+  const isAssignedToMe = Boolean(
+    loggedInPicUser &&
+      ((assignedPicUserId && assignedPicUserId === loggedInPicUser.id) ||
+        (assignedNameKey && loggedInNameKey && assignedNameKey === loggedInNameKey))
+  );
+
+  return {
+    hasSpecificPic: true,
+    assignedPicName,
+    assignedPicUserId,
+    isAssignedToMe,
+    isIgnoredForCurrentPic: !isAssignedToMe,
+  };
 }
 
 export function computeAdminMonitoringStatus(
@@ -1010,6 +1068,7 @@ export function computeAssyGroupMonitoringStatus(
 export function getRoleDisplayLabel(role: Role): string {
   if (role === 'engineering') return 'Admin ENG';
   if (role === 'pic_eng') return 'PIC ENG';
+  if (role === 'manager') return 'Manager';
   return 'Customer';
 }
 

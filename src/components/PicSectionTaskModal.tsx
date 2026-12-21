@@ -6,11 +6,14 @@ import {
   ChevronDown,
   Clock,
   Eye,
+  EyeOff,
+  Lock,
   Paperclip,
   PauseCircle,
   Search,
   ShieldCheck,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
@@ -23,6 +26,7 @@ import {
 import {
   compressImageFile,
   ENG_SECTION_META,
+  evaluateSectionPicAssignment,
   formatCanonicalMpName,
   formatDateTime,
   formatPhaseDateTime,
@@ -110,6 +114,16 @@ export function PicSectionTaskModal({
 
   const hasRegisteredPicUsers = activePicUsers.length > 0;
 
+  const modalAssignmentEval = useMemo(() => {
+    if (!ticket || !sectionId) {
+      return evaluateSectionPicAssignment(null, loggedInPicUser);
+    }
+    return evaluateSectionPicAssignment(getTicketSectionState(ticket, sectionId), loggedInPicUser);
+  }, [ticket, sectionId, loggedInPicUser]);
+
+  const isIgnoredLocked = modalAssignmentEval.isIgnoredForCurrentPic;
+  const isAssignedSpecificallyToMe = modalAssignmentEval.isAssignedToMe;
+
   const hasHydratedPicUserRef = useRef(false);
 
   useEffect(() => {
@@ -119,9 +133,12 @@ export function PicSectionTaskModal({
     }
     const state = getTicketSectionState(ticket, sectionId);
     setPicName(
-      formatCanonicalMpName(loggedInPicUser?.name || state.picName || defaultPicName || '') ||
+      formatCanonicalMpName(
+        loggedInPicUser?.name || state.picName || state.assignedPicName || defaultPicName || ''
+      ) ||
         loggedInPicUser?.name ||
         state.picName ||
+        state.assignedPicName ||
         defaultPicName ||
         ''
     );
@@ -132,12 +149,21 @@ export function PicSectionTaskModal({
       hasHydratedPicUserRef.current = true;
     } else {
       const stateNameKey = normalizeMpNameKey(state.picName);
+      const assignedNameKey = normalizeMpNameKey(state.assignedPicName || '');
       const defaultNameKey = normalizeMpNameKey(defaultPicName);
       const matchedUser =
         (state.picUserId ? activePicUsers.find((u) => u.id === state.picUserId) : undefined) ||
         (stateNameKey
           ? activePicUsers.find(
               (u) => (u.nameKey || normalizeMpNameKey(u.name)) === stateNameKey
+            )
+          : undefined) ||
+        (state.assignedPicUserId
+          ? activePicUsers.find((u) => u.id === state.assignedPicUserId)
+          : undefined) ||
+        (assignedNameKey
+          ? activePicUsers.find(
+              (u) => (u.nameKey || normalizeMpNameKey(u.name)) === assignedNameKey
             )
           : undefined) ||
         (defaultPicUserId ? activePicUsers.find((u) => u.id === defaultPicUserId) : undefined) ||
@@ -181,11 +207,20 @@ export function PicSectionTaskModal({
 
     const state = getTicketSectionState(ticket, sectionId);
     const stateNameKey = normalizeMpNameKey(state.picName);
+    const assignedNameKey = normalizeMpNameKey(state.assignedPicName || '');
     const defaultNameKey = normalizeMpNameKey(defaultPicName);
     const matchedUser =
       (state.picUserId ? activePicUsers.find((u) => u.id === state.picUserId) : undefined) ||
       (stateNameKey
         ? activePicUsers.find((u) => (u.nameKey || normalizeMpNameKey(u.name)) === stateNameKey)
+        : undefined) ||
+      (state.assignedPicUserId
+        ? activePicUsers.find((u) => u.id === state.assignedPicUserId)
+        : undefined) ||
+      (assignedNameKey
+        ? activePicUsers.find(
+            (u) => (u.nameKey || normalizeMpNameKey(u.name)) === assignedNameKey
+          )
         : undefined) ||
       (defaultPicUserId ? activePicUsers.find((u) => u.id === defaultPicUserId) : undefined) ||
       (defaultNameKey
@@ -277,9 +312,9 @@ export function PicSectionTaskModal({
     };
   }, [open, closeConfirmOpen, submitting]);
 
-  // Ctrl+V paste support for evidence photo
+  // Ctrl+V paste support for evidence photo (disabled when ignored/locked)
   useEffect(() => {
-    if (!open) return;
+    if (!open || isIgnoredLocked) return;
     const handlePaste = async (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -306,7 +341,7 @@ export function PicSectionTaskModal({
     };
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [open, onShowToast]);
+  }, [open, isIgnoredLocked, onShowToast]);
 
   if (!open || !ticket || !sectionId) return null;
 
@@ -471,7 +506,7 @@ export function PicSectionTaskModal({
   };
 
   const submitWithStatus = async (targetStatus: 'pending' | 'close') => {
-    if (submitting) return;
+    if (submitting || isIgnoredLocked) return;
     const validated = validateAndPreparePayload(targetStatus);
     if (!validated) {
       setCloseConfirmOpen(false);
@@ -501,7 +536,7 @@ export function PicSectionTaskModal({
   };
 
   const requestCloseConfirmation = () => {
-    if (submitting) return;
+    if (submitting || isIgnoredLocked) return;
     const validated = validateAndPreparePayload('close');
     if (!validated) return;
     setPicDropdownOpen(false);
@@ -510,6 +545,7 @@ export function PicSectionTaskModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isIgnoredLocked) return;
     if (closeConfirmOpen) {
       void submitWithStatus('close');
       return;
@@ -518,7 +554,7 @@ export function PicSectionTaskModal({
   };
 
   const handlePendingButtonClick = () => {
-    if (submitting) return;
+    if (submitting || isIgnoredLocked) return;
     if (!pendingMode) {
       setPendingMode(true);
       window.requestAnimationFrame(() => pendingReasonInputRef.current?.focus());
@@ -566,30 +602,37 @@ export function PicSectionTaskModal({
                 {ticket.assyNo} · {ticket.cctNo}
                 {ticket.wpNo ? ` · ${ticket.wpNo}` : ''}
               </span>
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.68rem] font-extrabold uppercase tracking-wide border ${
-                  currentState.status === 'close'
-                    ? 'bg-emerald-500/25 border-emerald-300/40 text-emerald-100'
-                    : currentState.status === 'pending'
-                      ? 'bg-amber-400/25 border-amber-200/45 text-amber-100'
-                      : 'bg-orange-500/30 border-orange-300/45 text-orange-100'
-                }`}
-              >
-                {currentState.status === 'close' ? (
-                  <CheckCircle2 className="w-3 h-3" />
-                ) : currentState.status === 'pending' ? (
-                  <PauseCircle className="w-3 h-3" />
-                ) : (
-                  <Clock className="w-3 h-3" />
-                )}
-                <span>
-                  {currentState.status === 'close'
-                    ? 'Close'
-                    : currentState.status === 'pending'
-                      ? 'Pending'
-                      : 'Open'}
+              {isIgnoredLocked ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.68rem] font-extrabold uppercase tracking-wide border bg-slate-500/35 border-slate-200/40 text-slate-100">
+                  <EyeOff className="w-3 h-3" />
+                  <span>Ignored · Khusus {modalAssignmentEval.assignedPicName}</span>
                 </span>
-              </span>
+              ) : (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.68rem] font-extrabold uppercase tracking-wide border ${
+                    currentState.status === 'close'
+                      ? 'bg-emerald-500/25 border-emerald-300/40 text-emerald-100'
+                      : currentState.status === 'pending'
+                        ? 'bg-amber-400/25 border-amber-200/45 text-amber-100'
+                        : 'bg-orange-500/30 border-orange-300/45 text-orange-100'
+                  }`}
+                >
+                  {currentState.status === 'close' ? (
+                    <CheckCircle2 className="w-3 h-3" />
+                  ) : currentState.status === 'pending' ? (
+                    <PauseCircle className="w-3 h-3" />
+                  ) : (
+                    <Clock className="w-3 h-3" />
+                  )}
+                  <span>
+                    {currentState.status === 'close'
+                      ? 'Close'
+                      : currentState.status === 'pending'
+                        ? 'Pending'
+                        : 'Open'}
+                  </span>
+                </span>
+              )}
               <span className="font-mono-tabular text-xs font-bold uppercase text-white/85">
                 · {pMeta.shortLabel}
               </span>
@@ -700,8 +743,122 @@ export function PicSectionTaskModal({
               )}
             </div>
 
-            {/* RIGHT: WORKFLOW ORDER -> 1. LAPORAN -> 2. USER PIC -> 3. EVIDENCE -> (4. PENDING REASON) */}
+            {/* RIGHT: IGNORED READ-ONLY LOCK OR EDITABLE WORKFLOW */}
+            {isIgnoredLocked ? (
+              <div className="p-4 sm:p-5 space-y-4 bg-white flex flex-col">
+                <div className="p-4 rounded-xl bg-[#F8FAFD] border border-[#CBD5E1] space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#0B162C]">
+                    <Lock className="w-4 h-4 text-[#64748B] shrink-0" />
+                    <span>Status Ignored — Tugas Khusus PIC Terpilih</span>
+                  </div>
+                  <p className="text-xs text-[#3B4B68] leading-relaxed">
+                    Problem ini ditugaskan secara spesifik oleh Admin ENG kepada{' '}
+                    <strong className="text-[#0B162C]">
+                      {modalAssignmentEval.assignedPicName}
+                    </strong>
+                    . Notifikasi dan aksi pengerjaan (Pending / Close Section) hanya aktif pada
+                    lisensi login PIC tersebut.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-white border border-[#D8E2F0] space-y-3 text-xs flex-1">
+                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#E6EDF7] flex-wrap">
+                    <span className="font-bold text-[#64748B]">Progres Aktual PIC Terpilih</span>
+                    <span
+                      className={`font-extrabold uppercase tracking-wider ${
+                        currentState.status === 'close'
+                          ? 'text-[#059669]'
+                          : currentState.status === 'pending'
+                            ? 'text-[#D97706]'
+                            : 'text-[#EA580C]'
+                      }`}
+                    >
+                      {currentState.status === 'close'
+                        ? 'Close'
+                        : currentState.status === 'pending'
+                          ? 'Pending'
+                          : 'Open'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="text-[0.68rem] font-bold uppercase tracking-wider text-[#64748B]">
+                      PIC Penanggung Jawab
+                    </div>
+                    <div className="font-semibold text-[#0B162C] inline-flex items-center gap-1.5">
+                      <UserCheck className="w-3.5 h-3.5 text-[#1D6BFF] shrink-0" />
+                      <span>{currentState.picName || modalAssignmentEval.assignedPicName}</span>
+                    </div>
+                  </div>
+
+                  {currentState.pendingReason && (
+                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-[#92400E]">
+                      <strong>Catatan Pending:</strong> {currentState.pendingReason}
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <div className="text-[0.68rem] font-bold uppercase tracking-wider text-[#64748B]">
+                      Laporan Tindakan / Remarks
+                    </div>
+                    {currentState.note ? (
+                      <p className="text-xs sm:text-sm text-[#0B162C] whitespace-pre-wrap leading-relaxed">
+                        {currentState.note}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-[#64748B] italic">
+                        Belum ada laporan tindakan dari {modalAssignmentEval.assignedPicName}.
+                      </p>
+                    )}
+                  </div>
+
+                  {savedEvidenceSrc && (
+                    <div className="pt-2 border-t border-[#E6EDF7] space-y-1.5">
+                      <div className="text-[0.68rem] font-bold uppercase tracking-wider text-[#64748B]">
+                        Foto Evidence
+                      </div>
+                      <div className="flex items-center gap-3 p-2 rounded-xl bg-[#F8FAFD] border border-[#D8E2F0]">
+                        <img
+                          src={savedEvidenceSrc}
+                          alt={`Evidence ${sectionMeta.label}`}
+                          onClick={() =>
+                            onZoomImage(
+                              savedEvidenceSrc,
+                              `Evidence ${sectionMeta.label} · ${ticket.assyNo}`
+                            )
+                          }
+                          className="h-16 w-24 object-cover rounded-lg cursor-zoom-in bg-slate-950 shrink-0"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onZoomImage(
+                              savedEvidenceSrc,
+                              `Evidence ${sectionMeta.label} · ${ticket.assyNo}`
+                            )
+                          }
+                          className="font-bold text-[#1D6BFF] hover:underline cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Lihat Foto Evidence</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
             <div className="p-4 sm:p-5 space-y-4 bg-white flex flex-col">
+              {isAssignedSpecificallyToMe && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-2 text-xs font-semibold text-emerald-800">
+                  <UserCheck className="w-4 h-4 text-[#059669] shrink-0" />
+                  <span>
+                    Tugas khusus ini ditugaskan oleh Admin ENG kepada{' '}
+                    <strong>{modalAssignmentEval.assignedPicName}</strong>.
+                  </span>
+                </div>
+              )}
+
               {/* 1. Note / Action Report to Admin ENG */}
               <div className="space-y-1.5 flex-1 flex flex-col">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -781,9 +938,14 @@ export function PicSectionTaskModal({
                       aria-controls="picUserComboboxList"
                       aria-autocomplete="list"
                       autoComplete="off"
+                      readOnly={isAssignedSpecificallyToMe}
                       value={picQuery}
-                      onFocus={() => setPicDropdownOpen(true)}
-                      onChange={(e) => handlePicQueryChange(e.target.value)}
+                      onFocus={() => {
+                        if (!isAssignedSpecificallyToMe) setPicDropdownOpen(true);
+                      }}
+                      onChange={(e) => {
+                        if (!isAssignedSpecificallyToMe) handlePicQueryChange(e.target.value);
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === 'ArrowDown') {
                           e.preventDefault();
@@ -836,6 +998,7 @@ export function PicSectionTaskModal({
                       }`}
                     />
 
+                    {!isAssignedSpecificallyToMe && (
                     <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
                       {picQuery && (
                         <button
@@ -869,6 +1032,7 @@ export function PicSectionTaskModal({
                         />
                       </button>
                     </div>
+                    )}
 
                     {picDropdownOpen && (
                       <div
@@ -1108,9 +1272,10 @@ export function PicSectionTaskModal({
                 )}
               </div>
             </div>
+            )}
           </div>
 
-          {/* Bottom Footer Action Bar: Batal (Esc) | Pending | Close Section (Enter) */}
+          {/* Bottom Footer Action Bar */}
           <div className="px-5 py-3 bg-[#F4F7FC] border-t border-[#D8E2F0] flex items-center justify-between gap-3 flex-wrap shrink-0">
             <button
               type="button"
@@ -1118,12 +1283,18 @@ export function PicSectionTaskModal({
               onClick={onClose}
               className="px-4 py-2 text-xs font-bold text-[#3B4B68] bg-white border border-[#CFDCEE] rounded-lg hover:bg-[#EEF3FA] hover:text-[#0B162C] cursor-pointer inline-flex items-center gap-2 transition-colors"
             >
-              <span>Batal</span>
+              <span>{isIgnoredLocked ? 'Tutup' : 'Batal'}</span>
               <kbd className="px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-bold text-[#64748B] bg-[#EEF3FA] border border-[#D8E2F0] rounded leading-none">
                 Esc
               </kbd>
             </button>
 
+            {isIgnoredLocked ? (
+              <span className="text-xs font-semibold text-[#64748B] inline-flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>Hanya {modalAssignmentEval.assignedPicName} yang dapat mengerjakan</span>
+              </span>
+            ) : (
             <div className="flex items-center gap-2.5 flex-wrap">
               <button
                 type="button"
@@ -1157,6 +1328,7 @@ export function PicSectionTaskModal({
                 </kbd>
               </button>
             </div>
+            )}
           </div>
         </form>
       </div>

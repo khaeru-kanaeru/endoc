@@ -33,7 +33,14 @@ export function WorkspaceModal({
 
   const isEng = currentRole === 'engineering';
   const isPicEng = currentRole === 'pic_eng';
-  const roleLabel = isEng ? 'Admin ENG' : isPicEng ? 'PIC ENG' : 'Customer';
+  const isManager = currentRole === 'manager';
+  const roleLabel = isEng
+    ? 'Admin ENG'
+    : isPicEng
+      ? 'PIC ENG'
+      : isManager
+        ? 'Manager'
+        : 'Customer';
   const ownCode =
     activeCode ||
     (workspace
@@ -41,7 +48,9 @@ export function WorkspaceModal({
         ? workspace.engCode
         : isPicEng
           ? workspace.picEngCode
-          : workspace.prodCodeHA || workspace.prodCode
+          : isManager
+            ? workspace.managerCode || ''
+            : workspace.prodCodeHA || workspace.prodCode
       : '');
 
   const handleCopyOwnCode = async () => {
@@ -71,7 +80,9 @@ export function WorkspaceModal({
               ? 'bg-gradient-to-r from-[#0B162C] via-[#153166] to-[#1D6BFF] border-[#0B162C]/30'
               : isPicEng
                 ? 'bg-gradient-to-r from-[#1E1B4B] via-[#3730A3] to-[#4F46E5] border-[#1E1B4B]/30'
-                : 'bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] border-[#C2410C]/30'
+                : isManager
+                  ? 'bg-gradient-to-r from-[#0F766E] via-[#0D9488] to-[#14B8A6] border-[#0F766E]/30'
+                  : 'bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] border-[#C2410C]/30'
           }`}
         >
           <h2
@@ -117,10 +128,12 @@ export function WorkspaceModal({
                       ? 'bg-sky-100 text-blue-800 border border-blue-200'
                       : isPicEng
                         ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
-                        : 'bg-orange-100 text-orange-800 border border-orange-200'
+                        : isManager
+                          ? 'bg-teal-100 text-teal-800 border border-teal-200'
+                          : 'bg-orange-100 text-orange-800 border border-orange-200'
                   }`}
                 >
-                  {isEng || isPicEng ? <Cpu className="w-3.5 h-3.5" /> : <Factory className="w-3.5 h-3.5" />}
+                  {isEng || isPicEng || isManager ? <Cpu className="w-3.5 h-3.5" /> : <Factory className="w-3.5 h-3.5" />}
                   <span>Akun {roleLabel}</span>
                 </span>
               </div>
@@ -128,16 +141,28 @@ export function WorkspaceModal({
               {/* ONLY show the logged-in department's own code — strictly isolated */}
               <div
                 className={`p-3.5 bg-white border rounded-xl flex items-center justify-between gap-3 ${
-                  isEng ? 'border-blue-200' : isPicEng ? 'border-indigo-200' : 'border-orange-200'
+                  isEng
+                    ? 'border-blue-200'
+                    : isPicEng
+                      ? 'border-indigo-200'
+                      : isManager
+                        ? 'border-teal-200'
+                        : 'border-orange-200'
                 }`}
               >
                 <div>
                   <div
                     className={`text-xs font-extrabold inline-flex items-center gap-1.5 ${
-                      isEng ? 'text-blue-700' : isPicEng ? 'text-indigo-700' : 'text-orange-700'
+                      isEng
+                        ? 'text-blue-700'
+                        : isPicEng
+                          ? 'text-indigo-700'
+                          : isManager
+                            ? 'text-teal-700'
+                            : 'text-orange-700'
                     }`}
                   >
-                    {isEng || isPicEng ? <Cpu className="w-3.5 h-3.5" /> : <Factory className="w-3.5 h-3.5" />}
+                    {isEng || isPicEng || isManager ? <Cpu className="w-3.5 h-3.5" /> : <Factory className="w-3.5 h-3.5" />}
                     <span>Kode Kredensial Akun {roleLabel}</span>
                   </div>
                   <div className="font-mono-tabular text-xl font-extrabold tracking-[0.2em] text-slate-900 mt-0.5">
@@ -189,7 +214,9 @@ export function WorkspaceModal({
                               ? 'text-blue-700 font-semibold'
                               : m.activeRole === 'pic_eng'
                                 ? 'text-indigo-700 font-semibold'
-                                : 'text-orange-700 font-semibold'
+                                : m.activeRole === 'manager'
+                                  ? 'text-teal-700 font-semibold'
+                                  : 'text-orange-700 font-semibold'
                           }
                         >
                           (
@@ -197,7 +224,9 @@ export function WorkspaceModal({
                             ? 'Admin ENG'
                             : m.activeRole === 'pic_eng'
                               ? 'PIC ENG'
-                              : 'Customer'}
+                              : m.activeRole === 'manager'
+                                ? 'Manager'
+                                : 'Customer'}
                           )
                         </span>
                       </span>
@@ -236,7 +265,8 @@ export function WorkspaceModal({
             userDisplayName !== 'Customer' &&
             userDisplayName !== 'Engineer' &&
             userDisplayName !== 'Admin ENG' &&
-            userDisplayName !== 'PIC ENG' ? (
+            userDisplayName !== 'PIC ENG' &&
+            userDisplayName !== 'Manager' ? (
               <>
                 {' '}
                 · <strong className="text-slate-900">{userDisplayName}</strong>

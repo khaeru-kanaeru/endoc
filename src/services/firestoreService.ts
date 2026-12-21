@@ -28,6 +28,7 @@ import {
   PicEngUser,
   ProdDept,
   Role,
+  SectionPicAssignmentMap,
   SectionTaskState,
   SectionTaskStatus,
   ThreadMessage,
@@ -46,6 +47,7 @@ import {
   buildAutoValidationFromSectionRemarks,
   createEmptySectionState,
   DEFAULT_ENG_CODE,
+  DEFAULT_MANAGER_CODE,
   DEFAULT_PIC_ENG_CODE,
   DEFAULT_PROD_CODE,
   DEFAULT_PROD_HA_CODE,
@@ -85,10 +87,20 @@ function sanitizeSectionTaskState(
     typeof raw.picUserId === 'string' && raw.picUserId.trim()
       ? raw.picUserId.trim().slice(0, 128)
       : '';
+  const cleanAssignedPicName =
+    typeof raw.assignedPicName === 'string' && raw.assignedPicName.trim()
+      ? raw.assignedPicName.trim().slice(0, 80)
+      : '';
+  const cleanAssignedPicUserId =
+    typeof raw.assignedPicUserId === 'string' && raw.assignedPicUserId.trim()
+      ? raw.assignedPicUserId.trim().slice(0, 128)
+      : '';
   return {
     status,
     picName: String(raw.picName || '').slice(0, 80),
     ...(cleanPicUserId ? { picUserId: cleanPicUserId } : {}),
+    ...(cleanAssignedPicName ? { assignedPicName: cleanAssignedPicName } : {}),
+    ...(cleanAssignedPicUserId ? { assignedPicUserId: cleanAssignedPicUserId } : {}),
     note: String(raw.note || '').slice(0, 1500),
     pendingReason: status === 'pending' ? String(raw.pendingReason || '').slice(0, 500) : '',
     hasEvidence: Boolean(raw.hasEvidence && evidencePhotoId),
@@ -381,10 +393,20 @@ function mapTicketDoc(data: DocumentData): Ticket {
       const evidencePhotoId = String(raw.evidencePhotoId || '');
       const rawPicUserId =
         typeof raw.picUserId === 'string' && raw.picUserId.trim() ? raw.picUserId.trim() : '';
+      const rawAssignedPicName =
+        typeof raw.assignedPicName === 'string' && raw.assignedPicName.trim()
+          ? raw.assignedPicName.trim()
+          : '';
+      const rawAssignedPicUserId =
+        typeof raw.assignedPicUserId === 'string' && raw.assignedPicUserId.trim()
+          ? raw.assignedPicUserId.trim()
+          : '';
       sectionStates[sec] = {
         status: secStatus,
         picName: String(raw.picName || ''),
         ...(rawPicUserId ? { picUserId: rawPicUserId } : {}),
+        ...(rawAssignedPicName ? { assignedPicName: rawAssignedPicName } : {}),
+        ...(rawAssignedPicUserId ? { assignedPicUserId: rawAssignedPicUserId } : {}),
         note: String(raw.note || ''),
         pendingReason: String(raw.pendingReason || ''),
         hasEvidence: Boolean(raw.hasEvidence && evidencePhotoId),
@@ -504,6 +526,7 @@ function mapWorkspaceDoc(data: DocumentData): Workspace {
     prodCodeHEDOM: String(data.prodCodeHEDOM || ''),
     engCode: String(data.engCode || ''),
     picEngCode: String(data.picEngCode || ''),
+    managerCode: String(data.managerCode || ''),
     createdAtMs: timestampToMs(data.createdAt) || Date.now(),
   };
 }
@@ -513,6 +536,7 @@ function normalizeDisplayName(raw: string, role: Role, prodDept?: ProdDept): str
   if (cleaned) return cleaned;
   if (role === 'engineering') return 'Admin ENG';
   if (role === 'pic_eng') return 'PIC Engineering';
+  if (role === 'manager') return 'Manager';
   return prodDept ? `Customer ${prodDept}` : 'Customer';
 }
 
@@ -534,6 +558,7 @@ export async function ensureDefaultWorkspaceExists(): Promise<void> {
       prodCodeHEDOM: DEFAULT_PROD_HEDOM_CODE,
       engCode: DEFAULT_ENG_CODE,
       picEngCode: DEFAULT_PIC_ENG_CODE,
+      managerCode: DEFAULT_MANAGER_CODE,
       createdAt: serverTimestamp(),
     });
     batch.set(doc(db, 'credentials', DEFAULT_PROD_CODE), {
@@ -598,15 +623,23 @@ export async function ensureDefaultWorkspaceExists(): Promise<void> {
       workspaceName: defaultName,
       createdAt: serverTimestamp(),
     });
+    batch.set(doc(db, 'credentials', DEFAULT_MANAGER_CODE), {
+      code: DEFAULT_MANAGER_CODE,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'manager',
+      workspaceName: defaultName,
+      createdAt: serverTimestamp(),
+    });
     await batch.commit();
     return;
   }
 
-  // Legacy upgrade: backfill missing picEngCode & per-department Customer codes (PP, HA, VCFP, Proto, HE-DOM)
+  // Legacy upgrade: backfill missing picEngCode, managerCode & per-department Customer codes (PP, HA, VCFP, Proto, HE-DOM)
   const existingData = wsSnap.data();
   const wsName = String(existingData.name || defaultName);
   const wsPatch: Record<string, string> = {};
   if (!String(existingData.picEngCode || '')) wsPatch.picEngCode = DEFAULT_PIC_ENG_CODE;
+  if (!String(existingData.managerCode || '')) wsPatch.managerCode = DEFAULT_MANAGER_CODE;
   if (!String(existingData.prodCodePP || '')) wsPatch.prodCodePP = DEFAULT_PROD_PP_CODE;
   if (!String(existingData.prodCodeHA || '')) wsPatch.prodCodeHA = DEFAULT_PROD_HA_CODE;
   if (!String(existingData.prodCodeVCFP || '')) wsPatch.prodCodeVCFP = DEFAULT_PROD_VCFP_CODE;
@@ -615,6 +648,7 @@ export async function ensureDefaultWorkspaceExists(): Promise<void> {
 
   const neededCreds: Array<{ code: string; role: Role; prodDept?: ProdDept }> = [
     { code: DEFAULT_PIC_ENG_CODE, role: 'pic_eng' },
+    { code: DEFAULT_MANAGER_CODE, role: 'manager' },
     { code: DEFAULT_PROD_PP_CODE, role: 'produksi', prodDept: 'PP' },
     { code: DEFAULT_PROD_HA_CODE, role: 'produksi', prodDept: 'HA' },
     { code: DEFAULT_PROD_VCFP_CODE, role: 'produksi', prodDept: 'VCFP' },
@@ -729,7 +763,8 @@ export async function authenticateWithCredentialCode(
         code === DEFAULT_PROD_PROTO_CODE ||
         code === DEFAULT_PROD_HEDOM_CODE ||
         code === DEFAULT_ENG_CODE ||
-        code === DEFAULT_PIC_ENG_CODE)
+        code === DEFAULT_PIC_ENG_CODE ||
+        code === DEFAULT_MANAGER_CODE)
     ) {
       await ensureDefaultWorkspaceExists();
       credSnap = await getDocWithOfflineRetry(credRef);
@@ -783,7 +818,9 @@ export async function authenticateWithCredentialCode(
         ? 'engineering'
         : credData.role === 'pic_eng'
           ? 'pic_eng'
-          : 'produksi';
+          : credData.role === 'manager'
+            ? 'manager'
+            : 'produksi';
 
     const wsSnap = await getDocWithOfflineRetry(doc(db, 'workspaces', workspaceId));
     if (!wsSnap.exists()) {
@@ -794,6 +831,7 @@ export async function authenticateWithCredentialCode(
     if (
       workspace.id === DEFAULT_WORKSPACE_ID &&
       (!workspace.picEngCode ||
+        !workspace.managerCode ||
         !workspace.prodCodePP ||
         !workspace.prodCodeHA ||
         !workspace.prodCodeVCFP ||
@@ -926,6 +964,7 @@ export async function createWorkspaceWithCredentials(
     const prodCode = await allocateUniquePin();
     const engCode = await allocateUniquePin([prodCode]);
     const picEngCode = await allocateUniquePin([prodCode, engCode]);
+    const managerCode = await allocateUniquePin([prodCode, engCode, picEngCode]);
 
     const batch = writeBatch(db);
     batch.set(doc(db, 'workspaces', wsId), {
@@ -934,6 +973,7 @@ export async function createWorkspaceWithCredentials(
       prodCode,
       engCode,
       picEngCode,
+      managerCode,
       createdAt: serverTimestamp(),
     });
     batch.set(doc(db, 'credentials', prodCode), {
@@ -957,6 +997,13 @@ export async function createWorkspaceWithCredentials(
       workspaceName: cleanName,
       createdAt: serverTimestamp(),
     });
+    batch.set(doc(db, 'credentials', managerCode), {
+      code: managerCode,
+      workspaceId: wsId,
+      role: 'manager',
+      workspaceName: cleanName,
+      createdAt: serverTimestamp(),
+    });
     await batch.commit();
 
     const activeCode =
@@ -964,7 +1011,9 @@ export async function createWorkspaceWithCredentials(
         ? engCode
         : initialRole === 'pic_eng'
           ? picEngCode
-          : prodCode;
+          : initialRole === 'manager'
+            ? managerCode
+            : prodCode;
     const displayName = normalizeDisplayName(displayNameInput, initialRole);
     await upsertWorkspaceMember(wsId, sessionId, displayName, initialRole, activeCode);
 
@@ -975,6 +1024,7 @@ export async function createWorkspaceWithCredentials(
         prodCode,
         engCode,
         picEngCode,
+        managerCode,
         createdAtMs: Date.now(),
       },
       session: {
@@ -1180,7 +1230,9 @@ export function subscribeWorkspaceMembers(
               ? 'pic_eng'
               : data.activeRole === 'engineering'
                 ? 'engineering'
-                : 'produksi',
+                : data.activeRole === 'manager'
+                  ? 'manager'
+                  : 'produksi',
         };
       });
       onMembers(list);
@@ -1427,7 +1479,7 @@ export async function markTicketReadInFirestore(
   role: Role,
   actorCode: string
 ): Promise<{ engViewedAtMs?: number; prodReceivedAtMs?: number } | null> {
-  if (ticket.isDeleted || role === 'pic_eng') return null;
+  if (ticket.isDeleted || role === 'pic_eng' || role === 'manager') return null;
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
   try {
     if (role === 'produksi') {
@@ -2156,7 +2208,8 @@ export async function assignTicketAffectedSectionsInFirestore(
   ticket: Ticket,
   actorCode: string,
   adminPicName: string,
-  selectedSections: EngSectionId[]
+  selectedSections: EngSectionId[],
+  sectionPicAssignments?: SectionPicAssignmentMap
 ): Promise<{ autoValidated: boolean }> {
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
   const ticketRef = doc(db, 'workspaces', workspaceId, 'tickets', ticket.id);
@@ -2170,6 +2223,32 @@ export async function assignTicketAffectedSectionsInFirestore(
     ticket.sectionStates,
     now
   );
+
+  if (sectionPicAssignments) {
+    for (const sec of dedupedSections) {
+      if (!(sec in sectionPicAssignments)) continue;
+      const current = nextSectionStates[sec] || createEmptySectionState(now);
+      const assignment = sectionPicAssignments[sec];
+      if (assignment && assignment.picName.trim()) {
+        nextSectionStates[sec] = {
+          ...current,
+          assignedPicName: assignment.picName.trim().slice(0, 80),
+          ...(assignment.picUserId.trim()
+            ? { assignedPicUserId: assignment.picUserId.trim().slice(0, 128) }
+            : {}),
+        };
+      } else {
+        const { assignedPicName: _rmName, assignedPicUserId: _rmId, ...rest } = current;
+        nextSectionStates[sec] = rest;
+      }
+    }
+  }
+
+  const formatSectionWithPic = (sec: EngSectionId): string => {
+    const label = getEngSectionLabel(sec);
+    const assigned = nextSectionStates[sec]?.assignedPicName;
+    return assigned ? `${label} (PIC: ${assigned})` : label;
+  };
 
   const cleanAdminPic = adminPicName.trim().slice(0, 80) || ticket.engPic || 'Admin ENG';
   const shouldAutoValidate =
@@ -2239,7 +2318,7 @@ export async function assignTicketAffectedSectionsInFirestore(
       if (addedSec.length > 0) diffParts.push(`+ ${addedSec.join(', ')}`);
       if (removedSec.length > 0) diffParts.push(`- ${removedSec.join(', ')}`);
       diffParts.push(
-        `Aktif (${dedupedSections.length}): ${dedupedSections.map(getEngSectionLabel).join(', ')}`
+        `Aktif (${dedupedSections.length}): ${dedupedSections.map(formatSectionWithPic).join(', ')}`
       );
       void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
         action: 'sections_updated',
@@ -2272,7 +2351,7 @@ export async function assignTicketAffectedSectionsInFirestore(
     });
     const prevSet = new Set(ticket.affectedSections || []);
     const nextSet = new Set(dedupedSections);
-    const addedSec = dedupedSections.filter((s) => !prevSet.has(s)).map(getEngSectionLabel);
+    const addedSec = dedupedSections.filter((s) => !prevSet.has(s)).map(formatSectionWithPic);
     const removedSec = (ticket.affectedSections || [])
       .filter((s) => !nextSet.has(s))
       .map(getEngSectionLabel);
@@ -2281,7 +2360,7 @@ export async function assignTicketAffectedSectionsInFirestore(
     if (removedSec.length > 0) diffParts.push(`- ${removedSec.join(', ')}`);
     diffParts.push(
       dedupedSections.length > 0
-        ? `Aktif (${dedupedSections.length}): ${dedupedSections.map(getEngSectionLabel).join(', ')}`
+        ? `Aktif (${dedupedSections.length}): ${dedupedSections.map(formatSectionWithPic).join(', ')}`
         : 'Semua section dikosongkan'
     );
     void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
@@ -2453,6 +2532,8 @@ export async function updatePicSectionTaskInFirestore(
     status: payload.status,
     picName: canonicalPic,
     ...(payload.picUserId ? { picUserId: payload.picUserId } : {}),
+    ...(prevState.assignedPicName ? { assignedPicName: prevState.assignedPicName } : {}),
+    ...(prevState.assignedPicUserId ? { assignedPicUserId: prevState.assignedPicUserId } : {}),
     note: payload.note.trim().slice(0, 1500),
     pendingReason: payload.status === 'pending' ? payload.pendingReason.trim().slice(0, 500) : '',
     hasEvidence,

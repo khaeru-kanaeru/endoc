@@ -9,21 +9,26 @@ import {
   Columns3,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Filter,
+  Image as ImageIcon,
   Layers,
   List,
   PauseCircle,
   PlayCircle,
   SlidersHorizontal,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
   AdminMonitoringStatus,
   ENG_SECTION_IDS,
   EngSectionId,
+  PicEngUser,
   PROD_DEPTS,
   ProdDept,
+  SectionPicAssignmentMap,
   SectionTaskStatus,
   SlaConfig,
   SlaEvaluation,
@@ -52,14 +57,23 @@ import {
 import { GeneralSearchBar } from './GeneralSearchBar';
 import { StatusFilterBar, StatusFilterTone } from './StatusFilterBar';
 import { SectionFilterSelector } from './SectionFilterSelector';
+import {
+  MonitoringStatusTile,
+  SectionMatrixCellData,
+  SectionMatrixLegend,
+  SectionProgressMatrix,
+} from './SectionProgressMatrix';
 import { TicketAuditTimeline } from './TicketAuditTimeline';
 import { TicketStatusMarker } from './TicketStatusMarker';
 
 interface AdminSectionMonitoringViewProps {
   tickets: Ticket[];
   defaultAdminPic: string;
+  picUsers?: PicEngUser[];
   photoCache: Record<string, string>;
   submitting: boolean;
+  readOnly?: boolean;
+  customerDept?: ProdDept;
   nowMs?: number;
   slaConfig?: SlaConfig;
   workspaceName?: string;
@@ -70,18 +84,19 @@ interface AdminSectionMonitoringViewProps {
   onShowToast?: (message: string, type: ToastType) => void;
   onEnsurePhoto: (photoId: string) => void;
   onZoomImage: (src: string, caption: string) => void;
-  onSaveAffectedSections: (
+  onSaveAffectedSections?: (
     ticket: Ticket,
     selectedSections: EngSectionId[],
-    adminPicName: string
+    adminPicName: string,
+    sectionPicAssignments?: SectionPicAssignmentMap
   ) => Promise<void>;
-  onToggleAdminSectionPending: (
+  onToggleAdminSectionPending?: (
     ticket: Ticket,
     pending: boolean,
     pendingNote: string
   ) => Promise<void>;
-  onOpenTicketThread: (ticketId: string) => void;
-  onOpenEngValidationForTicket: (ticketId: string) => void;
+  onOpenTicketThread?: (ticketId: string) => void;
+  onOpenEngValidationForTicket?: (ticketId: string) => void;
   onOpenEnderModal?: (ticket: Ticket) => void;
 }
 
@@ -91,6 +106,8 @@ interface MergedSectionSummary {
   closedCount: number;
   pendingCount: number;
   totalCount: number;
+  picNames: string[];
+  assignedPicNames: string[];
 }
 
 interface AssyMonitoringGroup {
@@ -101,9 +118,11 @@ interface AssyMonitoringGroup {
   highestPriority: TicketPriority;
   latestUpdatedMs: number;
   mergedSections: MergedSectionSummary[];
+  cellsBySection: Partial<Record<EngSectionId, SectionMatrixCellData>>;
   totalSlots: number;
   closedSlots: number;
   picPendingSlots: number;
+  allTicketsSolved: boolean;
   adminPendingNotes: string[];
   slaEval: SlaEvaluation;
 }
@@ -122,8 +141,11 @@ interface MonitoringColumnDef {
 export function AdminSectionMonitoringView({
   tickets,
   defaultAdminPic,
+  picUsers = [],
   photoCache,
   submitting,
+  readOnly = false,
+  customerDept,
   nowMs,
   slaConfig,
   workspaceName,
@@ -163,11 +185,16 @@ export function AdminSectionMonitoringView({
     totalMonitoredReportCount,
     overdueAssyCount,
   } = useMemo(() => {
+    const scopedTickets =
+      readOnly && customerDept
+        ? tickets.filter((t) => !t.isDeleted && t.prodDept === customerDept)
+        : tickets;
+
     const unassigned: Ticket[] = [];
     const groupedMap = new Map<string, Ticket[]>();
 
-    for (const t of tickets) {
-      if (!t.affectedSections || t.affectedSections.length === 0) {
+    for (const t of scopedTickets) {
+      if (!readOnly && (!t.affectedSections || t.affectedSections.length === 0)) {
         unassigned.push(t);
         continue;
       }
@@ -200,7 +227,10 @@ export function AdminSectionMonitoringView({
         );
       });
 
-      const groupStatus = computeAssyGroupMonitoringStatus(sortedTickets);
+      const allTicketsSolved = sortedTickets.every((t) => t.status === 'solved');
+      const computedStatus = computeAssyGroupMonitoringStatus(sortedTickets);
+      const groupStatus: AdminMonitoringStatus | null =
+        computedStatus || (readOnly ? (allTicketsSolved ? 'close' : 'open') : null);
       if (!groupStatus) continue;
 
       reportCount += sortedTickets.length;
@@ -214,14 +244,20 @@ export function AdminSectionMonitoringView({
 
       const secMap = new Map<
         EngSectionId,
-        { closedCount: number; pendingCount: number; totalCount: number }
+        {
+          closedCount: number;
+          pendingCount: number;
+          totalCount: number;
+          picNames: Set<string>;
+          assignedPicNames: Set<string>;
+        }
       >();
 
       for (const t of sortedTickets) {
         if (PRIORITY_ORDER[t.priority] < PRIORITY_ORDER[highestPriority]) {
           highestPriority = t.priority;
         }
-        const ts = t.affectedSectionsUpdatedAtMs || t.reportedAtMs;
+        const ts = t.affectedSectionsUpdatedAtMs || t.lastMessageAtMs || t.reportedAtMs;
         if (ts > latestUpdatedMs) latestUpdatedMs = ts;
 
         if (t.adminSectionMonitoringPending && t.adminSectionPendingNote.trim()) {
@@ -233,17 +269,28 @@ export function AdminSectionMonitoringView({
 
         for (const secId of t.affectedSections) {
           totalSlots += 1;
-          const st = getTicketSectionState(t, secId).status;
+          const stObj = getTicketSectionState(t, secId);
+          const st = stObj.status;
           if (st === 'close') closedSlots += 1;
           if (st === 'pending') picPendingSlots += 1;
 
-          const acc = secMap.get(secId) || { closedCount: 0, pendingCount: 0, totalCount: 0 };
+          const acc = secMap.get(secId) || {
+            closedCount: 0,
+            pendingCount: 0,
+            totalCount: 0,
+            picNames: new Set<string>(),
+            assignedPicNames: new Set<string>(),
+          };
           acc.totalCount += 1;
           if (st === 'close') acc.closedCount += 1;
           if (st === 'pending') acc.pendingCount += 1;
+          if (stObj.picName.trim()) acc.picNames.add(stObj.picName.trim());
+          if (stObj.assignedPicName?.trim()) acc.assignedPicNames.add(stObj.assignedPicName.trim());
           secMap.set(secId, acc);
         }
       }
+
+      const cellsBySection: Partial<Record<EngSectionId, SectionMatrixCellData>> = {};
 
       const mergedSections: MergedSectionSummary[] = ENG_SECTION_IDS.filter((id) =>
         secMap.has(id)
@@ -256,12 +303,24 @@ export function AdminSectionMonitoringView({
             : acc.pendingCount > 0
               ? 'pending'
               : 'open';
+        const picNames = Array.from(acc.picNames);
+        const assignedPicNames = Array.from(acc.assignedPicNames);
+        cellsBySection[secId] = {
+          affected: true,
+          status,
+          closedCount: acc.closedCount,
+          totalCount: acc.totalCount,
+          picNames,
+          assignedPicNames,
+        };
         return {
           sectionId: secId,
           status,
           closedCount: acc.closedCount,
           pendingCount: acc.pendingCount,
           totalCount: acc.totalCount,
+          picNames,
+          assignedPicNames,
         };
       });
 
@@ -281,9 +340,11 @@ export function AdminSectionMonitoringView({
         highestPriority,
         latestUpdatedMs,
         mergedSections,
+        cellsBySection,
         totalSlots,
         closedSlots,
         picPendingSlots,
+        allTicketsSolved,
         adminPendingNotes,
         slaEval: worstSlaEval,
       };
@@ -419,7 +480,17 @@ export function AdminSectionMonitoringView({
       totalMonitoredReportCount: reportCount,
       overdueAssyCount: overdueCountTotal,
     };
-  }, [tickets, sectionFilter, searchQuery, sortMode, onlyOverdue, effectiveSlaConfig, effectiveNowMs]);
+  }, [
+    tickets,
+    readOnly,
+    customerDept,
+    sectionFilter,
+    searchQuery,
+    sortMode,
+    onlyOverdue,
+    effectiveSlaConfig,
+    effectiveNowMs,
+  ]);
 
   const visibleListGroups = useMemo(() => {
     const base =
@@ -533,25 +604,10 @@ export function AdminSectionMonitoringView({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [detailAssyKey, unassignedModalOpen]);
 
-  const statusMeta = (status: AdminMonitoringStatus) => {
-    if (status === 'close') return { label: 'Close', textClass: 'text-[#059669]', barClass: 'bg-[#059669]' };
-    if (status === 'pending') return { label: 'Pending', textClass: 'text-[#D97706]', barClass: 'bg-[#D97706]' };
-    if (status === 'on_progress') return { label: 'On Progress', textClass: 'text-[#1D6BFF]', barClass: 'bg-[#1D6BFF]' };
-    return { label: 'Open', textClass: 'text-[#EA580C]', barClass: 'bg-[#EA580C]' };
-  };
-
-  const formatSectionPreview = (mergedSections: MergedSectionSummary[]) => {
-    const names = mergedSections.slice(0, 3).map((s) => ENG_SECTION_META[s.sectionId].label);
-    const extra = mergedSections.length - names.length;
-    return extra > 0 ? `${names.join(', ')} +${extra}` : names.join(', ');
-  };
-
   const renderKanbanCard = (group: AssyMonitoringGroup) => {
     const pMeta = PRIORITY_META[group.highestPriority];
     const isMergedMulti = group.tickets.length > 1;
     const primaryTicket = group.tickets[0];
-    const pct = group.totalSlots > 0 ? Math.round((group.closedSlots / group.totalSlots) * 100) : 0;
-    const sMeta = statusMeta(group.status);
 
     return (
       <article
@@ -626,25 +682,16 @@ export function AdminSectionMonitoringView({
           </p>
         )}
 
-        {/* Progress Bar + Quiet Section List */}
-        <div className="space-y-1.5 pt-1">
-          <div className="flex items-center justify-between gap-2 text-[0.7rem]">
-            <span className="text-[#64748B] truncate">
-              {formatSectionPreview(group.mergedSections)}
-            </span>
-            <span className="font-mono-tabular font-bold text-[#0B162C] shrink-0">
-              {group.closedSlots}/{group.totalSlots}
-            </span>
-          </div>
-          <div className="h-1.5 w-full bg-[#E6EDF7] rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all ${sMeta.barClass}`}
-              style={{ width: `${pct}%` }}
-            />
-          </div>
+        {/* Compact 9-Section Status Grid */}
+        <div className="pt-0.5">
+          <SectionProgressMatrix
+            cellsBySection={group.cellsBySection}
+            compact
+            highlightSection={sectionFilter}
+          />
         </div>
 
-        {/* Quiet Footer */}
+        {/* Quiet Footer + Matching Compact Status Tile */}
         <div className="pt-2 border-t border-[#E6EDF7] flex items-center justify-between gap-2 text-[0.7rem] text-[#64748B]">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className={`font-bold uppercase tracking-wider shrink-0 ${pMeta.textClass}`}>
@@ -668,13 +715,12 @@ export function AdminSectionMonitoringView({
               </>
             )}
           </div>
-          {!isMergedMulti ? (
-            <TicketStatusMarker status={primaryTicket.status} compact />
-          ) : (
-            <span className="font-mono-tabular font-bold text-[#0B162C] shrink-0">
-              {group.tickets.filter((t) => t.status === 'solved').length}/{group.tickets.length} Solved
-            </span>
-          )}
+          <MonitoringStatusTile
+            status={group.status}
+            unassigned={group.totalSlots === 0}
+            ticketSolved={group.allTicketsSolved}
+            compact
+          />
         </div>
       </article>
     );
@@ -685,16 +731,26 @@ export function AdminSectionMonitoringView({
       {/* ENDOC Precision Header + Single-Row Toolbar */}
       <div className="pb-3 border-b border-[#D8E2F0] flex items-end justify-between gap-4 flex-wrap shrink-0">
         <div>
-          <p className="font-mono-tabular text-[0.65rem] font-bold uppercase tracking-[0.2em] text-[#1D6BFF]">
-            Monitoring · Assy Unik
-          </p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="font-mono-tabular text-[0.65rem] font-bold uppercase tracking-[0.2em] text-[#1D6BFF]">
+              {readOnly && customerDept
+                ? `Monitoring Report NG · Dept ${customerDept}`
+                : 'Monitoring · Assy Unik'}
+            </p>
+            {readOnly && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.62rem] font-extrabold uppercase tracking-wider bg-[#EEF3FA] text-[#3B4B68] border border-[#D8E2F0]">
+                <Eye className="w-3 h-3 shrink-0" />
+                <span>Read-Only</span>
+              </span>
+            )}
+          </div>
           <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0B162C] leading-none mt-1">
             Monitoring <span className="endoc-gradient-text">Section</span>
           </h2>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap flex-1 justify-end min-w-[260px]">
-          {onProdDeptFilterChange && (
+          {!customerDept && onProdDeptFilterChange && (
             <div
               className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 shrink-0"
               role="tablist"
@@ -786,7 +842,7 @@ export function AdminSectionMonitoringView({
             <span className="font-mono-tabular">({overdueAssyCount})</span>
           </button>
 
-          {onOpenSlaConfig && (
+          {!readOnly && onOpenSlaConfig && (
             <button
               type="button"
               onClick={onOpenSlaConfig}
@@ -798,15 +854,17 @@ export function AdminSectionMonitoringView({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={handleExportMonitoringCsv}
-            title="Ekspor data Monitoring terfilter ke file CSV Excel"
-            className="h-9 px-3 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] hover:bg-[#EEF3FA] rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5 text-[#059669] shrink-0" />
-            <span>Export CSV</span>
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={handleExportMonitoringCsv}
+              title="Ekspor data Monitoring terfilter ke file CSV Excel"
+              className="h-9 px-3 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] hover:bg-[#EEF3FA] rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+              <span>Export CSV</span>
+            </button>
+          )}
 
           {(searchQuery || sectionFilter !== 'ALL' || onlyOverdue) && (
             <button
@@ -822,7 +880,7 @@ export function AdminSectionMonitoringView({
             </button>
           )}
 
-          {unassignedTickets.length > 0 && (
+          {!readOnly && unassignedTickets.length > 0 && (
             <button
               type="button"
               onClick={() => setUnassignedModalOpen(true)}
@@ -910,167 +968,174 @@ export function AdminSectionMonitoringView({
               ]}
             />
 
-            <span className="text-[0.72rem] font-semibold text-[#64748B] font-mono-tabular">
-              {totalMonitoredAssyCount} Assy unik
-              {totalMonitoredReportCount > totalMonitoredAssyCount
-                ? ` · ${totalMonitoredReportCount} masalah`
-                : ''}
-            </span>
+            <div className="flex items-center gap-4 flex-wrap">
+              <SectionMatrixLegend />
+              <span className="text-[0.72rem] font-semibold text-[#64748B] font-mono-tabular">
+                {totalMonitoredAssyCount} Assy unik
+                {totalMonitoredReportCount > totalMonitoredAssyCount
+                  ? ` · ${totalMonitoredReportCount} masalah`
+                  : ''}
+              </span>
+            </div>
           </div>
 
-          {/* Midnight Navy Table Header (Desktop) */}
-          <div className="hidden md:grid md:grid-cols-12 gap-4 px-5 py-2.5 bg-[#0B162C] text-white text-[0.68rem] font-bold uppercase tracking-[0.14em] shrink-0">
-            <div className="col-span-3">Assy</div>
-            <div className="col-span-4">Ringkasan Masalah</div>
-            <div className="col-span-3">Progres Section</div>
-            <div className="col-span-1 text-right">Status</div>
-            <div className="col-span-1 text-right">Update</div>
-          </div>
+          {/* Horizontal-Scroll-Safe Table Wrapper for 9-Cell Section Grid */}
+          <div className="flex-1 min-h-0 overflow-auto flex flex-col bg-white">
+            {/* Midnight Navy Table Header (Desktop) */}
+            <div className="hidden lg:grid lg:grid-cols-[minmax(148px,1.45fr)_minmax(185px,2.05fr)_minmax(490px,4.9fr)_98px_92px] gap-3.5 px-5 py-2.5 bg-[#0B162C] text-white text-[0.68rem] font-bold uppercase tracking-[0.14em] shrink-0 sticky top-0 z-10 min-w-[1070px]">
+              <div>Assy</div>
+              <div>Ringkasan Masalah</div>
+              <div className="text-center">Progres Section</div>
+              <div className="text-center">Status</div>
+              <div className="text-right">Update</div>
+            </div>
 
-          {/* Scrollable Unique-Assy Rows */}
-          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#E6EDF7] bg-white">
-            {visibleListGroups.length === 0 ? (
-              <div className="py-16 px-6 text-center space-y-1.5">
-                <p className="font-display text-lg font-bold text-[#0B162C]">
-                  Belum ada Assy di daftar ini
-                </p>
-                <p className="text-xs text-[#64748B]">
-                  Report NG yang sudah dipilih section-nya akan tampil otomatis dan disatukan per Assy unik.
-                </p>
-              </div>
-            ) : (
-              visibleListGroups.map((group) => {
-                const isMergedMulti = group.tickets.length > 1;
-                const primaryTicket = group.tickets[0];
-                const primaryTitle = summarizeComplaintTitle(
-                  primaryTicket.rawText,
-                  primaryTicket.tags[0]
-                );
-                const pMeta = PRIORITY_META[group.highestPriority];
-                const sMeta = statusMeta(group.status);
-                const pct =
-                  group.totalSlots > 0
-                    ? Math.round((group.closedSlots / group.totalSlots) * 100)
-                    : 0;
+            {/* Scrollable Unique-Assy Rows */}
+            <div className="flex-1 divide-y divide-[#E6EDF7] bg-white lg:min-w-[1070px]">
+              {visibleListGroups.length === 0 ? (
+                <div className="py-16 px-6 text-center space-y-1.5">
+                  <p className="font-display text-lg font-bold text-[#0B162C]">
+                    Belum ada Assy di daftar ini
+                  </p>
+                  <p className="text-xs text-[#64748B]">
+                    {readOnly && customerDept
+                      ? `Report NG yang dikirim Dept ${customerDept} akan tampil di sini beserta progres 9 section ENG.`
+                      : readOnly
+                        ? 'Seluruh report NG lintas departemen beserta progres 9 section ENG akan tampil di sini (Read-Only).'
+                        : 'Report NG yang sudah dipilih section-nya akan tampil otomatis dan disatukan per Assy unik.'}
+                  </p>
+                </div>
+              ) : (
+                visibleListGroups.map((group) => {
+                  const isMergedMulti = group.tickets.length > 1;
+                  const primaryTicket = group.tickets[0];
+                  const primaryTitle = summarizeComplaintTitle(
+                    primaryTicket.rawText,
+                    primaryTicket.tags[0]
+                  );
+                  const pMeta = PRIORITY_META[group.highestPriority];
 
-                return (
-                  <button
-                    key={group.assyKey}
-                    type="button"
-                    onClick={() => handleOpenAssyDetail(group)}
-                    className="w-full text-left px-4 sm:px-5 py-3.5 hover:bg-[#F4F8FF] transition-colors cursor-pointer grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-center"
-                  >
-                    {/* Assy + Merged Problem Count */}
-                    <div className="md:col-span-3 min-w-0">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-mono-tabular text-[0.62rem] font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded leading-none shrink-0">
-                          {Array.from(new Set(group.tickets.map((t) => t.prodDept))).join('/')}
-                        </span>
-                        <span className="font-mono-tabular text-[0.8125rem] font-extrabold text-[#0B162C] truncate">
-                          {group.assyNo}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[0.72rem] text-[#64748B] mt-0.5 truncate">
-                        {isMergedMulti ? (
-                          <span className="font-bold text-[#1D6BFF]">
-                            {group.tickets.length} masalah disatukan
-                          </span>
-                        ) : (
-                          <span className="font-mono-tabular truncate">
-                            {primaryTicket.cctNo}
-                            {primaryTicket.wpNo
-                              ? ` · ${
-                                  primaryTicket.wpNo.toUpperCase().startsWith('WP')
-                                    ? primaryTicket.wpNo
-                                    : `WP ${primaryTicket.wpNo}`
-                                }`
-                              : ''}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Problem Summary */}
-                    <div className="md:col-span-4 min-w-0 space-y-0.5">
-                      <p className="text-[0.8125rem] font-bold text-[#0B162C] truncate">
-                        {primaryTitle}
-                      </p>
-                      <div className="flex items-center gap-1.5 text-xs text-[#64748B] truncate">
-                        <span className={`font-bold uppercase tracking-wider text-[0.68rem] shrink-0 ${pMeta.textClass}`}>
-                          {pMeta.shortLabel}
-                        </span>
-                        {(group.slaEval.isActiveOverdue || group.slaEval.state === 'warning') && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span
-                              className={`font-mono-tabular inline-flex items-center gap-1 text-[0.7rem] font-bold shrink-0 ${
-                                group.slaEval.isActiveOverdue ? 'text-[#DC2626]' : 'text-[#D97706]'
-                              }`}
-                            >
-                              {group.slaEval.isActiveOverdue ? (
-                                <AlertTriangle className="w-3 h-3 shrink-0" />
-                              ) : (
-                                <Clock className="w-3 h-3 shrink-0" />
-                              )}
-                              <span>{group.slaEval.shortLabel}</span>
-                            </span>
-                          </>
-                        )}
-                        <span aria-hidden="true">·</span>
-                        {group.adminPendingNotes.length > 0 ? (
-                          <span className="text-[#D97706] font-semibold truncate">
-                            Pending: {group.adminPendingNotes[0]}
-                          </span>
-                        ) : isMergedMulti ? (
-                          <span className="truncate">
-                            +{group.tickets.length - 1} masalah lain:{' '}
-                            {summarizeComplaintTitle(
-                              group.tickets[1].rawText,
-                              group.tickets[1].tags[0]
-                            )}
-                          </span>
-                        ) : (
-                          <span className="truncate">{primaryTicket.prodPic}</span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Section Progress Bar + Quiet Section Names */}
-                    <div className="md:col-span-3 min-w-0 space-y-1">
-                      <div className="flex items-center gap-2.5">
-                        <div className="flex-1 h-1.5 bg-[#E6EDF7] rounded-full overflow-hidden max-w-[120px]">
-                          <div
-                            className={`h-full rounded-full ${sMeta.barClass}`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        <span className="font-mono-tabular text-xs font-bold text-[#0B162C] shrink-0">
-                          {group.closedSlots}/{group.totalSlots}
-                        </span>
-                      </div>
-                      <p className="text-[0.72rem] text-[#64748B] truncate">
-                        {formatSectionPreview(group.mergedSections)}
-                      </p>
-                    </div>
-
-                    {/* Status */}
-                    <div className="md:col-span-1 flex items-center md:justify-end">
-                      <span className={`text-xs font-bold whitespace-nowrap ${sMeta.textClass}`}>
-                        {sMeta.label}
-                      </span>
-                    </div>
-
-                    {/* Updated Time */}
-                    <div
-                      title={formatDateTime(group.latestUpdatedMs)}
-                      className="md:col-span-1 text-left md:text-right font-mono-tabular text-xs text-[#64748B] whitespace-nowrap"
+                  return (
+                    <button
+                      key={group.assyKey}
+                      type="button"
+                      onClick={() => handleOpenAssyDetail(group)}
+                      className="w-full text-left px-4 sm:px-5 py-3 hover:bg-[#F4F8FF] transition-colors cursor-pointer grid grid-cols-1 lg:grid-cols-[minmax(148px,1.45fr)_minmax(185px,2.05fr)_minmax(490px,4.9fr)_98px_92px] gap-2.5 lg:gap-3.5 items-center"
                     >
-                      {formatPhaseDateTime(group.latestUpdatedMs)}
-                    </div>
-                  </button>
-                );
-              })
-            )}
+                      {/* Column 1: Assy + Merged Problem Count */}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono-tabular text-[0.62rem] font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded leading-none shrink-0">
+                            {Array.from(new Set(group.tickets.map((t) => t.prodDept))).join('/')}
+                          </span>
+                          <span className="font-mono-tabular text-[0.8125rem] font-extrabold text-[#0B162C] truncate">
+                            {group.assyNo}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[0.72rem] text-[#64748B] mt-0.5 truncate">
+                          {isMergedMulti ? (
+                            <span className="font-bold text-[#1D6BFF]">
+                              {group.tickets.length} masalah disatukan
+                            </span>
+                          ) : (
+                            <span className="font-mono-tabular truncate">
+                              {primaryTicket.cctNo}
+                              {primaryTicket.wpNo
+                                ? ` · ${
+                                    primaryTicket.wpNo.toUpperCase().startsWith('WP')
+                                      ? primaryTicket.wpNo
+                                      : `WP ${primaryTicket.wpNo}`
+                                  }`
+                                : ''}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Column 2: Problem Summary */}
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[0.8125rem] font-bold text-[#0B162C] truncate">
+                          {primaryTitle}
+                        </p>
+                        <div className="flex items-center gap-1.5 text-xs text-[#64748B] truncate">
+                          <span
+                            className={`font-bold uppercase tracking-wider text-[0.68rem] shrink-0 ${pMeta.textClass}`}
+                          >
+                            {pMeta.shortLabel}
+                          </span>
+                          {(group.slaEval.isActiveOverdue || group.slaEval.state === 'warning') && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                className={`font-mono-tabular inline-flex items-center gap-1 text-[0.7rem] font-bold shrink-0 ${
+                                  group.slaEval.isActiveOverdue
+                                    ? 'text-[#DC2626]'
+                                    : 'text-[#D97706]'
+                                }`}
+                              >
+                                {group.slaEval.isActiveOverdue ? (
+                                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                                ) : (
+                                  <Clock className="w-3 h-3 shrink-0" />
+                                )}
+                                <span>{group.slaEval.shortLabel}</span>
+                              </span>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
+                          {group.adminPendingNotes.length > 0 ? (
+                            <span className="text-[#D97706] font-semibold truncate">
+                              Pending: {group.adminPendingNotes[0]}
+                            </span>
+                          ) : isMergedMulti ? (
+                            <span className="truncate">
+                              +{group.tickets.length - 1} masalah lain:{' '}
+                              {summarizeComplaintTitle(
+                                group.tickets[1].rawText,
+                                group.tickets[1].tags[0]
+                              )}
+                            </span>
+                          ) : (
+                            <span className="truncate">{primaryTicket.prodPic}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Column 3: 9-Cell Section Status Grid */}
+                      <div className="min-w-0 overflow-x-auto py-0.5">
+                        <SectionProgressMatrix
+                          cellsBySection={group.cellsBySection}
+                          highlightSection={sectionFilter}
+                        />
+                      </div>
+
+                      {/* Column 4: Matching Status Grid Tile */}
+                      <div className="flex items-center justify-between lg:justify-center gap-2">
+                        <MonitoringStatusTile
+                          status={group.status}
+                          unassigned={group.totalSlots === 0}
+                          ticketSolved={group.allTicketsSolved}
+                        />
+                        <span
+                          title={formatDateTime(group.latestUpdatedMs)}
+                          className="lg:hidden font-mono-tabular text-xs text-[#64748B] whitespace-nowrap"
+                        >
+                          {formatPhaseDateTime(group.latestUpdatedMs)}
+                        </span>
+                      </div>
+
+                      {/* Column 5: Updated Time (Desktop) */}
+                      <div
+                        title={formatDateTime(group.latestUpdatedMs)}
+                        className="hidden lg:block text-right font-mono-tabular text-xs text-[#64748B] whitespace-nowrap"
+                      >
+                        {formatPhaseDateTime(group.latestUpdatedMs)}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
           </div>
         </section>
       ) : (
@@ -1161,7 +1226,7 @@ export function AdminSectionMonitoringView({
                     type="button"
                     onClick={() => {
                       setUnassignedModalOpen(false);
-                      onOpenTicketThread(t.id);
+                      onOpenTicketThread?.(t.id);
                     }}
                     className="w-full text-left px-5 py-3.5 hover:bg-[#F4F8FF] transition-colors cursor-pointer flex items-center justify-between gap-4"
                   >
@@ -1241,20 +1306,22 @@ export function AdminSectionMonitoringView({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetId = detailTicket.id;
-                    handleCloseAssyDetail();
-                    onOpenTicketThread(targetId);
-                  }}
-                  className="h-8 px-3 text-xs font-bold text-white bg-white/15 border border-white/25 rounded-lg hover:bg-white hover:text-[#1E1B4B] cursor-pointer inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Pesan Customer</span>
-                </button>
+                {onOpenTicketThread && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetId = detailTicket.id;
+                      handleCloseAssyDetail();
+                      onOpenTicketThread(targetId);
+                    }}
+                    className="h-8 px-3 text-xs font-bold text-white bg-white/15 border border-white/25 rounded-lg hover:bg-white hover:text-[#1E1B4B] cursor-pointer inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{readOnly ? 'Lihat Pesan' : 'Pesan Customer'}</span>
+                  </button>
+                )}
 
-                {detailTicket.status !== 'solved' && (
+                {!readOnly && onOpenEngValidationForTicket && detailTicket.status !== 'solved' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1369,8 +1436,8 @@ export function AdminSectionMonitoringView({
                 )}
               </div>
 
-              {/* Admin Pending Override */}
-              {detailTicket.affectedSections.length > 0 && (
+              {/* Admin Pending Override (Admin ENG Only) */}
+              {!readOnly && onToggleAdminSectionPending && detailTicket.affectedSections.length > 0 && (
                 <div className="p-4 rounded-xl bg-white border border-[#D8E2F0] space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B162C]">
@@ -1435,19 +1502,171 @@ export function AdminSectionMonitoringView({
                 </div>
               )}
 
-              {/* Edit Affected Sections */}
-              <div className="pt-1">
-                <SectionFilterSelector
-                  ticket={detailTicket}
-                  defaultAdminPic={defaultAdminPic}
-                  submitting={submitting}
-                  compact
-                  photoCache={photoCache}
-                  onEnsurePhoto={onEnsurePhoto}
-                  onZoomImage={onZoomImage}
-                  onSaveSections={onSaveAffectedSections}
-                />
-              </div>
+              {/* Read-Only Section Status Matrix & PIC Remarks for Customer OR Editable Selector for Admin ENG */}
+              {readOnly ? (
+                <div className="p-4 rounded-xl bg-white border border-[#D8E2F0] space-y-4">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-[#0B162C]">
+                        Progres 9 Section ENG (Read-Only)
+                      </p>
+                      <p className="text-[0.72rem] text-[#64748B] mt-0.5">
+                        {detailTicket.affectedSections.length > 0
+                          ? `${detailTicket.affectedSections.filter((s) => getTicketSectionState(detailTicket, s).status === 'close').length}/${detailTicket.affectedSections.length} section terdampak telah Close`
+                          : 'Menunggu Admin ENG menentukan section terdampak.'}
+                      </p>
+                    </div>
+                    <SectionMatrixLegend />
+                  </div>
+
+                  <div className="overflow-x-auto pb-0.5">
+                    <SectionProgressMatrix
+                      cellsBySection={Object.fromEntries(
+                        detailTicket.affectedSections.map((secId) => {
+                          const st = getTicketSectionState(detailTicket, secId);
+                          return [
+                            secId,
+                            {
+                              affected: true,
+                              status: st.status,
+                              closedCount: st.status === 'close' ? 1 : 0,
+                              totalCount: 1,
+                              picNames: st.picName ? [st.picName] : [],
+                              assignedPicNames: st.assignedPicName ? [st.assignedPicName] : [],
+                            },
+                          ];
+                        })
+                      )}
+                    />
+                  </div>
+
+                  {detailTicket.adminSectionMonitoringPending && detailTicket.adminSectionPendingNote && (
+                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-[#92400E]">
+                      <strong>Catatan Pending Admin ENG:</strong> {detailTicket.adminSectionPendingNote}
+                    </div>
+                  )}
+
+                  {detailTicket.affectedSections.length > 0 && (
+                    <div className="rounded-lg border border-[#D8E2F0] overflow-hidden">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-[#0B162C] text-white text-[0.65rem] font-bold uppercase tracking-wider">
+                            <th className="py-2 px-3 w-10 text-center">No</th>
+                            <th className="py-2 px-3 w-[160px]">Section ENG</th>
+                            <th className="py-2 px-3 w-[170px]">PIC ENG</th>
+                            <th className="py-2 px-3">Remarks & Evidence</th>
+                            <th className="py-2 px-3 w-[108px] text-center">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E6EDF7] bg-white">
+                          {detailTicket.affectedSections.map((secId, idx) => {
+                            const st = getTicketSectionState(detailTicket, secId);
+                            const evidenceSrc =
+                              st.hasEvidence && st.evidencePhotoId
+                                ? photoCache[st.evidencePhotoId]
+                                : null;
+                            const statusBadge =
+                              st.status === 'close'
+                                ? { cls: 'mon-tile-closed', label: 'CLOSED' }
+                                : st.status === 'pending'
+                                  ? { cls: 'mon-tile-pending', label: 'PENDING' }
+                                  : { cls: 'mon-tile-progress', label: 'ON PROG' };
+
+                            return (
+                              <tr key={secId} className="align-top">
+                                <td className="py-2.5 px-3 text-center font-mono-tabular font-bold text-[#64748B]">
+                                  {idx + 1}
+                                </td>
+                                <td className="py-2.5 px-3 font-bold text-[#0B162C]">
+                                  {ENG_SECTION_META[secId].label}
+                                </td>
+                                <td className="py-2.5 px-3 text-[#3B4B68]">
+                                  {st.picName ? (
+                                    <span className="inline-flex items-center gap-1 font-semibold text-[#0B162C]">
+                                      <UserCheck className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+                                      <span>{st.picName}</span>
+                                    </span>
+                                  ) : st.assignedPicName ? (
+                                    <span className="text-[#1D6BFF] font-semibold">
+                                      Target: {st.assignedPicName}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[#94A3B8]">—</span>
+                                  )}
+                                  {st.updatedAtMs > 0 && (
+                                    <p className="text-[0.66rem] text-[#64748B] font-mono-tabular mt-0.5">
+                                      {formatPhaseDateTime(st.updatedAtMs)}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 space-y-1.5 text-[#3B4B68]">
+                                  {st.note ? (
+                                    <p className="whitespace-pre-wrap leading-relaxed text-[#0B162C]">
+                                      {st.note}
+                                    </p>
+                                  ) : st.pendingReason ? (
+                                    <p className="whitespace-pre-wrap leading-relaxed text-[#B45309] font-medium">
+                                      Pending: {st.pendingReason}
+                                    </p>
+                                  ) : (
+                                    <span className="text-[#94A3B8] italic">Belum ada remarks PIC</span>
+                                  )}
+                                  {st.hasEvidence && (
+                                    <div className="pt-1">
+                                      {evidenceSrc ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onZoomImage(
+                                              evidenceSrc,
+                                              `Evidence ${ENG_SECTION_META[secId].label} · ${detailTicket.assyNo}`
+                                            )
+                                          }
+                                          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-[#D8E2F0] bg-[#F8FAFD] hover:bg-[#EFF6FF] text-[0.7rem] font-semibold text-[#1D6BFF] cursor-pointer"
+                                        >
+                                          <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                                          <span>Lihat Foto Evidence</span>
+                                        </button>
+                                      ) : (
+                                        <span className="text-[0.68rem] text-[#64748B]">
+                                          Memuat foto evidence...
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 text-center">
+                                  <span
+                                    className={`mon-tile ${statusBadge.cls} inline-flex px-2 py-1 rounded text-[0.64rem] font-extrabold tracking-wide`}
+                                  >
+                                    {statusBadge.label}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                onSaveAffectedSections && (
+                  <div className="pt-1">
+                    <SectionFilterSelector
+                      ticket={detailTicket}
+                      defaultAdminPic={defaultAdminPic}
+                      picUsers={picUsers}
+                      submitting={submitting}
+                      compact
+                      photoCache={photoCache}
+                      onEnsurePhoto={onEnsurePhoto}
+                      onZoomImage={onZoomImage}
+                      onSaveSections={onSaveAffectedSections}
+                    />
+                  </div>
+                )
+              )}
 
               {/* Chronological Audit Trail */}
               <TicketAuditTimeline
