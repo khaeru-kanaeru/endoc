@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Camera,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   FileText,
   History,
   MessageSquarePlus,
@@ -15,7 +17,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { EngSectionId, Role, ThreadMessage, Ticket, TicketPriority, ToastType } from '../types/ngflow';
+import {
+  EngSectionId,
+  Role,
+  SlaConfig,
+  ThreadMessage,
+  Ticket,
+  TicketPriority,
+  ToastType,
+} from '../types/ngflow';
 import {
   compressImageFile,
   extractTagsFromText,
@@ -26,9 +36,11 @@ import {
   PRIORITY_META,
   summarizeComplaintTitle,
 } from '../utils/ngflow';
+import { evaluateTicketSla } from '../utils/slaAndExport';
 import { MailProgressStepper } from './MailProgressStepper';
 import { PicSectionRemarksCard } from './PicSectionRemarksCard';
 import { SectionFilterSelector } from './SectionFilterSelector';
+import { TicketAuditTimeline } from './TicketAuditTimeline';
 import { TicketStatusMarker } from './TicketStatusMarker';
 import { ValidationStampBadge } from './ValidationStampBadge';
 
@@ -40,6 +52,8 @@ interface MailThreadViewProps {
   photoCache: Record<string, string>;
   submitting: boolean;
   floatingModal?: boolean;
+  slaConfig?: SlaConfig;
+  nowMs?: number;
   onCloseThread: () => void;
   onEnsurePhoto: (photoId: string) => void;
   onZoomImage: (src: string, caption: string) => void;
@@ -76,6 +90,8 @@ export function MailThreadView({
   photoCache,
   submitting,
   floatingModal = false,
+  slaConfig,
+  nowMs,
   onCloseThread,
   onEnsurePhoto,
   onZoomImage,
@@ -386,6 +402,37 @@ export function MailThreadView({
                   · {rounds.length} Masalah ({solvedRoundsCount} Solve)
                 </span>
               )}
+
+              {!isTrashed &&
+                role === 'engineering' &&
+                slaConfig &&
+                (() => {
+                  const sla = evaluateTicketSla(ticket, slaConfig, nowMs ?? Date.now());
+                  const tone =
+                    sla.state === 'overdue'
+                      ? 'bg-red-50 text-[#DC2626]'
+                      : sla.state === 'warning'
+                        ? 'bg-amber-50 text-[#B45309]'
+                        : sla.state === 'met'
+                          ? 'bg-emerald-50 text-[#059669]'
+                          : 'bg-white/95 text-[#334155]';
+                  return (
+                    <>
+                      <span className="text-white/45 select-none">·</span>
+                      <span
+                        title={`Target SLA Respon ${sla.targetResponseMinutes}m · Solve ${sla.targetResolveMinutes}m`}
+                        className={`font-mono-tabular inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.68rem] font-extrabold whitespace-nowrap ${tone}`}
+                      >
+                        {sla.state === 'overdue' ? (
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <Clock className="w-3 h-3 shrink-0" />
+                        )}
+                        <span>{sla.shortLabel}</span>
+                      </span>
+                    </>
+                  );
+                })()}
             </div>
           </div>
         </div>
@@ -1214,6 +1261,14 @@ export function MailThreadView({
             onEnsurePhoto={onEnsurePhoto}
             onZoomImage={onZoomImage}
             onSaveSections={onSaveAffectedSections}
+          />
+        )}
+
+        {!isTrashed && role === 'engineering' && (
+          <TicketAuditTimeline
+            workspaceId={ticket.workspaceId}
+            ticket={ticket}
+            messages={messages}
           />
         )}
 

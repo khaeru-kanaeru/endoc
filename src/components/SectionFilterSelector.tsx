@@ -199,6 +199,65 @@ export function SectionFilterSelector({
         </span>
       </div>
 
+      {/* Quick-Triage Preset Strip */}
+      <div className="px-4 py-2 bg-white border-b border-[#E2E8F0] flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-[0.7rem] font-semibold text-[#64748B]">
+          Pilih cepat:
+        </span>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() =>
+              setSelected((prev) =>
+                Array.from(
+                  new Set<EngSectionId>([
+                    ...prev,
+                    'JointDrawing',
+                    'HousingDrawing',
+                    'JigDrawing',
+                    'DrawingVisual',
+                  ])
+                )
+              )
+            }
+            className="px-2 py-1 text-[0.7rem] font-semibold text-[#334155] bg-[#F8FAFD] hover:bg-[#EFF6FF] hover:text-[#1D6BFF] border border-[#D8E2F0] rounded-md cursor-pointer whitespace-nowrap transition-colors disabled:opacity-50"
+          >
+            + Semua Drawing
+          </button>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() =>
+              setSelected((prev) =>
+                Array.from(new Set<EngSectionId>([...prev, 'JobStationACC', 'JobStationFin']))
+              )
+            }
+            className="px-2 py-1 text-[0.7rem] font-semibold text-[#334155] bg-[#F8FAFD] hover:bg-[#EFF6FF] hover:text-[#1D6BFF] border border-[#D8E2F0] rounded-md cursor-pointer whitespace-nowrap transition-colors disabled:opacity-50"
+          >
+            + Job Station
+          </button>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => setSelected([...ENG_SECTION_IDS])}
+            className="px-2 py-1 text-[0.7rem] font-semibold text-[#334155] bg-[#F8FAFD] hover:bg-[#EFF6FF] hover:text-[#1D6BFF] border border-[#D8E2F0] rounded-md cursor-pointer whitespace-nowrap transition-colors disabled:opacity-50"
+          >
+            Pilih Semua
+          </button>
+          {selected.length > 0 && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setSelected([])}
+              className="px-2 py-1 text-[0.7rem] font-semibold text-[#DC2626] bg-white hover:bg-red-50 border border-red-200 rounded-md cursor-pointer whitespace-nowrap transition-colors disabled:opacity-50"
+            >
+              Kosongkan
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Full-Width Vertical Table List (ENDER Bab II Style) */}
       <div className="bg-white">
         <div className="overflow-x-auto">

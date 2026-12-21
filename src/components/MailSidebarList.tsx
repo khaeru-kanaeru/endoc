@@ -1,17 +1,19 @@
 import { useEffect, useRef } from 'react';
-import { Mail, MailOpen, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { DraftItem, MailFolder, Role, Ticket } from '../types/ngflow';
+import { AlertTriangle, Clock, Mail, MailOpen, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { DraftItem, MailFolder, Role, SlaConfig, Ticket } from '../types/ngflow';
 import {
   formatDateTime,
   formatPhaseDateTime,
   PRIORITY_META,
   summarizeComplaintTitle,
 } from '../utils/ngflow';
+import { evaluateTicketSla } from '../utils/slaAndExport';
 
 interface MailSidebarListProps {
   folder: MailFolder;
   role: Role;
   nowMs: number;
+  slaConfig?: SlaConfig;
   tickets: Ticket[];
   drafts: DraftItem[];
   totalFolderCount: number;
@@ -32,6 +34,8 @@ interface MailSidebarListProps {
 export function MailSidebarList({
   folder,
   role,
+  nowMs,
+  slaConfig,
   tickets,
   drafts,
   totalFolderCount,
@@ -454,15 +458,41 @@ export function MailSidebarList({
                     {summaryTitle}
                   </p>
 
-                  {(isSolved || isNeedInfo) && (
-                    <span
-                      className={`shrink-0 pt-0.5 text-xs ${
-                        isUnread ? 'font-extrabold' : 'font-semibold opacity-80'
-                      } ${isSolved ? 'text-[#059669]' : 'text-[#D97706]'}`}
-                    >
-                      {isSolved ? 'Solved' : 'Perlu Info'}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2 shrink-0 pt-0.5">
+                    {role === 'engineering' &&
+                      !isTrash &&
+                      !isSolved &&
+                      slaConfig &&
+                      (() => {
+                        const sla = evaluateTicketSla(ticket, slaConfig, nowMs);
+                        if (sla.state !== 'overdue' && sla.state !== 'warning') return null;
+                        return (
+                          <span
+                            title={`Target SLA Solve: ${sla.targetResolveMinutes} menit`}
+                            className={`font-mono-tabular inline-flex items-center gap-1 text-[0.7rem] font-bold whitespace-nowrap ${
+                              sla.state === 'overdue' ? 'text-[#DC2626]' : 'text-[#D97706]'
+                            }`}
+                          >
+                            {sla.state === 'overdue' ? (
+                              <AlertTriangle className="w-3 h-3 shrink-0" />
+                            ) : (
+                              <Clock className="w-3 h-3 shrink-0" />
+                            )}
+                            <span>{sla.shortLabel}</span>
+                          </span>
+                        );
+                      })()}
+
+                    {(isSolved || isNeedInfo) && (
+                      <span
+                        className={`shrink-0 text-xs ${
+                          isUnread ? 'font-extrabold' : 'font-semibold opacity-80'
+                        } ${isSolved ? 'text-[#059669]' : 'text-[#D97706]'}`}
+                      >
+                        {isSolved ? 'Solved' : 'Perlu Info'}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Row 3 (Expanded list): Single-line message excerpt */}

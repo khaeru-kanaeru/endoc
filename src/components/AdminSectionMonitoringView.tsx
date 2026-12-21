@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
+  ArrowUpDown,
   CheckCircle2,
   ClipboardCheck,
   Clock,
   Columns3,
+  Download,
   ExternalLink,
   FileText,
   Filter,
@@ -12,6 +15,7 @@ import {
   List,
   PauseCircle,
   PlayCircle,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import {
@@ -21,8 +25,11 @@ import {
   PROD_DEPTS,
   ProdDept,
   SectionTaskStatus,
+  SlaConfig,
+  SlaEvaluation,
   Ticket,
   TicketPriority,
+  ToastType,
 } from '../types/ngflow';
 import {
   computeAdminMonitoringStatus,
@@ -37,9 +44,15 @@ import {
   PRIORITY_ORDER,
   summarizeComplaintTitle,
 } from '../utils/ngflow';
+import {
+  DEFAULT_SLA_CONFIG,
+  evaluateTicketSla,
+  exportFilteredTicketsToCsv,
+} from '../utils/slaAndExport';
 import { GeneralSearchBar } from './GeneralSearchBar';
 import { StatusFilterBar, StatusFilterTone } from './StatusFilterBar';
 import { SectionFilterSelector } from './SectionFilterSelector';
+import { TicketAuditTimeline } from './TicketAuditTimeline';
 import { TicketStatusMarker } from './TicketStatusMarker';
 
 interface AdminSectionMonitoringViewProps {
@@ -47,9 +60,14 @@ interface AdminSectionMonitoringViewProps {
   defaultAdminPic: string;
   photoCache: Record<string, string>;
   submitting: boolean;
+  nowMs?: number;
+  slaConfig?: SlaConfig;
+  workspaceName?: string;
   prodDeptFilter?: 'all' | ProdDept;
   deptCounts?: Record<ProdDept, number>;
   onProdDeptFilterChange?: (dept: 'all' | ProdDept) => void;
+  onOpenSlaConfig?: () => void;
+  onShowToast?: (message: string, type: ToastType) => void;
   onEnsurePhoto: (photoId: string) => void;
   onZoomImage: (src: string, caption: string) => void;
   onSaveAffectedSections: (
@@ -87,6 +105,7 @@ interface AssyMonitoringGroup {
   closedSlots: number;
   picPendingSlots: number;
   adminPendingNotes: string[];
+  slaEval: SlaEvaluation;
 }
 
 interface MonitoringColumnDef {
@@ -105,9 +124,14 @@ export function AdminSectionMonitoringView({
   defaultAdminPic,
   photoCache,
   submitting,
+  nowMs,
+  slaConfig,
+  workspaceName,
   prodDeptFilter = 'all',
   deptCounts,
   onProdDeptFilterChange,
+  onOpenSlaConfig,
+  onShowToast,
   onEnsurePhoto,
   onZoomImage,
   onSaveAffectedSections,
@@ -116,9 +140,13 @@ export function AdminSectionMonitoringView({
   onOpenEngValidationForTicket,
   onOpenEnderModal,
 }: AdminSectionMonitoringViewProps) {
+  const effectiveSlaConfig = slaConfig || DEFAULT_SLA_CONFIG;
+  const effectiveNowMs = nowMs ?? Date.now();
   const [searchQuery, setSearchQuery] = useState('');
   const [sectionFilter, setSectionFilter] = useState<'ALL' | EngSectionId>('ALL');
   const [statusTab, setStatusTab] = useState<'all' | AdminMonitoringStatus>('all');
+  const [sortMode, setSortMode] = useState<'sla' | 'priority' | 'newest'>('sla');
+  const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [layoutMode, setLayoutMode] = useState<'list' | 'kanban'>('list');
   const [detailAssyKey, setDetailAssyKey] = useState<string | null>(null);
   const [activeProblemTicketId, setActiveProblemTicketId] = useState<string | null>(null);
@@ -133,6 +161,7 @@ export function AdminSectionMonitoringView({
     allAssyGroupsByKey,
     totalMonitoredAssyCount,
     totalMonitoredReportCount,
+    overdueAssyCount,
   } = useMemo(() => {
     const unassigned: Ticket[] = [];
     const groupedMap = new Map<string, Ticket[]>();
@@ -236,6 +265,14 @@ export function AdminSectionMonitoringView({
         };
       });
 
+      let worstSlaEval = evaluateTicketSla(sortedTickets[0], effectiveSlaConfig, effectiveNowMs);
+      for (let i = 1; i < sortedTickets.length; i++) {
+        const candidate = evaluateTicketSla(sortedTickets[i], effectiveSlaConfig, effectiveNowMs);
+        if (candidate.urgencyRank > worstSlaEval.urgencyRank) {
+          worstSlaEval = candidate;
+        }
+      }
+
       const group: AssyMonitoringGroup = {
         assyKey,
         assyNo: sortedTickets[0].assyNo.trim() || assyKey,
@@ -248,6 +285,7 @@ export function AdminSectionMonitoringView({
         closedSlots,
         picPendingSlots,
         adminPendingNotes,
+        slaEval: worstSlaEval,
       };
 
       groupsByKey.set(assyKey, group);
@@ -260,6 +298,17 @@ export function AdminSectionMonitoringView({
 
     const sortGroupBucket = (list: AssyMonitoringGroup[]) =>
       [...list].sort((a, b) => {
+        if (sortMode === 'sla') {
+          if (a.slaEval.urgencyRank !== b.slaEval.urgencyRank) {
+            return b.slaEval.urgencyRank - a.slaEval.urgencyRank;
+          }
+          const pDiff = PRIORITY_ORDER[a.highestPriority] - PRIORITY_ORDER[b.highestPriority];
+          if (pDiff !== 0) return pDiff;
+          return b.latestUpdatedMs - a.latestUpdatedMs;
+        }
+        if (sortMode === 'newest') {
+          return b.latestUpdatedMs - a.latestUpdatedMs;
+        }
         const pDiff = PRIORITY_ORDER[a.highestPriority] - PRIORITY_ORDER[b.highestPriority];
         if (pDiff !== 0) return pDiff;
         return b.latestUpdatedMs - a.latestUpdatedMs;
@@ -270,7 +319,14 @@ export function AdminSectionMonitoringView({
     const closeSorted = sortGroupBucket(closeRaw);
     const pendingSorted = sortGroupBucket(pendingRaw);
 
+    const overdueCountTotal = [...openSorted, ...onProgressSorted, ...pendingSorted].filter(
+      (g) => g.slaEval.isActiveOverdue
+    ).length;
+
     const matchesGroupFilters = (group: AssyMonitoringGroup) => {
+      if (onlyOverdue && !group.slaEval.isActiveOverdue) {
+        return false;
+      }
       if (
         sectionFilter !== 'ALL' &&
         !group.mergedSections.some((s) => s.sectionId === sectionFilter)
@@ -361,14 +417,40 @@ export function AdminSectionMonitoringView({
       totalMonitoredAssyCount:
         openSorted.length + onProgressSorted.length + closeSorted.length + pendingSorted.length,
       totalMonitoredReportCount: reportCount,
+      overdueAssyCount: overdueCountTotal,
     };
-  }, [tickets, sectionFilter, searchQuery]);
+  }, [tickets, sectionFilter, searchQuery, sortMode, onlyOverdue, effectiveSlaConfig, effectiveNowMs]);
 
   const visibleListGroups = useMemo(() => {
-    if (statusTab === 'all') return allFilteredGroups;
-    const col = columns.find((c) => c.key === statusTab);
-    return col ? col.items : [];
-  }, [statusTab, allFilteredGroups, columns]);
+    const base =
+      statusTab === 'all'
+        ? allFilteredGroups
+        : columns.find((c) => c.key === statusTab)?.items || [];
+    if (statusTab !== 'all' || sortMode !== 'sla') return base;
+    return [...base].sort((a, b) => {
+      const aClosed = a.status === 'close' ? 1 : 0;
+      const bClosed = b.status === 'close' ? 1 : 0;
+      if (aClosed !== bClosed) return aClosed - bClosed;
+      if (a.slaEval.urgencyRank !== b.slaEval.urgencyRank) {
+        return b.slaEval.urgencyRank - a.slaEval.urgencyRank;
+      }
+      return b.latestUpdatedMs - a.latestUpdatedMs;
+    });
+  }, [statusTab, allFilteredGroups, columns, sortMode]);
+
+  const handleExportMonitoringCsv = () => {
+    const groupsToExport = layoutMode === 'list' ? visibleListGroups : allFilteredGroups;
+    const flatTickets = groupsToExport.flatMap((g) => g.tickets);
+    if (flatTickets.length === 0) {
+      onShowToast?.('Tidak ada data monitoring terfilter untuk diekspor.', 'warning');
+      return;
+    }
+    const { rowCount } = exportFilteredTicketsToCsv(flatTickets, effectiveSlaConfig, effectiveNowMs, {
+      workspaceName,
+      scopeLabel: `monitoring-${statusTab}${sectionFilter !== 'ALL' ? `-${sectionFilter}` : ''}`,
+    });
+    onShowToast?.(`Berhasil mengekspor ${rowCount} laporan Monitoring ke CSV Excel.`, 'success');
+  };
 
   const detailGroup = useMemo(
     () => (detailAssyKey ? allAssyGroupsByKey.get(detailAssyKey) || null : null),
@@ -564,13 +646,32 @@ export function AdminSectionMonitoringView({
 
         {/* Quiet Footer */}
         <div className="pt-2 border-t border-[#E6EDF7] flex items-center justify-between gap-2 text-[0.7rem] text-[#64748B]">
-          <span className={`font-bold uppercase tracking-wider ${pMeta.textClass}`}>
-            {pMeta.shortLabel}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className={`font-bold uppercase tracking-wider shrink-0 ${pMeta.textClass}`}>
+              {pMeta.shortLabel}
+            </span>
+            {(group.slaEval.isActiveOverdue || group.slaEval.state === 'warning') && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span
+                  className={`font-mono-tabular inline-flex items-center gap-1 font-bold whitespace-nowrap ${
+                    group.slaEval.isActiveOverdue ? 'text-[#DC2626]' : 'text-[#D97706]'
+                  }`}
+                >
+                  {group.slaEval.isActiveOverdue ? (
+                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                  ) : (
+                    <Clock className="w-3 h-3 shrink-0" />
+                  )}
+                  <span>{group.slaEval.shortLabel}</span>
+                </span>
+              </>
+            )}
+          </div>
           {!isMergedMulti ? (
             <TicketStatusMarker status={primaryTicket.status} compact />
           ) : (
-            <span className="font-mono-tabular font-bold text-[#0B162C]">
+            <span className="font-mono-tabular font-bold text-[#0B162C] shrink-0">
               {group.tickets.filter((t) => t.status === 'solved').length}/{group.tickets.length} Solved
             </span>
           )}
@@ -655,14 +756,67 @@ export function AdminSectionMonitoringView({
             </select>
           </div>
 
-          {(searchQuery || sectionFilter !== 'ALL') && (
+          <div className="flex items-center gap-1.5">
+            <ArrowUpDown className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+            <select
+              aria-label="Urutkan Antrean Monitoring"
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as 'sla' | 'priority' | 'newest')}
+              className="h-9 px-2.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#1D6BFF] cursor-pointer"
+            >
+              <option value="sla">Urut: SLA Overdue</option>
+              <option value="priority">Urut: Prioritas</option>
+              <option value="newest">Urut: Update Terbaru</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setOnlyOverdue((prev) => !prev)}
+            className={`h-9 px-3 text-xs font-bold rounded-lg border cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              onlyOverdue
+                ? 'bg-[#DC2626] text-white border-[#DC2626]'
+                : overdueAssyCount > 0
+                  ? 'bg-red-50 text-[#DC2626] border-red-200 hover:bg-red-100'
+                  : 'bg-white text-[#64748B] border-[#D8E2F0] hover:text-[#0B162C]'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>Overdue</span>
+            <span className="font-mono-tabular">({overdueAssyCount})</span>
+          </button>
+
+          {onOpenSlaConfig && (
+            <button
+              type="button"
+              onClick={onOpenSlaConfig}
+              title="Atur target SLA respon & penyelesaian"
+              className="h-9 px-3 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] hover:bg-[#EEF3FA] rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#1D6BFF] shrink-0" />
+              <span>Atur SLA</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleExportMonitoringCsv}
+            title="Ekspor data Monitoring terfilter ke file CSV Excel"
+            className="h-9 px-3 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] hover:bg-[#EEF3FA] rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+            <span>Export CSV</span>
+          </button>
+
+          {(searchQuery || sectionFilter !== 'ALL' || onlyOverdue) && (
             <button
               type="button"
               onClick={() => {
                 setSearchQuery('');
                 setSectionFilter('ALL');
+                setOnlyOverdue(false);
               }}
-              className="px-2 py-1.5 text-xs font-semibold text-[#1D6BFF] hover:underline cursor-pointer"
+              className="px-2 py-1.5 text-xs font-semibold text-[#1D6BFF] hover:underline cursor-pointer whitespace-nowrap"
             >
               Reset
             </button>
@@ -845,6 +999,23 @@ export function AdminSectionMonitoringView({
                         <span className={`font-bold uppercase tracking-wider text-[0.68rem] shrink-0 ${pMeta.textClass}`}>
                           {pMeta.shortLabel}
                         </span>
+                        {(group.slaEval.isActiveOverdue || group.slaEval.state === 'warning') && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={`font-mono-tabular inline-flex items-center gap-1 text-[0.7rem] font-bold shrink-0 ${
+                                group.slaEval.isActiveOverdue ? 'text-[#DC2626]' : 'text-[#D97706]'
+                              }`}
+                            >
+                              {group.slaEval.isActiveOverdue ? (
+                                <AlertTriangle className="w-3 h-3 shrink-0" />
+                              ) : (
+                                <Clock className="w-3 h-3 shrink-0" />
+                              )}
+                              <span>{group.slaEval.shortLabel}</span>
+                            </span>
+                          </>
+                        )}
                         <span aria-hidden="true">·</span>
                         {group.adminPendingNotes.length > 0 ? (
                           <span className="text-[#D97706] font-semibold truncate">
@@ -1277,6 +1448,12 @@ export function AdminSectionMonitoringView({
                   onSaveSections={onSaveAffectedSections}
                 />
               </div>
+
+              {/* Chronological Audit Trail */}
+              <TicketAuditTimeline
+                workspaceId={detailTicket.workspaceId}
+                ticket={detailTicket}
+              />
             </div>
           </div>
         </div>

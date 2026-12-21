@@ -571,6 +571,91 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TicketAuditLog": {
+      "title": "TicketAuditLog",
+      "description": "Immutable chronological audit trail entry capturing ticket status transitions, affected section assignments, and PIC ENG updates.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ticket_created",
+            "need_info_requested",
+            "customer_replied",
+            "ticket_reopened",
+            "sections_updated",
+            "admin_pending_toggled",
+            "pic_section_updated",
+            "ticket_validated",
+            "ticket_auto_validated",
+            "ticket_trashed",
+            "ticket_restored"
+          ]
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["produksi", "engineering", "pic_eng", "system"]
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "occurredAtMs": {
+          "type": "number"
+        },
+        "actorCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "ticketId",
+        "action",
+        "actorRole",
+        "actorName",
+        "summary",
+        "detail",
+        "occurredAtMs",
+        "actorCode",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -593,6 +678,10 @@
     "/workspaces/{workspaceId}/tickets/{ticketId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ThreadMessage" },
       "description": "Chronological email messages exchanged exclusively between Production and Admin Engineering within a ticket thread."
+    },
+    "/workspaces/{workspaceId}/tickets/{ticketId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/TicketAuditLog" },
+      "description": "Immutable chronological audit trail of status transitions, section assignments, and PIC ENG updates for a ticket."
     },
     "/workspaces/{workspaceId}/ticketPhotos/{photoId}": {
       "schema": { "$ref": "#/entities/TicketPhoto" },

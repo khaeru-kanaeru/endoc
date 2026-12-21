@@ -4,9 +4,11 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Clock,
+  Download,
   FileText,
   Layers,
   Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import {
@@ -23,13 +25,14 @@ import {
   PicEngUser,
   PROD_DEPTS,
   ProdDept,
+  SlaConfig,
   Ticket,
   TicketPriority,
   TicketStatus,
+  ToastType,
 } from '../types/ngflow';
 import {
   FALLBACK_TAG,
-  formatAgingDuration,
   formatPhaseDateTime,
   formatPhaseDelta,
   getTicketSectionState,
@@ -40,13 +43,18 @@ import {
   PRIORITY_ORDER,
   PROD_DEPT_META,
 } from '../utils/ngflow';
+import {
+  DEFAULT_SLA_CONFIG,
+  evaluateTicketSla,
+  exportFilteredTicketsToCsv,
+} from '../utils/slaAndExport';
 import { MessageDeliveryBadge } from './MessageDeliveryBadge';
 import { PicEngPerformanceSection } from './PicEngPerformanceSection';
 import { StatusFilterBar, StatusFilterTone } from './StatusFilterBar';
 import { TicketStatusMarker } from './TicketStatusMarker';
 
 type DashboardMode = 'problem_ng' | 'pic_performance';
-type DashboardStatusTab = 'all' | 'unsolved' | 'pending' | 'need_info' | 'solved';
+type DashboardStatusTab = 'all' | 'unsolved' | 'overdue' | 'pending' | 'need_info' | 'solved';
 
 interface EngineeringDashboardViewProps {
   workspaceName: string;
@@ -54,11 +62,14 @@ interface EngineeringDashboardViewProps {
   allDeptTickets?: Ticket[];
   picUsers?: PicEngUser[];
   nowMs: number;
+  slaConfig?: SlaConfig;
   dateRangeFilter: DateRangeFilter;
   prodDeptFilter?: 'all' | ProdDept;
   deptCounts?: Record<ProdDept, number>;
   onProdDeptFilterChange?: (dept: 'all' | ProdDept) => void;
   onDateRangeFilterChange: (range: DateRangeFilter) => void;
+  onOpenSlaConfig?: () => void;
+  onShowToast?: (message: string, type: ToastType) => void;
   onOpenTicket: (ticketId: string) => void;
   onOpenEnderModal?: (ticket: Ticket) => void;
   onOpenGlobalSearch: (initialQuery?: string) => void;
@@ -92,16 +103,20 @@ export function EngineeringDashboardView({
   allDeptTickets,
   picUsers = [],
   nowMs,
+  slaConfig,
   dateRangeFilter,
   prodDeptFilter = 'all',
   deptCounts,
   onProdDeptFilterChange,
   onDateRangeFilterChange,
+  onOpenSlaConfig,
+  onShowToast,
   onOpenTicket,
   onOpenEnderModal,
   onOpenGlobalSearch,
   onBackToMail,
 }: EngineeringDashboardViewProps) {
+  const effectiveSlaConfig = slaConfig || DEFAULT_SLA_CONFIG;
   const [dashboardMode, setDashboardMode] = useState<DashboardMode>('problem_ng');
   const [statusTab, setStatusTab] = useState<DashboardStatusTab>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -181,6 +196,7 @@ export function EngineeringDashboardView({
 
   const analytics = useMemo(() => {
     let solvedCount = 0;
+    let slaMetSolvedCount = 0;
     let pendingCount = 0;
     let needInfoCount = 0;
     let overdueCount = 0;
@@ -225,14 +241,16 @@ export function EngineeringDashboardView({
 
     for (const t of rangeTickets) {
       const isSolved = t.status === 'solved';
+      const sla = evaluateTicketSla(t, effectiveSlaConfig, nowMs);
       if (isSolved) {
         solvedCount += 1;
+        if (sla.state === 'met') slaMetSolvedCount += 1;
         totalSolveRounds += Math.max(1, t.solveCount || 1);
       } else {
         if (t.status === 'need_info') needInfoCount += 1;
         else pendingCount += 1;
 
-        if (formatAgingDuration(t.reportedAtMs, nowMs).severity === 'overdue') {
+        if (sla.isActiveOverdue) {
           overdueCount += 1;
         }
       }
@@ -306,6 +324,8 @@ export function EngineeringDashboardView({
     const totalCount = rangeTickets.length;
     const openCount = pendingCount + needInfoCount;
     const solveRate = totalCount > 0 ? Math.round((solvedCount / totalCount) * 100) : 0;
+    const slaComplianceRate =
+      solvedCount > 0 ? Math.round((slaMetSolvedCount / solvedCount) * 100) : 100;
 
     const categories = Array.from(categoryMap.values()).sort(
       (a, b) => b.total - a.total || b.open - a.open || a.tag.localeCompare(b.tag)
@@ -324,6 +344,8 @@ export function EngineeringDashboardView({
     return {
       totalCount,
       solvedCount,
+      slaMetSolvedCount,
+      slaComplianceRate,
       openCount,
       pendingCount,
       needInfoCount,
@@ -342,7 +364,7 @@ export function EngineeringDashboardView({
       dailyTrend,
       topAssyList,
     };
-  }, [rangeTickets, dateRangeFilter, nowMs]);
+  }, [rangeTickets, dateRangeFilter, nowMs, effectiveSlaConfig]);
 
   const effectiveCategory =
     selectedCategory !== 'ALL' && analytics.categories.some((c) => c.tag === selectedCategory)
@@ -353,6 +375,10 @@ export function EngineeringDashboardView({
     return rangeTickets
       .filter((t) => {
         if (statusTab === 'unsolved' && t.status === 'solved') return false;
+        if (statusTab === 'overdue') {
+          if (t.status === 'solved') return false;
+          if (!evaluateTicketSla(t, effectiveSlaConfig, nowMs).isActiveOverdue) return false;
+        }
         if (statusTab === 'pending' && t.status !== 'pending') return false;
         if (statusTab === 'need_info' && t.status !== 'need_info') return false;
         if (statusTab === 'solved' && t.status !== 'solved') return false;
@@ -371,12 +397,35 @@ export function EngineeringDashboardView({
         const bSolved = b.status === 'solved' ? 1 : 0;
         if (aSolved !== bSolved) return aSolved - bSolved;
         if (aSolved === 0 && bSolved === 0) {
+          const slaA = evaluateTicketSla(a, effectiveSlaConfig, nowMs);
+          const slaB = evaluateTicketSla(b, effectiveSlaConfig, nowMs);
+          if (slaA.urgencyRank !== slaB.urgencyRank) return slaB.urgencyRank - slaA.urgencyRank;
           const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
           if (pDiff !== 0) return pDiff;
         }
         return (b.lastMessageAtMs || b.reportedAtMs) - (a.lastMessageAtMs || a.reportedAtMs);
       });
-  }, [rangeTickets, statusTab, effectiveCategory, selectedPriority, tableQuery]);
+  }, [
+    rangeTickets,
+    statusTab,
+    effectiveCategory,
+    selectedPriority,
+    tableQuery,
+    effectiveSlaConfig,
+    nowMs,
+  ]);
+
+  const handleExportDashboardCsv = () => {
+    if (filteredRows.length === 0) {
+      onShowToast?.('Tidak ada data laporan terfilter untuk diekspor.', 'warning');
+      return;
+    }
+    const { rowCount } = exportFilteredTicketsToCsv(filteredRows, effectiveSlaConfig, nowMs, {
+      workspaceName,
+      scopeLabel: `dashboard-${prodDeptFilter}-${dateRangeFilter}-${statusTab}`,
+    });
+    onShowToast?.(`Berhasil mengekspor ${rowCount} laporan NG ke CSV Excel.`, 'success');
+  };
 
   const hasTableFilters = Boolean(
     statusTab !== 'all' ||
@@ -414,6 +463,7 @@ export function EngineeringDashboardView({
   const statusTabs: { value: DashboardStatusTab; label: string; count: number }[] = [
     { value: 'all', label: 'Semua', count: analytics.totalCount },
     { value: 'unsolved', label: 'Aktif', count: analytics.openCount },
+    { value: 'overdue', label: 'Overdue SLA', count: analytics.overdueCount },
     { value: 'pending', label: 'Menunggu', count: analytics.pendingCount },
     { value: 'need_info', label: 'Perlu Info', count: analytics.needInfoCount },
     { value: 'solved', label: 'Solved', count: analytics.solvedCount },
@@ -508,6 +558,27 @@ export function EngineeringDashboardView({
             ))}
           </div>
 
+          {onOpenSlaConfig && (
+            <button
+              type="button"
+              onClick={onOpenSlaConfig}
+              className="px-3 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#1D6BFF]" />
+              <span>Atur SLA</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleExportDashboardCsv}
+            title="Ekspor daftar laporan terfilter ke CSV Excel"
+            className="px-3 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5 text-[#059669]" />
+            <span>Export CSV</span>
+          </button>
+
           <button
             type="button"
             onClick={() => onOpenGlobalSearch('')}
@@ -568,17 +639,22 @@ export function EngineeringDashboardView({
             </div>
 
             <div className="p-5 space-y-1.5">
-              <div className="text-xs font-semibold text-[#64748B]">Antrean Aktif</div>
+              <div className="text-xs font-semibold text-[#64748B]">Antrean Aktif &amp; SLA</div>
               <div className="flex items-baseline gap-2">
                 <span className="font-display text-4xl font-bold text-[#EA580C] leading-none tabular-nums">
                   {analytics.openCount}
                 </span>
                 {analytics.overdueCount > 0 ? (
-                  <span className="font-mono-tabular text-xs font-bold text-[#DC2626]">
-                    {analytics.overdueCount} Overdue (&gt;24j)
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStatusTab('overdue')}
+                    className="font-mono-tabular text-xs font-bold text-[#DC2626] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{analytics.overdueCount} Overdue SLA</span>
+                  </button>
                 ) : (
-                  <span className="text-xs text-[#64748B]">belum solved</span>
+                  <span className="text-xs font-semibold text-[#059669]">0 Overdue SLA</span>
                 )}
               </div>
               <div className="text-xs text-[#64748B] font-mono-tabular pt-1">
@@ -589,7 +665,7 @@ export function EngineeringDashboardView({
             </div>
 
             <div className="p-5 space-y-1.5">
-              <div className="text-xs font-semibold text-[#64748B]">Kecepatan Tangani</div>
+              <div className="text-xs font-semibold text-[#64748B]">Kecepatan &amp; Kepatuhan SLA</div>
               <div className="flex items-baseline gap-2">
                 <span className="font-display text-4xl font-bold text-[#1D6BFF] leading-none tabular-nums">
                   {analytics.avgSolveLabel}
@@ -597,8 +673,16 @@ export function EngineeringDashboardView({
                 <span className="text-xs text-[#64748B]">rata-rata solve</span>
               </div>
               <div className="text-xs text-[#64748B] font-mono-tabular pt-1">
-                Respon awal Eng:{' '}
-                <span className="text-[#0B162C] font-bold">{analytics.avgViewLabel}</span>
+                Respon: <span className="text-[#0B162C] font-bold">{analytics.avgViewLabel}</span>
+                {' · '}
+                SLA Met:{' '}
+                <span
+                  className={`font-bold ${
+                    analytics.slaComplianceRate >= 80 ? 'text-[#059669]' : 'text-[#D97706]'
+                  }`}
+                >
+                  {analytics.solvedCount > 0 ? `${analytics.slaComplianceRate}%` : '-'}
+                </span>
               </div>
             </div>
           </section>
@@ -1178,7 +1262,7 @@ export function EngineeringDashboardView({
                     count: tab.count,
                     tone: (tab.value === 'all'
                       ? 'all'
-                      : tab.value === 'unsolved'
+                      : tab.value === 'unsolved' || tab.value === 'overdue'
                         ? 'open'
                         : tab.value === 'pending'
                           ? 'pending'
@@ -1200,6 +1284,15 @@ export function EngineeringDashboardView({
                     <option value="high">Tinggi ({analytics.highCount})</option>
                     <option value="normal">Normal ({analytics.normalCount})</option>
                   </select>
+
+                  <button
+                    type="button"
+                    onClick={handleExportDashboardCsv}
+                    className="h-8 px-3 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#059669]" />
+                    <span>Export CSV ({filteredRows.length})</span>
+                  </button>
 
                   {hasTableFilters && (
                     <button
@@ -1283,7 +1376,7 @@ export function EngineeringDashboardView({
                         const pMeta = PRIORITY_META[ticket.priority];
                         const primaryTag = ticket.tags[0] || FALLBACK_TAG;
                         const isSolved = ticket.status === 'solved';
-                        const aging = formatAgingDuration(ticket.reportedAtMs, nowMs);
+                        const sla = evaluateTicketSla(ticket, effectiveSlaConfig, nowMs);
                         const affectedCount = ticket.affectedSections?.length || 0;
                         const closedSecCount = (ticket.affectedSections || []).filter(
                           (secId) => getTicketSectionState(ticket, secId).status === 'close'
@@ -1383,24 +1476,32 @@ export function EngineeringDashboardView({
                               </div>
                               <div className="text-[0.68rem] text-[#64748B] mt-0.5 inline-flex items-center justify-end gap-1">
                                 {isSolved ? (
-                                  <span className="text-[#059669] font-semibold">
-                                    Solve {formatPhaseDelta(ticket.reportedAtMs, ticket.validatedAtMs) || ''}
+                                  <span
+                                    title={`Target SLA Solve: ${sla.targetResolveMinutes} menit`}
+                                    className={`font-semibold ${
+                                      sla.state === 'overdue' ? 'text-[#D97706]' : 'text-[#059669]'
+                                    }`}
+                                  >
+                                    Solve {formatPhaseDelta(ticket.reportedAtMs, ticket.validatedAtMs) || ''} · {sla.shortLabel}
                                   </span>
                                 ) : (
-                                  <>
-                                    <Clock className="w-2.5 h-2.5" />
-                                    <span
-                                      className={
-                                        aging.severity === 'overdue'
-                                          ? 'text-[#DC2626] font-bold'
-                                          : aging.severity === 'warning'
-                                            ? 'text-[#D97706] font-semibold'
-                                            : 'text-[#64748B]'
-                                      }
-                                    >
-                                      {aging.label}
-                                    </span>
-                                  </>
+                                  <span
+                                    title={`Target SLA Solve: ${sla.targetResolveMinutes} menit`}
+                                    className={`inline-flex items-center gap-1 ${
+                                      sla.state === 'overdue'
+                                        ? 'text-[#DC2626] font-bold'
+                                        : sla.state === 'warning'
+                                          ? 'text-[#D97706] font-semibold'
+                                          : 'text-[#64748B]'
+                                    }`}
+                                  >
+                                    {sla.state === 'overdue' ? (
+                                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                                    ) : (
+                                      <Clock className="w-2.5 h-2.5 shrink-0" />
+                                    )}
+                                    <span>{sla.shortLabel}</span>
+                                  </span>
                                 )}
                               </div>
                             </td>

@@ -642,7 +642,7 @@ export function matchesDateRange(epochMs: number, range: DateRangeFilter, nowMs:
   return nowMs - epochMs <= days * 24 * 60 * 60 * 1000;
 }
 
-export function formatAgingDuration(reportedAtMs: number, nowMs: number): {
+export function formatAgingDuration(reportedAtMs: number, nowMs: number = Date.now()): {
   label: string;
   severity: 'normal' | 'warning' | 'overdue';
 } {
@@ -739,6 +739,10 @@ export function formatDateTime(epochMs: number | null | undefined): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+export function formatDateTimeShort(epochMs: number | null | undefined): string {
+  return formatDateTime(epochMs);
 }
 
 const MONTH_SHORT_ID = [
@@ -1142,6 +1146,52 @@ export function sanitizeId(raw: string | undefined, prefix: string): string {
   return generateEntityId(prefix);
 }
 
+export function getPriorityWeight(priority: TicketPriority): number {
+  if (priority === 'critical') return 3;
+  if (priority === 'high') return 2;
+  return 1;
+}
+
+export function getPriorityMeta(priority: TicketPriority) {
+  return PRIORITY_META[priority] || PRIORITY_META.normal;
+}
+
+export function getEngSectionLabel(secId: EngSectionId): string {
+  return ENG_SECTION_META[secId]?.label || secId;
+}
+
+export function getSectionTaskStatusLabel(
+  status: SectionTaskState['status'] | null | undefined
+): string {
+  if (status === 'close') return 'Close';
+  if (status === 'pending') return 'Pending';
+  return 'Open';
+}
+
+export function getAdminMonitoringStatusLabel(status: AdminMonitoringStatus | null): string {
+  if (status === 'close') return 'Close';
+  if (status === 'on_progress') return 'On Progress';
+  if (status === 'pending') return 'Pending';
+  if (status === 'open') return 'Open';
+  return 'Belum Difilter';
+}
+
+export function getTicketSectionProgress(
+  ticket: Pick<Ticket, 'affectedSections' | 'sectionStates'>
+): { total: number; closed: number; pending: number; open: number } {
+  const sections = ticket.affectedSections || [];
+  let closed = 0;
+  let pending = 0;
+  let open = 0;
+  for (const sec of sections) {
+    const st = ticket.sectionStates?.[sec]?.status || 'open';
+    if (st === 'close') closed += 1;
+    else if (st === 'pending') pending += 1;
+    else open += 1;
+  }
+  return { total: sections.length, closed, pending, open };
+}
+
 export function findDuplicateTickets(
   tickets: Ticket[],
   assyNo: string,
@@ -1152,10 +1202,36 @@ export function findDuplicateTickets(
   const normCct = normalizeCode(cctNo);
   if (!normAssy || !normCct) return [];
 
-  return tickets.filter((t) => {
+  const matches = tickets.filter((t) => {
+    if (t.isDeleted) return false;
     if (excludeId && t.id === excludeId) return false;
     return normalizeCode(t.assyNo) === normAssy && normalizeCode(t.cctNo) === normCct;
   });
+
+  return matches.sort((a, b) => {
+    const aOpen = a.status !== 'solved' ? 1 : 0;
+    const bOpen = b.status !== 'solved' ? 1 : 0;
+    if (aOpen !== bOpen) return bOpen - aOpen;
+    const pDiff = getPriorityWeight(b.priority) - getPriorityWeight(a.priority);
+    if (pDiff !== 0) return pDiff;
+    return b.lastMessageAtMs - a.lastMessageAtMs;
+  });
+}
+
+export function partitionDuplicateTickets(matches: Ticket[]): {
+  openMatches: Ticket[];
+  solvedMatches: Ticket[];
+} {
+  const openMatches: Ticket[] = [];
+  const solvedMatches: Ticket[] = [];
+  for (const ticket of matches) {
+    if (ticket.status !== 'solved') {
+      openMatches.push(ticket);
+    } else {
+      solvedMatches.push(ticket);
+    }
+  }
+  return { openMatches, solvedMatches };
 }
 
 export function synthesizeLegacyMessages(ticket: Ticket): ThreadMessage[] {

@@ -5,6 +5,9 @@ import {
   compressImageFile,
   extractTagsFromText,
   findDuplicateTickets,
+  formatAgingDuration,
+  getTicketSectionProgress,
+  partitionDuplicateTickets,
   PRIORITY_META,
 } from '../utils/ngflow';
 import { TicketStatusMarker } from './TicketStatusMarker';
@@ -54,6 +57,7 @@ export function CreateTicketModal({
   const [prodPic, setProdPic] = useState(defaultProdPic);
   const [rawText, setRawText] = useState('');
   const [prodPhoto, setProdPhoto] = useState<string | null>(null);
+  const [duplicateConfirmed, setDuplicateConfirmed] = useState(false);
 
   const assyInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -103,6 +107,20 @@ export function CreateTicketModal({
     [existingTickets, assyNo, cctNo]
   );
 
+  const { openMatches, solvedMatches } = useMemo(
+    () => partitionDuplicateTickets(duplicateMatches),
+    [duplicateMatches]
+  );
+
+  const openMatchesKey = useMemo(
+    () => openMatches.map((m) => m.id).join('|'),
+    [openMatches]
+  );
+
+  useEffect(() => {
+    setDuplicateConfirmed(false);
+  }, [assyNo, cctNo, openMatchesKey]);
+
   if (!open) return null;
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -125,6 +143,7 @@ export function CreateTicketModal({
     setPriority('normal');
     setRawText('');
     setProdPhoto(null);
+    setDuplicateConfirmed(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -137,6 +156,14 @@ export function CreateTicketModal({
 
     if (!cleanAssy || !cleanCct || !cleanPic || !cleanText) {
       onShowToast('No. Assy, No. CCT, PIC Input, dan Deskripsi NG wajib diisi.', 'warning');
+      return;
+    }
+
+    if (openMatches.length > 0 && !duplicateConfirmed) {
+      onShowToast(
+        'Centang konfirmasi duplikat terlebih dahulu atau buka thread aktif Assy & CCT yang sama.',
+        'warning'
+      );
       return;
     }
 
@@ -249,37 +276,120 @@ export function CreateTicketModal({
 
           {/* Automatic Duplicate Detection Banner */}
           {duplicateMatches.length > 0 && (
-            <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
-                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-                <span>{duplicateMatches.length} dokumen Assy & CCT sama ditemukan</span>
-              </div>
-              <div className="space-y-1.5">
-                {duplicateMatches.slice(0, 3).map((dup) => (
-                  <div
-                    key={dup.id}
-                    className="flex items-center justify-between gap-3 bg-white border border-amber-200 rounded-lg px-3 py-1.5 text-xs"
-                  >
-                    <div className="min-w-0 flex items-center gap-2">
-                      <TicketStatusMarker status={dup.status} compact />
-                      <span className="text-slate-700 truncate inline-block max-w-[280px]">
-                        {dup.rawText}
-                      </span>
+            <div
+              className={`p-3 rounded-lg space-y-2.5 border ${
+                openMatches.length > 0
+                  ? 'bg-red-50/80 border-red-300'
+                  : 'bg-amber-50 border-amber-300'
+              }`}
+            >
+              {openMatches.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-start gap-2 text-xs font-bold text-red-900">
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    <div>
+                      <div>
+                        Peringatan Duplikat Aktif: {openMatches.length} tiket Open untuk Assy &amp;
+                        CCT ini masih diproses
+                      </div>
+                      <p className="text-[11px] font-normal text-red-800/90 mt-0.5">
+                        Periksa thread aktif di bawah agar tidak terjadi laporan ganda pada line
+                        yang sama.
+                      </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onInspectDuplicate(dup.id);
-                      }}
-                      className="shrink-0 text-blue-700 hover:text-blue-900 font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                    >
-                      Buka
-                      <ExternalLink className="w-3 h-3" />
-                    </button>
                   </div>
-                ))}
-              </div>
+                  <div className="space-y-1.5">
+                    {openMatches.slice(0, 3).map((dup) => {
+                      const prog = getTicketSectionProgress(dup);
+                      const age = formatAgingDuration(dup.reportedAtMs);
+                      return (
+                        <div
+                          key={dup.id}
+                          className="flex items-center justify-between gap-3 bg-white border border-red-200 rounded-lg px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <TicketStatusMarker status={dup.status} compact />
+                              <span className="font-mono-tabular font-bold text-slate-800">
+                                {dup.prodDept}
+                              </span>
+                              <span className="text-slate-300">·</span>
+                              <span className="text-slate-600">{dup.prodPic}</span>
+                              <span className="text-slate-300">·</span>
+                              <span className="font-mono-tabular text-slate-500">{age.label}</span>
+                              {prog.total > 0 && (
+                                <>
+                                  <span className="text-slate-300">·</span>
+                                  <span className="font-mono-tabular font-semibold text-blue-700">
+                                    {prog.closed}/{prog.total} section close
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                            <p className="text-slate-700 truncate">{dup.rawText}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onInspectDuplicate(dup.id);
+                            }}
+                            className="shrink-0 text-blue-700 hover:text-blue-900 font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                          >
+                            Buka Thread Aktif
+                            <ExternalLink className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <label className="flex items-start gap-2 pt-1 text-[11.5px] font-semibold text-red-950 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={duplicateConfirmed}
+                      onChange={(e) => setDuplicateConfirmed(e.target.checked)}
+                      className="mt-0.5 h-3.5 w-3.5 rounded border-red-400 text-red-600 focus:ring-red-500"
+                    />
+                    <span>
+                      Saya sudah mengecek tiket aktif di atas dan mengonfirmasi masalah ini berbeda
+                      sehingga perlu membuat laporan baru.
+                    </span>
+                  </label>
+                </div>
+              )}
+
+              {solvedMatches.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-amber-900">
+                    Riwayat Solved Sebelumnya ({solvedMatches.length} tiket Assy &amp; CCT sama)
+                  </div>
+                  {solvedMatches.slice(0, 2).map((dup) => (
+                    <div
+                      key={dup.id}
+                      className="flex items-center justify-between gap-3 bg-white border border-amber-200 rounded-lg px-3 py-1.5 text-xs"
+                    >
+                      <div className="min-w-0 flex items-center gap-2">
+                        <TicketStatusMarker status={dup.status} compact />
+                        <span className="font-mono-tabular text-[11px] text-slate-500 shrink-0">
+                          {dup.prodDept}
+                        </span>
+                        <span className="text-slate-700 truncate">{dup.rawText}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onInspectDuplicate(dup.id);
+                        }}
+                        className="shrink-0 text-blue-700 hover:text-blue-900 font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        Lihat Riwayat
+                        <ExternalLink className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
+  ArrowUpDown,
   BarChart3,
   Bell,
   BellOff,
@@ -14,6 +16,7 @@ import {
   Mail,
   Search,
   Send,
+  SlidersHorizontal,
   Trash2,
   Upload,
   Users,
@@ -23,6 +26,13 @@ import {
   FALLBACK_TAG,
   normalizeAssyKey,
 } from '../utils/ngflow';
+import {
+  evaluateTicketSla,
+  exportFilteredTicketsToCsv,
+  loadSlaConfig,
+  saveSlaConfig,
+  sortTicketsByMode,
+} from '../utils/slaAndExport';
 import endocWordmarkImg from '../assets/endoc-wordmark.png';
 import { DesktopNotificationPermission } from '../utils/desktopNotifications';
 import { AdminPicUsersView } from '../components/AdminPicUsersView';
@@ -35,6 +45,7 @@ import { KebabMenu, KebabMenuGroup } from '../components/KebabMenu';
 import { MailSidebarList } from '../components/MailSidebarList';
 import { MailThreadView } from '../components/MailThreadView';
 import { PhaseGridBoardView } from '../components/PhaseGridBoardView';
+import { SlaConfigModal } from '../components/SlaConfigModal';
 import {
   ActiveView,
   DateRangeFilter,
@@ -44,9 +55,11 @@ import {
   PROD_DEPTS,
   ProdDept,
   QueueStatusFilter,
+  SlaConfig,
   ThreadMessage,
   Ticket,
   TicketPriority,
+  TicketSortMode,
   ToastType,
   Workspace,
   WorkspaceMember,
@@ -277,14 +290,61 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
     },
   ];
 
+  const [slaConfig, setSlaConfig] = useState<SlaConfig>(() => loadSlaConfig(workspace?.id || ''));
+  const [slaModalOpen, setSlaModalOpen] = useState(false);
+  const [mailSortMode, setMailSortMode] = useState<TicketSortMode>('default');
+  const [onlyOverdueMail, setOnlyOverdueMail] = useState(false);
+
+  useEffect(() => {
+    setSlaConfig(loadSlaConfig(workspace?.id || ''));
+  }, [workspace?.id]);
+
+  const handleSaveSlaConfig = (next: SlaConfig) => {
+    const saved = saveSlaConfig(workspace?.id || '', next);
+    setSlaConfig(saved);
+    onShowToast('Target SLA & eskalasi overdue berhasil diperbarui.', 'success');
+  };
+
   const effectiveFolder: MailFolder =
     activeFolder === 'outbox' || activeFolder === 'trash' ? activeFolder : 'inbox';
-  const folderTickets =
+  const rawFolderTickets =
     effectiveFolder === 'inbox'
       ? filteredInboxTickets
       : effectiveFolder === 'outbox'
         ? filteredOutboxTickets
         : filteredTrashTickets;
+  const inboxOverdueCount = useMemo(
+    () =>
+      filteredInboxTickets.filter(
+        (t) => t.status !== 'solved' && evaluateTicketSla(t, slaConfig, nowMs).isActiveOverdue
+      ).length,
+    [filteredInboxTickets, slaConfig, nowMs]
+  );
+  const folderTickets = useMemo(() => {
+    const base =
+      effectiveFolder === 'inbox' && onlyOverdueMail
+        ? rawFolderTickets.filter(
+            (t) => t.status !== 'solved' && evaluateTicketSla(t, slaConfig, nowMs).isActiveOverdue
+          )
+        : rawFolderTickets;
+    if (mailSortMode === 'default') return base;
+    return sortTicketsByMode(base, mailSortMode, slaConfig, nowMs, 'engineering');
+  }, [effectiveFolder, onlyOverdueMail, rawFolderTickets, mailSortMode, slaConfig, nowMs]);
+
+  const handleExportCurrentViewCsv = () => {
+    const listToExport = activeView === 'mail' ? folderTickets : allActiveTickets;
+    if (listToExport.length === 0) {
+      onShowToast('Tidak ada data terfilter untuk diekspor ke CSV.', 'warning');
+      return;
+    }
+    const scope = activeView === 'mail' ? `mail-${effectiveFolder}` : 'board-aktif';
+    const { rowCount } = exportFilteredTicketsToCsv(listToExport, slaConfig, nowMs, {
+      workspaceName: workspace?.name || 'endoc',
+      scopeLabel: scope,
+    });
+    onShowToast(`Berhasil mengekspor ${rowCount} laporan NG ke CSV Excel.`, 'success');
+  };
+
   const folderTotal =
     effectiveFolder === 'inbox'
       ? inboxTotalCount
@@ -754,6 +814,40 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
 
             {/* Shared Utility Filters */}
             <div className="flex items-center gap-2 justify-end flex-wrap">
+              {activeView === 'mail' && effectiveFolder === 'inbox' && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyOverdueMail((prev) => !prev)}
+                  className={`px-2.5 py-1.5 text-xs font-mono-tabular font-bold rounded-lg border cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                    onlyOverdueMail
+                      ? 'bg-[#DC2626] text-white border-[#DC2626]'
+                      : inboxOverdueCount > 0
+                        ? 'bg-red-50 text-[#DC2626] border-red-200 hover:bg-[#DC2626] hover:text-white'
+                        : 'bg-white text-[#64748B] border-[#D8E2F0] hover:text-[#0B162C]'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Overdue ({inboxOverdueCount})</span>
+                </button>
+              )}
+
+              {activeView === 'mail' && effectiveFolder !== 'trash' && (
+                <div className="inline-flex items-center gap-1">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+                  <select
+                    aria-label="Urutkan Antrean Pesan"
+                    value={mailSortMode}
+                    onChange={(e) => setMailSortMode(e.target.value as TicketSortMode)}
+                    className="px-2 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#1D6BFF] cursor-pointer"
+                  >
+                    <option value="default">Urut: Default</option>
+                    <option value="sla_overdue">Urut: SLA Overdue</option>
+                    <option value="priority">Urut: Prioritas</option>
+                    <option value="newest">Urut: Terbaru</option>
+                  </select>
+                </div>
+              )}
+
               {(activeView === 'grid' || effectiveFolder === 'inbox') && criticalCount > 0 && (
                 <button
                   type="button"
@@ -781,12 +875,34 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                 onReset={onResetFilters}
               />
 
-              {(hasActiveFilters || selectedTagFilter !== 'ALL') && (
+              <button
+                type="button"
+                onClick={() => setSlaModalOpen(true)}
+                title="Atur target SLA respon & penyelesaian"
+                className="px-2.5 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#1D6BFF]" />
+                <span>Atur SLA</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportCurrentViewCsv}
+                title="Ekspor daftar terfilter ke file CSV Excel"
+                className="px-2.5 py-1.5 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 text-[#059669]" />
+                <span>Export CSV</span>
+              </button>
+
+              {(hasActiveFilters || selectedTagFilter !== 'ALL' || onlyOverdueMail || mailSortMode !== 'default') && (
                 <button
                   type="button"
                   onClick={() => {
                     onResetFilters();
                     onSelectTagFilter('ALL');
+                    setOnlyOverdueMail(false);
+                    setMailSortMode('default');
                   }}
                   className="px-2.5 py-1.5 text-xs font-semibold text-[#1D6BFF] hover:underline cursor-pointer whitespace-nowrap"
                 >
@@ -862,6 +978,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                 folder={effectiveFolder}
                 role="engineering"
                 nowMs={nowMs}
+                slaConfig={slaConfig}
                 tickets={folderTickets}
                 drafts={[]}
                 totalFolderCount={folderTotal}
@@ -889,6 +1006,8 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                   defaultSenderName={defaultEngPic}
                   photoCache={photoCache}
                   submitting={submitting}
+                  slaConfig={slaConfig}
+                  nowMs={nowMs}
                   onCloseThread={onCloseThread}
                   onEnsurePhoto={onEnsurePhoto}
                   onZoomImage={onZoomImage}
@@ -927,9 +1046,14 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
             defaultAdminPic={defaultEngPic}
             photoCache={photoCache}
             submitting={submitting}
+            nowMs={nowMs}
+            slaConfig={slaConfig}
+            workspaceName={workspace?.name || 'Ruang Kerja Engineering'}
             prodDeptFilter={prodDeptFilter}
             deptCounts={deptCounts}
             onProdDeptFilterChange={onProdDeptFilterChange}
+            onOpenSlaConfig={() => setSlaModalOpen(true)}
+            onShowToast={onShowToast}
             onEnsurePhoto={onEnsurePhoto}
             onZoomImage={onZoomImage}
             onSaveAffectedSections={onSaveAffectedSections}
@@ -956,11 +1080,14 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
             allDeptTickets={allDeptTickets}
             picUsers={picUsers}
             nowMs={nowMs}
+            slaConfig={slaConfig}
             dateRangeFilter={dateRangeFilter}
             prodDeptFilter={prodDeptFilter}
             deptCounts={deptCounts}
             onProdDeptFilterChange={onProdDeptFilterChange}
             onDateRangeFilterChange={onDateRangeFilterChange}
+            onOpenSlaConfig={() => setSlaModalOpen(true)}
+            onShowToast={onShowToast}
             onOpenTicket={onOpenTicket}
             onOpenEnderModal={(t) => setEnderTicket(t)}
             onOpenGlobalSearch={onOpenGlobalSearch}
@@ -990,6 +1117,8 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
               photoCache={photoCache}
               submitting={submitting}
               floatingModal
+              slaConfig={slaConfig}
+              nowMs={nowMs}
               onCloseThread={onCloseThread}
               onEnsurePhoto={onEnsurePhoto}
               onZoomImage={onZoomImage}
@@ -1022,6 +1151,14 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
         onClose={() => setEnderTicket(null)}
         onZoomImage={onZoomImage}
         onShowToast={onShowToast}
+      />
+
+      {/* ADMIN ENG: CONFIGURABLE SLA TARGETS MODAL */}
+      <SlaConfigModal
+        isOpen={slaModalOpen}
+        config={slaConfig}
+        onClose={() => setSlaModalOpen(false)}
+        onSave={handleSaveSlaConfig}
       />
     </div>
   );

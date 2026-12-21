@@ -228,3 +228,64 @@ export interface BackupPayload {
   workspaceName?: string;
   tickets: BackupTicketRecord[];
 }
+
+export interface SlaPriorityTarget {
+  responseMinutes: number;
+  resolveMinutes: number;
+}
+
+export interface SlaConfig {
+  critical: SlaPriorityTarget;
+  high: SlaPriorityTarget;
+  normal: SlaPriorityTarget;
+  warningThresholdPct: number;
+}
+
+export type SlaState = 'on_track' | 'warning' | 'overdue' | 'met';
+
+export interface SlaEvaluation {
+  state: SlaState;
+  isActiveOverdue: boolean;
+  isResponseOverdue: boolean;
+  responseMinutes: number | null;
+  resolveMinutes: number | null;
+  elapsedMinutes: number;
+  targetResponseMinutes: number;
+  targetResolveMinutes: number;
+  breachMinutes: number;
+  remainingMinutes: number;
+  progressPct: number;
+  shortLabel: string;
+  urgencyRank: number;
+}
+
+export type TicketSortMode = 'default' | 'sla_overdue' | 'priority' | 'newest';
+
+export type TicketAuditAction =
+  | 'ticket_created'
+  | 'need_info_requested'
+  | 'customer_replied'
+  | 'ticket_reopened'
+  | 'sections_updated'
+  | 'admin_pending_toggled'
+  | 'pic_section_updated'
+  | 'ticket_validated'
+  | 'ticket_auto_validated'
+  | 'ticket_trashed'
+  | 'ticket_restored';
+
+export type AuditActorRole = 'produksi' | 'engineering' | 'pic_eng' | 'system';
+
+export interface TicketAuditLog {
+  id: string;
+  workspaceId: string;
+  ticketId: string;
+  action: TicketAuditAction;
+  actorRole: AuditActorRole;
+  actorName: string;
+  summary: string;
+  detail: string;
+  occurredAtMs: number;
+  isSynthesized?: boolean;
+}
+

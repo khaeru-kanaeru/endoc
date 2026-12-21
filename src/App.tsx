@@ -1269,35 +1269,36 @@ export default function App() {
       return;
     }
 
+    const isDefaultWs = workspace.id === DEFAULT_WORKSPACE_ID;
     const demoSequence: Array<{ role: Role; prodDept?: ProdDept; code: string; label: string }> = [
       {
         role: 'produksi',
         prodDept: 'PP',
-        code: workspace.prodCodePP || DEFAULT_PROD_PP_CODE,
+        code: workspace.prodCodePP || (isDefaultWs ? DEFAULT_PROD_PP_CODE : workspace.prodCode),
         label: 'Customer Dept PP',
       },
       {
         role: 'produksi',
         prodDept: 'HA',
-        code: workspace.prodCodeHA || DEFAULT_PROD_HA_CODE,
+        code: workspace.prodCodeHA || (isDefaultWs ? DEFAULT_PROD_HA_CODE : workspace.prodCode),
         label: 'Customer Dept HA',
       },
       {
         role: 'produksi',
         prodDept: 'VCFP',
-        code: workspace.prodCodeVCFP || DEFAULT_PROD_VCFP_CODE,
+        code: workspace.prodCodeVCFP || (isDefaultWs ? DEFAULT_PROD_VCFP_CODE : workspace.prodCode),
         label: 'Customer Dept VCFP',
       },
       {
         role: 'produksi',
         prodDept: 'Proto',
-        code: workspace.prodCodeProto || DEFAULT_PROD_PROTO_CODE,
+        code: workspace.prodCodeProto || (isDefaultWs ? DEFAULT_PROD_PROTO_CODE : workspace.prodCode),
         label: 'Customer Dept Proto',
       },
       {
         role: 'produksi',
         prodDept: 'HE-DOM',
-        code: workspace.prodCodeHEDOM || DEFAULT_PROD_HEDOM_CODE,
+        code: workspace.prodCodeHEDOM || (isDefaultWs ? DEFAULT_PROD_HEDOM_CODE : workspace.prodCode),
         label: 'Customer Dept HE-DOM',
       },
       {
@@ -1320,7 +1321,7 @@ export default function App() {
     const nextStep = demoSequence[(currentIdx + 1) % demoSequence.length];
 
     if (
-      workspace.id === DEFAULT_WORKSPACE_ID &&
+      isDefaultWs &&
       (!workspace.picEngCode ||
         !workspace.prodCodePP ||
         !workspace.prodCodeHA ||
@@ -1328,22 +1329,25 @@ export default function App() {
         !workspace.prodCodeProto ||
         !workspace.prodCodeHEDOM)
     ) {
-      void ensureDefaultWorkspaceExists().catch(() => {
-        // non-blocking backfill
-      });
-      setWorkspace((prev) =>
-        prev
-          ? {
-              ...prev,
-              picEngCode: prev.picEngCode || DEFAULT_PIC_ENG_CODE,
-              prodCodePP: prev.prodCodePP || DEFAULT_PROD_PP_CODE,
-              prodCodeHA: prev.prodCodeHA || DEFAULT_PROD_HA_CODE,
-              prodCodeVCFP: prev.prodCodeVCFP || DEFAULT_PROD_VCFP_CODE,
-              prodCodeProto: prev.prodCodeProto || DEFAULT_PROD_PROTO_CODE,
-              prodCodeHEDOM: prev.prodCodeHEDOM || DEFAULT_PROD_HEDOM_CODE,
-            }
-          : prev
-      );
+      void ensureDefaultWorkspaceExists()
+        .then(() => {
+          setWorkspace((prev) =>
+            prev && prev.id === DEFAULT_WORKSPACE_ID
+              ? {
+                  ...prev,
+                  picEngCode: prev.picEngCode || DEFAULT_PIC_ENG_CODE,
+                  prodCodePP: prev.prodCodePP || DEFAULT_PROD_PP_CODE,
+                  prodCodeHA: prev.prodCodeHA || DEFAULT_PROD_HA_CODE,
+                  prodCodeVCFP: prev.prodCodeVCFP || DEFAULT_PROD_VCFP_CODE,
+                  prodCodeProto: prev.prodCodeProto || DEFAULT_PROD_PROTO_CODE,
+                  prodCodeHEDOM: prev.prodCodeHEDOM || DEFAULT_PROD_HEDOM_CODE,
+                }
+              : prev
+          );
+        })
+        .catch(() => {
+          // retry on next interaction
+        });
     }
 
     const rememberedNextPic = resolveRememberedPic(

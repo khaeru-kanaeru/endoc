@@ -19,6 +19,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  AuditActorRole,
   BackupTicketRecord,
   CredentialSession,
   EngSectionId,
@@ -31,6 +32,8 @@ import {
   ThreadMessageKind,
   ThreadParticipantRole,
   Ticket,
+  TicketAuditAction,
+  TicketAuditLog,
   TicketPriority,
   TicketStatus,
   Workspace,
@@ -56,6 +59,8 @@ import {
   generateFourDigitUserCode,
   generateSixDigitPin,
   generateWorkspaceId,
+  getEngSectionLabel,
+  getSectionTaskStatusLabel,
   groupMessagesIntoRounds,
   isValidEngSectionId,
   isValidProdDept,
@@ -1034,6 +1039,93 @@ export async function fetchTicketMessages(
   }
 }
 
+function mapAuditLogDoc(data: DocumentData): TicketAuditLog {
+  return {
+    id: String(data.id || ''),
+    workspaceId: String(data.workspaceId || ''),
+    ticketId: String(data.ticketId || ''),
+    action: (data.action as TicketAuditAction) || 'ticket_created',
+    actorRole: (data.actorRole as AuditActorRole) || 'system',
+    actorName: String(data.actorName || 'Sistem'),
+    summary: String(data.summary || ''),
+    detail: String(data.detail || ''),
+    occurredAtMs:
+      typeof data.occurredAtMs === 'number'
+        ? data.occurredAtMs
+        : data.createdAt instanceof Timestamp
+          ? data.createdAt.toMillis()
+          : Date.now(),
+  };
+}
+
+export function subscribeTicketAuditLogs(
+  workspaceId: string,
+  ticketId: string,
+  onLogs: (logs: TicketAuditLog[]) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const path = `workspaces/${workspaceId}/tickets/${ticketId}/auditLogs`;
+  const q = query(
+    collection(db, 'workspaces', workspaceId, 'tickets', ticketId, 'auditLogs'),
+    where('workspaceId', '==', workspaceId),
+    where('ticketId', '==', ticketId),
+    limit(100)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((d) => mapAuditLogDoc(d.data()))
+        .sort((a, b) => b.occurredAtMs - a.occurredAtMs);
+      onLogs(list);
+    },
+    (error) => {
+      console.warn('Audit logs listener error at', path, error);
+      onError?.(error);
+    }
+  );
+}
+
+export async function recordTicketAuditLog(
+  workspaceId: string,
+  ticketId: string,
+  actorCode: string,
+  entry: {
+    action: TicketAuditAction;
+    actorRole: AuditActorRole;
+    actorName: string;
+    summary: string;
+    detail?: string;
+    occurredAtMs?: number;
+  }
+): Promise<void> {
+  if (!workspaceId || !ticketId || !/^[0-9]{6}$/.test(actorCode)) return;
+  const logId = generateEntityId('AUD');
+  const occurredAtMs = entry.occurredAtMs || Date.now();
+  const cleanActor = (entry.actorName || 'Sistem').trim().slice(0, 80) || 'Sistem';
+  const cleanSummary = (entry.summary || entry.action).trim().slice(0, 200) || 'Aktivitas tiket';
+  const cleanDetail = (entry.detail || '').trim().slice(0, 1000);
+
+  try {
+    await setDoc(doc(db, 'workspaces', workspaceId, 'tickets', ticketId, 'auditLogs', logId), {
+      id: logId,
+      workspaceId,
+      ticketId,
+      action: entry.action,
+      actorRole: entry.actorRole,
+      actorName: cleanActor,
+      summary: cleanSummary,
+      detail: cleanDetail,
+      occurredAtMs,
+      actorCode,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn('Could not persist audit log entry:', entry.action, error);
+  }
+}
+
 export function subscribeWorkspaceMembers(
   workspaceId: string,
   onMembers: (members: WorkspaceMember[]) => void
@@ -1384,18 +1476,21 @@ export async function createTicketInFirestore(
     payload.tags.length > 0
       ? payload.tags.slice(0, 10).map((t) => t.trim().slice(0, 60)).filter(Boolean)
       : [FALLBACK_TAG];
-  const cleanRaw = payload.rawText.trim().slice(0, 2000);
-  const cleanProdPic = payload.prodPic.trim().slice(0, 80);
+  const cleanAssy = payload.assyNo.trim().slice(0, 60) || '-';
+  const cleanCct = payload.cctNo.trim().slice(0, 60) || '-';
+  const cleanWp = payload.wpNo.trim().slice(0, 40);
+  const cleanRaw = payload.rawText.trim().slice(0, 2000) || '-';
+  const cleanProdPic = payload.prodPic.trim().slice(0, 80) || 'Customer';
 
-  try {
+  const commitCreateBatch = async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId), {
       id: ticketId,
       workspaceId,
       prodDept: cleanDept,
-      assyNo: payload.assyNo.trim().slice(0, 60),
-      cctNo: payload.cctNo.trim().slice(0, 60),
-      wpNo: payload.wpNo.trim().slice(0, 40),
+      assyNo: cleanAssy,
+      cctNo: cleanCct,
+      wpNo: cleanWp,
       priority: payload.priority,
       prodPic: cleanProdPic,
       rawText: cleanRaw,
@@ -1434,7 +1529,7 @@ export async function createTicketInFirestore(
       adminSectionMonitoringPending: false,
       adminSectionPendingNote: '',
       actorCode,
-      createdByUid: sessionId,
+      createdByUid: sessionId.slice(0, 128) || 'system',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1455,6 +1550,27 @@ export async function createTicketInFirestore(
     });
 
     await batch.commit();
+  };
+
+  try {
+    try {
+      await commitCreateBatch();
+    } catch (firstError) {
+      if (workspaceId === DEFAULT_WORKSPACE_ID && isPermissionDeniedError(firstError)) {
+        await ensureDefaultWorkspaceExists();
+        await commitCreateBatch();
+      } else {
+        throw firstError;
+      }
+    }
+    void recordTicketAuditLog(workspaceId, ticketId, actorCode, {
+      action: 'ticket_created',
+      actorRole: 'produksi',
+      actorName: cleanProdPic,
+      summary: `Laporan NG dibuat untuk Assy ${cleanAssy} / CCT ${cleanCct}`,
+      detail: `Dept ${cleanDept} · Prioritas ${payload.priority.toUpperCase()} · Kategori: ${cleanTags.join(', ')}`,
+      occurredAtMs: now,
+    });
     return { ticketId, prodPhotoId };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, ticketPath);
@@ -1569,6 +1685,14 @@ export async function requestTicketRevision(
 
   try {
     await commitRevisionBatch(ticket.messageCount || 1, ticket.attachmentCount || 0);
+    void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+      action: 'need_info_requested',
+      actorRole: 'engineering',
+      actorName: cleanSender,
+      summary: 'Admin ENG meminta klarifikasi (Need Info)',
+      detail: cleanNote.slice(0, 300),
+      occurredAtMs: now,
+    });
     return { newPhotoId };
   } catch (error) {
     if (isPermissionDeniedError(error)) {
@@ -1583,6 +1707,14 @@ export async function requestTicketRevision(
           currentTicket.messageCount || ticket.messageCount || 1,
           currentTicket.attachmentCount || ticket.attachmentCount || 0
         );
+        void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+          action: 'need_info_requested',
+          actorRole: 'engineering',
+          actorName: cleanSender,
+          summary: 'Admin ENG meminta klarifikasi (Need Info)',
+          detail: cleanNote.slice(0, 300),
+          occurredAtMs: now,
+        });
         return { newPhotoId };
       } catch (retryError) {
         handleFirestoreError(retryError, OperationType.UPDATE, path);
@@ -1762,6 +1894,16 @@ export async function submitProductionClarification(
 
   try {
     await commitClarificationBatch(isReopenFromSolved);
+    void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+      action: isReopenFromSolved ? 'ticket_reopened' : 'customer_replied',
+      actorRole: 'produksi',
+      actorName: cleanSender,
+      summary: isReopenFromSolved
+        ? 'Customer membuka kembali tiket dari Solved ke Pending'
+        : 'Customer mengirim balasan klarifikasi',
+      detail: (cleanReply || payload.rawText).slice(0, 300),
+      occurredAtMs: now,
+    });
     return { newProdPhotoId };
   } catch (error) {
     if (isPermissionDeniedError(error)) {
@@ -1787,6 +1929,16 @@ export async function submitProductionClarification(
           }
         );
         await commitClarificationBatch(false);
+        void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+          action: isReopenFromSolved ? 'ticket_reopened' : 'customer_replied',
+          actorRole: 'produksi',
+          actorName: cleanSender,
+          summary: isReopenFromSolved
+            ? 'Customer membuka kembali tiket dari Solved ke Pending'
+            : 'Customer mengirim balasan klarifikasi',
+          detail: (cleanReply || payload.rawText).slice(0, 300),
+          occurredAtMs: now,
+        });
         return { newProdPhotoId };
       } catch (retryError) {
         handleFirestoreError(retryError, OperationType.UPDATE, path);
@@ -1930,6 +2082,14 @@ export async function validateAndSolveTicket(
 
   try {
     await commitSolveBatch();
+    void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+      action: 'ticket_validated',
+      actorRole: 'engineering',
+      actorName: cleanEngPic,
+      summary: 'Admin ENG memvalidasi & menutup tiket (Solved)',
+      detail: cleanSolution.slice(0, 350),
+      occurredAtMs: now,
+    });
     return { newEngPhotoId };
   } catch (error) {
     if (isPermissionDeniedError(error)) {
@@ -1945,6 +2105,14 @@ export async function validateAndSolveTicket(
           Math.max(ticket.solveCount || 0, currentTicket.solveCount || 0) + 1
         );
         await commitSolveBatch(resolvedSolveCount);
+        void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+          action: 'ticket_validated',
+          actorRole: 'engineering',
+          actorName: cleanEngPic,
+          summary: 'Admin ENG memvalidasi & menutup tiket (Solved)',
+          detail: cleanSolution.slice(0, 350),
+          occurredAtMs: now,
+        });
         return { newEngPhotoId };
       } catch (retryError) {
         handleFirestoreError(retryError, OperationType.UPDATE, path);
@@ -2032,6 +2200,34 @@ export async function assignTicketAffectedSectionsInFirestore(
         createdAt: serverTimestamp(),
       });
       await batch.commit();
+      const prevSet = new Set(ticket.affectedSections || []);
+      const nextSet = new Set(dedupedSections);
+      const addedSec = dedupedSections.filter((s) => !prevSet.has(s)).map(getEngSectionLabel);
+      const removedSec = (ticket.affectedSections || [])
+        .filter((s) => !nextSet.has(s))
+        .map(getEngSectionLabel);
+      const diffParts: string[] = [];
+      if (addedSec.length > 0) diffParts.push(`+ ${addedSec.join(', ')}`);
+      if (removedSec.length > 0) diffParts.push(`- ${removedSec.join(', ')}`);
+      diffParts.push(
+        `Aktif (${dedupedSections.length}): ${dedupedSections.map(getEngSectionLabel).join(', ')}`
+      );
+      void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+        action: 'sections_updated',
+        actorRole: 'engineering',
+        actorName: cleanAdminPic,
+        summary: `Section terdampak diperbarui (${dedupedSections.length} section)`,
+        detail: diffParts.join(' · '),
+        occurredAtMs: now,
+      });
+      void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+        action: 'ticket_auto_validated',
+        actorRole: 'engineering',
+        actorName: compiled.engPic,
+        summary: 'Auto-validasi terkirim ke Customer (semua section Close)',
+        detail: compiled.engSolution.slice(0, 350),
+        occurredAtMs: now + 1,
+      });
       return { autoValidated: true };
     }
 
@@ -2044,6 +2240,28 @@ export async function assignTicketAffectedSectionsInFirestore(
       unreadForEng: false,
       actorCode,
       updatedAt: serverTimestamp(),
+    });
+    const prevSet = new Set(ticket.affectedSections || []);
+    const nextSet = new Set(dedupedSections);
+    const addedSec = dedupedSections.filter((s) => !prevSet.has(s)).map(getEngSectionLabel);
+    const removedSec = (ticket.affectedSections || [])
+      .filter((s) => !nextSet.has(s))
+      .map(getEngSectionLabel);
+    const diffParts: string[] = [];
+    if (addedSec.length > 0) diffParts.push(`+ ${addedSec.join(', ')}`);
+    if (removedSec.length > 0) diffParts.push(`- ${removedSec.join(', ')}`);
+    diffParts.push(
+      dedupedSections.length > 0
+        ? `Aktif (${dedupedSections.length}): ${dedupedSections.map(getEngSectionLabel).join(', ')}`
+        : 'Semua section dikosongkan'
+    );
+    void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+      action: 'sections_updated',
+      actorRole: 'engineering',
+      actorName: cleanAdminPic,
+      summary: `Section terdampak diperbarui (${dedupedSections.length} section)`,
+      detail: diffParts.join(' · '),
+      occurredAtMs: now,
     });
     return { autoValidated: false };
   } catch (error) {
@@ -2144,6 +2362,15 @@ export async function toggleAdminMonitoringPendingInFirestore(
       adminSectionPendingNote: pending ? pendingNote.trim().slice(0, 500) : '',
       actorCode,
       updatedAt: serverTimestamp(),
+    });
+    void recordTicketAuditLog(workspaceId, ticketId, actorCode, {
+      action: 'admin_pending_toggled',
+      actorRole: 'engineering',
+      actorName: 'Admin ENG',
+      summary: pending
+        ? 'Monitoring section ditandai Pending oleh Admin ENG'
+        : 'Status Pending monitoring section dibuka kembali',
+      detail: pending ? pendingNote.trim().slice(0, 350) : 'Kembali mengikuti progres section aktif',
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -2288,6 +2515,28 @@ export async function updatePicSectionTaskInFirestore(
         createdAt: serverTimestamp(),
       });
       await batch.commit();
+      const secLabel = getEngSectionLabel(sectionId);
+      const prevStatusLabel = getSectionTaskStatusLabel(prevState.status);
+      const nextStatusLabel = getSectionTaskStatusLabel(nextState.status);
+      const detailParts: string[] = [];
+      if (nextState.note) detailParts.push(`Remarks: ${nextState.note}`);
+      if (nextState.pendingReason) detailParts.push(`Kendala: ${nextState.pendingReason}`);
+      void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+        action: 'pic_section_updated',
+        actorRole: 'pic_eng',
+        actorName: canonicalPic || `PIC ${secLabel}`,
+        summary: `${secLabel}: ${prevStatusLabel} → ${nextStatusLabel}`,
+        detail: detailParts.join(' · '),
+        occurredAtMs: now,
+      });
+      void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+        action: 'ticket_auto_validated',
+        actorRole: 'pic_eng',
+        actorName: compiled.engPic,
+        summary: 'Auto-validasi terkirim ke Customer (semua section Close)',
+        detail: compiled.engSolution.slice(0, 350),
+        occurredAtMs: now + 1,
+      });
       return { newEvidencePhotoId, nextState, autoValidated: true };
     }
 
@@ -2302,6 +2551,20 @@ export async function updatePicSectionTaskInFirestore(
       'updatedAt',
       serverTimestamp()
     );
+    const secLabel = getEngSectionLabel(sectionId);
+    const prevStatusLabel = getSectionTaskStatusLabel(prevState.status);
+    const nextStatusLabel = getSectionTaskStatusLabel(nextState.status);
+    const detailParts: string[] = [];
+    if (nextState.note) detailParts.push(`Remarks: ${nextState.note}`);
+    if (nextState.pendingReason) detailParts.push(`Kendala: ${nextState.pendingReason}`);
+    void recordTicketAuditLog(workspaceId, ticket.id, actorCode, {
+      action: 'pic_section_updated',
+      actorRole: 'pic_eng',
+      actorName: canonicalPic || `PIC ${secLabel}`,
+      summary: `${secLabel}: ${prevStatusLabel} → ${nextStatusLabel}`,
+      detail: detailParts.join(' · '),
+      occurredAtMs: now,
+    });
     return { newEvidencePhotoId, nextState, autoValidated: false };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -2321,6 +2584,13 @@ export async function moveTicketToTrashInFirestore(
       actorCode,
       updatedAt: serverTimestamp(),
     });
+    void recordTicketAuditLog(workspaceId, ticketId, actorCode, {
+      action: 'ticket_trashed',
+      actorRole: 'engineering',
+      actorName: 'Admin ENG',
+      summary: 'Tiket dipindahkan ke Sampah',
+      detail: '',
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -2338,6 +2608,13 @@ export async function restoreTicketFromTrashInFirestore(
       deletedAtMs: null,
       actorCode,
       updatedAt: serverTimestamp(),
+    });
+    void recordTicketAuditLog(workspaceId, ticketId, actorCode, {
+      action: 'ticket_restored',
+      actorRole: 'engineering',
+      actorName: 'Admin ENG',
+      summary: 'Tiket dipulihkan dari Sampah',
+      detail: '',
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
