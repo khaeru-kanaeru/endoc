@@ -36,21 +36,18 @@ service cloud.firestore {
     }
 
     function isOptEpoch(val) {
-      return val == null || (val is number && val >= 0 && val <= 4102444800000);
+      return val == null || (val is number && val >= 0);
     }
 
     function isCustomerPin(ws, pin) {
-      return pin == ws.prodCode ||
-        (ws.get('prodCodePP', '') != '' && pin == ws.get('prodCodePP', '')) ||
-        (ws.get('prodCodeHA', '') != '' && pin == ws.get('prodCodeHA', '')) ||
-        (ws.get('prodCodeVCFP', '') != '' && pin == ws.get('prodCodeVCFP', '')) ||
-        (ws.get('prodCodeProto', '') != '' && pin == ws.get('prodCodeProto', '')) ||
-        (ws.get('prodCodeHEDOM', '') != '' && pin == ws.get('prodCodeHEDOM', '')) ||
-        (
-          ws.get('id', '') == 'WS-NGFLOW-LINE01' &&
-          ws.prodCode == '102030' &&
-          pin in ['102031', '102032', '102033', '102034', '102035']
-        );
+      return isValidPin(pin) && (
+        pin == ws.prodCode ||
+        ('prodCodePP' in ws && pin == ws.prodCodePP) ||
+        ('prodCodeHA' in ws && pin == ws.prodCodeHA) ||
+        ('prodCodeVCFP' in ws && pin == ws.prodCodeVCFP) ||
+        ('prodCodeProto' in ws && pin == ws.prodCodeProto) ||
+        ('prodCodeHEDOM' in ws && pin == ws.prodCodeHEDOM)
+      );
     }
 
     // =========================================================================
@@ -349,6 +346,18 @@ service cloud.firestore {
             isValidTicketMeta(data);
         }
 
+        function isValidTicketUpdateBase(next, prev) {
+          return next.keys().size() <= 52 &&
+            next.id == prev.id &&
+            next.workspaceId == prev.workspaceId &&
+            next.createdByUid == prev.createdByUid &&
+            next.createdAt == prev.createdAt &&
+            next.updatedAt == request.time &&
+            next.status in ['pending', 'need_info', 'solved'] &&
+            next.priority in ['critical', 'high', 'normal'] &&
+            isValidPin(next.get('actorCode', ''));
+        }
+
         function canTrashOrRestoreTicket(next, prev, changed) {
           return 'isDeleted' in changed &&
             next.status == prev.status &&
@@ -361,11 +370,44 @@ service cloud.firestore {
 
         function canEngUpdateTicket(next, prev, changed) {
           return (
+            // Action 6: Mark thread viewed/read by Admin ENG (Phase 2)
+            (
+              next.status == prev.status &&
+              next.get('unreadForEng', true) == false &&
+              changed.hasOnly(['unreadForEng', 'engViewedAtMs', 'actorCode', 'updatedAt']) &&
+              isOptEpoch(next.get('engViewedAtMs', null))
+            ) ||
+            // Action 8: Admin ENG toggles explicit Monitoring Section Pending status
+            (
+              next.status == prev.status &&
+              'adminSectionMonitoringPending' in changed &&
+              changed.hasOnly([
+                'adminSectionMonitoringPending', 'adminSectionPendingNote', 'actorCode', 'updatedAt'
+              ]) &&
+              next.adminSectionMonitoringPending is bool &&
+              next.adminSectionPendingNote is string &&
+              next.adminSectionPendingNote.size() <= 500
+            ) ||
+            // Action 7: Admin ENG assigns/updates affectedSections & sectionStates for PIC ENG
+            (
+              next.status == prev.status &&
+              changed.hasOnly([
+                'affectedSections', 'sectionStates', 'affectedSectionsUpdatedAtMs',
+                'affectedSectionsBy', 'engViewedAtMs', 'unreadForEng', 'actorCode', 'updatedAt'
+              ]) &&
+              (!('affectedSections' in changed) || isValidSectionList(next.get('affectedSections', []))) &&
+              (!('sectionStates' in changed) || isValidSectionStatesMap(next.get('sectionStates', {}))) &&
+              next.get('affectedSectionsBy', '') is string &&
+              next.get('affectedSectionsBy', '').size() <= 80 &&
+              isOptEpoch(next.get('affectedSectionsUpdatedAtMs', null))
+            ) ||
             // Action 1: Admin ENG requests info (pending | need_info -> need_info)
             (
               next.status == 'need_info' &&
               prev.status in ['pending', 'need_info'] &&
+              next.revisionNote is string &&
               next.revisionNote.size() >= 1 &&
+              next.revisionNote.size() <= 1000 &&
               next.get('revisionRequestedAt', null) == request.time &&
               changed.hasOnly([
                 'status', 'revisionNote', 'revisionRequestedBy', 'revisionRequestedAt', 'engViewedAtMs',
@@ -376,8 +418,12 @@ service cloud.firestore {
             // Action 3 & 4: Admin ENG validates & solves or updates solution (non-blocking regardless of section status)
             (
               next.status == 'solved' &&
+              next.engPic is string &&
               next.engPic.size() >= 1 &&
+              next.engPic.size() <= 80 &&
+              next.engSolution is string &&
               next.engSolution.size() >= 1 &&
+              next.engSolution.size() <= 3000 &&
               next.get('validatedAt', null) == request.time &&
               changed.hasOnly([
                 'status', 'engPic', 'engSolution', 'tags', 'hasEngPhoto', 'engPhotoId',
@@ -386,26 +432,16 @@ service cloud.firestore {
                 'messageCount', 'solveCount', 'attachmentCount', 'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
               ])
             ) ||
-            // Action 7: Admin ENG assigns/updates affectedSections & sectionStates for PIC ENG
-            (
-              next.status == prev.status &&
-              ('affectedSections' in changed || 'sectionStates' in changed || 'affectedSectionsUpdatedAtMs' in changed || 'affectedSectionsBy' in changed) &&
-              isValidSectionList(next.get('affectedSections', [])) &&
-              isValidSectionStatesMap(next.get('sectionStates', {})) &&
-              changed.hasOnly([
-                'affectedSections', 'sectionStates', 'affectedSectionsUpdatedAtMs',
-                'affectedSectionsBy', 'engViewedAtMs', 'unreadForEng', 'actorCode', 'updatedAt'
-              ])
-            ) ||
             // Action 7B: Admin ENG updates affectedSections & all remaining sections are already Close (auto-validate to Customer)
             (
               prev.status in ['pending', 'need_info'] &&
               next.status == 'solved' &&
-              ('affectedSections' in changed || 'sectionStates' in changed || 'affectedSectionsUpdatedAtMs' in changed) &&
-              isValidSectionList(next.get('affectedSections', [])) &&
-              isValidSectionStatesMap(next.get('sectionStates', {})) &&
+              next.engPic is string &&
               next.engPic.size() >= 1 &&
+              next.engPic.size() <= 80 &&
+              next.engSolution is string &&
               next.engSolution.size() >= 1 &&
+              next.engSolution.size() <= 3000 &&
               next.get('validatedAt', null) == request.time &&
               next.get('unreadForProd', false) == true &&
               changed.hasOnly([
@@ -415,20 +451,9 @@ service cloud.firestore {
                 'validatedAt', 'validatedAtMs', 'prodReceivedAtMs',
                 'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
                 'messageCount', 'solveCount', 'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
-              ])
-            ) ||
-            // Action 8: Admin ENG toggles explicit Monitoring Section Pending status
-            (
-              next.status == prev.status &&
-              changed.hasOnly([
-                'adminSectionMonitoringPending', 'adminSectionPendingNote', 'actorCode', 'updatedAt'
-              ])
-            ) ||
-            // Action 6: Mark thread viewed/read by Admin ENG (Phase 2)
-            (
-              next.status == prev.status &&
-              next.get('unreadForEng', true) == false &&
-              changed.hasOnly(['unreadForEng', 'engViewedAtMs', 'actorCode', 'updatedAt'])
+              ]) &&
+              isValidSectionList(next.get('affectedSections', [])) &&
+              isValidSectionStatesMap(next.get('sectionStates', {}))
             )
           );
         }
@@ -439,6 +464,7 @@ service cloud.firestore {
           let prevStates = rawPrevStates is map ? rawPrevStates : {};
           return assigned.size() > 0 &&
             next.sectionStates is map &&
+            next.sectionStates.size() <= 10 &&
             next.sectionStates.diff(prevStates).affectedKeys().hasOnly(assigned) &&
             (
               // Standard PIC ENG section update (partial close / open / pending)
@@ -450,8 +476,12 @@ service cloud.firestore {
               (
                 prev.status in ['pending', 'need_info'] &&
                 next.status == 'solved' &&
+                next.engPic is string &&
                 next.engPic.size() >= 1 &&
+                next.engPic.size() <= 80 &&
+                next.engSolution is string &&
                 next.engSolution.size() >= 1 &&
+                next.engSolution.size() <= 3000 &&
                 next.get('validatedAt', null) == request.time &&
                 next.get('unreadForProd', false) == true &&
                 changed.hasOnly([
@@ -480,6 +510,11 @@ service cloud.firestore {
             (
               next.status == 'pending' &&
               prev.status in ['pending', 'need_info'] &&
+              next.rawText is string &&
+              next.rawText.size() >= 1 &&
+              next.rawText.size() <= 2000 &&
+              next.revisionReply is string &&
+              next.revisionReply.size() <= 1500 &&
               changed.hasOnly([
                 'status', 'rawText', 'revisionReply', 'priority', 'tags', 'hasProdPhoto', 'prodPhotoId',
                 'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
@@ -490,7 +525,9 @@ service cloud.firestore {
             (
               next.status == 'pending' &&
               prev.status == 'solved' &&
+              next.revisionReply is string &&
               next.revisionReply.size() >= 1 &&
+              next.revisionReply.size() <= 1500 &&
               next.get('unreadForEng', false) == true &&
               next.get('unreadForProd', true) == false &&
               changed.hasOnly([
@@ -505,10 +542,9 @@ service cloud.firestore {
 
         function canAuthorizedTicketUpdate(next, prev, actor) {
           let ws = getWorkspaceData(workspaceId);
-          let isProd = isCustomerPin(ws, actor);
           let isEng = actor == ws.engCode;
-          let picCode = ws.get('picEngCode', '');
-          let isPicEng = picCode != '' && actor == picCode;
+          let isPicEng = !isEng && 'picEngCode' in ws && ws.picEngCode != '' && actor == ws.picEngCode;
+          let isProd = !isEng && !isPicEng && isCustomerPin(ws, actor);
           let changed = next.diff(prev).affectedKeys();
           return (isProd || isEng || isPicEng) &&
             (
@@ -521,7 +557,7 @@ service cloud.firestore {
 
         function isAuthorizedTicketCreator(actor) {
           let ws = getWorkspaceData(workspaceId);
-          return isCustomerPin(ws, actor) || actor == ws.engCode;
+          return actor == ws.engCode || isCustomerPin(ws, actor);
         }
 
         allow get: if isValidWorkspaceId(workspaceId) && isValidId(ticketId);
@@ -545,13 +581,7 @@ service cloud.firestore {
           isAuthorizedTicketCreator(request.resource.data.actorCode);
         allow update: if isValidWorkspaceId(workspaceId) &&
           isValidId(ticketId) &&
-          isValidPin(request.resource.data.get('actorCode', '')) &&
-          request.resource.data.id == resource.data.id &&
-          request.resource.data.workspaceId == resource.data.workspaceId &&
-          request.resource.data.createdByUid == resource.data.createdByUid &&
-          request.resource.data.createdAt == resource.data.createdAt &&
-          request.resource.data.updatedAt == request.time &&
-          isValidTicket(request.resource.data) &&
+          isValidTicketUpdateBase(request.resource.data, resource.data) &&
           workspaceExists(workspaceId) &&
           canAuthorizedTicketUpdate(request.resource.data, resource.data, request.resource.data.actorCode);
         allow delete: if isValidWorkspaceId(workspaceId) && isValidId(ticketId) &&
@@ -646,9 +676,9 @@ service cloud.firestore {
 
           function isAuthorizedAuditWriter(data) {
             let ws = getWorkspaceData(workspaceId);
-            return isCustomerPin(ws, data.actorCode) ||
-              ws.engCode == data.actorCode ||
-              (ws.get('picEngCode', '') != '' && ws.get('picEngCode', '') == data.actorCode);
+            return ws.engCode == data.actorCode ||
+              ('picEngCode' in ws && ws.picEngCode != '' && ws.picEngCode == data.actorCode) ||
+              isCustomerPin(ws, data.actorCode);
           }
 
           allow get: if isValidWorkspaceId(workspaceId) && isValidId(ticketId) && isValidId(logId);

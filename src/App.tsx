@@ -230,18 +230,26 @@ function getBasePath(): string {
   return '/';
 }
 
-function readPortalFromPath(pathname: string): Role | null {
-  if (pathname.includes('/pic-eng')) return 'pic_eng';
-  if (pathname.includes('/produksi')) return 'produksi';
-  if (pathname.includes('/engineering')) return 'engineering';
+function readPortalFromPath(pathOrHash: string): Role | null {
+  const normalized = (pathOrHash || '').toLowerCase();
+  if (normalized.includes('pic-eng')) return 'pic_eng';
+  if (normalized.includes('produksi')) return 'produksi';
+  if (normalized.includes('engineering')) return 'engineering';
   return null;
 }
 
+function readPortalFromLocation(): Role | null {
+  if (typeof window === 'undefined') return null;
+  return (
+    readPortalFromPath(window.location.hash) ||
+    readPortalFromPath(window.location.pathname)
+  );
+}
+
 function getPortalPath(role: Role): string {
-  const base = getBasePath().replace(/\/+$/, '');
-  if (role === 'engineering') return `${base}/engineering`;
-  if (role === 'pic_eng') return `${base}/pic-eng`;
-  return `${base}/produksi`;
+  if (role === 'engineering') return '#/engineering';
+  if (role === 'pic_eng') return '#/pic-eng';
+  return '#/produksi';
 }
 
 function getOrCreateClientId(): string {
@@ -325,7 +333,7 @@ function saveStoredSession(session: CredentialSession | null) {
 
 export default function App() {
   const [routePortal, setRoutePortal] = useState<Role | null>(() =>
-    readPortalFromPath(window.location.pathname)
+    readPortalFromLocation()
   );
 
   // 6-Digit Credential Session & Workspace State
@@ -484,23 +492,31 @@ export default function App() {
   );
 
   const navigateTo = useCallback((nextPath: string, replace = false) => {
-    const safeTarget = nextPath === '/' ? getBasePath() : nextPath;
-    if (window.location.pathname !== safeTarget) {
+    const base = getBasePath();
+    const portalFromTarget = readPortalFromPath(nextPath);
+    const targetHash = portalFromTarget ? getPortalPath(portalFromTarget) : '';
+    const nextUrl = targetHash ? `${base}${targetHash}` : base;
+    const currentUrl = `${window.location.pathname}${window.location.hash}`;
+    if (currentUrl !== nextUrl) {
       if (replace) {
-        window.history.replaceState(null, '', safeTarget);
+        window.history.replaceState(null, '', nextUrl);
       } else {
-        window.history.pushState(null, '', safeTarget);
+        window.history.pushState(null, '', nextUrl);
       }
     }
-    setRoutePortal(readPortalFromPath(safeTarget));
+    setRoutePortal(portalFromTarget);
   }, []);
 
   useEffect(() => {
-    const onPopState = () => {
-      setRoutePortal(readPortalFromPath(window.location.pathname));
+    const syncPortalFromLocation = () => {
+      setRoutePortal(readPortalFromLocation());
     };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('popstate', syncPortalFromLocation);
+    window.addEventListener('hashchange', syncPortalFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncPortalFromLocation);
+      window.removeEventListener('hashchange', syncPortalFromLocation);
+    };
   }, []);
 
   const showToast = useCallback(
@@ -593,13 +609,21 @@ export default function App() {
         setSession(hydratedSession);
         setWorkspace(result.workspace);
         saveStoredSession(hydratedSession);
-        if (!readPortalFromPath(window.location.pathname)) {
+        if (!readPortalFromLocation()) {
           navigateTo(getPortalPath(hydratedSession.role), true);
         }
       })
       .catch((err) => {
         if (cancelled) return;
-        setSyncError(err instanceof Error ? err.message : 'Gagal memverifikasi sesi.');
+        const msg = err instanceof Error ? err.message : String(err || '');
+        const lower = msg.toLowerCase();
+        if (lower.includes('client is offline') || lower.includes('unavailable')) {
+          setSyncError(
+            'Koneksi ke server Firestore terputus sementara. Periksa jaringan lalu muat ulang halaman.'
+          );
+        } else {
+          setSyncError(msg || 'Gagal memverifikasi sesi.');
+        }
       })
       .finally(() => {
         if (!cancelled) setSessionReady(true);

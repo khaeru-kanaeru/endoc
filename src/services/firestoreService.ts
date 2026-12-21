@@ -3,6 +3,8 @@ import {
   deleteDoc,
   doc,
   DocumentData,
+  DocumentReference,
+  enableNetwork,
   FieldPath,
   getDoc,
   getDocs,
@@ -676,6 +678,33 @@ async function upsertWorkspaceMember(
   }
 }
 
+function isOfflineOrUnavailableError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  return (
+    code.includes('unavailable') ||
+    msg.includes('client is offline') ||
+    msg.includes('could not reach cloud firestore backend') ||
+    msg.includes('network')
+  );
+}
+
+async function getDocWithOfflineRetry(ref: DocumentReference) {
+  try {
+    return await getDoc(ref);
+  } catch (error) {
+    if (!isOfflineOrUnavailableError(error)) {
+      throw error;
+    }
+    await enableNetwork(db).catch(() => undefined);
+    await new Promise((resolve) => window.setTimeout(resolve, 1200));
+    return await getDoc(ref);
+  }
+}
+
 export async function authenticateWithCredentialCode(
   rawCode: string,
   displayNameInput: string,
@@ -688,23 +717,23 @@ export async function authenticateWithCredentialCode(
 
   const credPath = `credentials/${code}`;
   try {
-    if (
-      code === DEFAULT_PROD_CODE ||
-      code === DEFAULT_PROD_PP_CODE ||
-      code === DEFAULT_PROD_HA_CODE ||
-      code === DEFAULT_PROD_VCFP_CODE ||
-      code === DEFAULT_PROD_PROTO_CODE ||
-      code === DEFAULT_PROD_HEDOM_CODE ||
-      code === DEFAULT_ENG_CODE ||
-      code === DEFAULT_PIC_ENG_CODE
-    ) {
-      const checkSnap = await getDoc(doc(db, 'credentials', code));
-      if (!checkSnap.exists()) {
-        await ensureDefaultWorkspaceExists();
-      }
-    }
+    const credRef = doc(db, 'credentials', code);
+    let credSnap = await getDocWithOfflineRetry(credRef);
 
-    const credSnap = await getDoc(doc(db, 'credentials', code));
+    if (
+      !credSnap.exists() &&
+      (code === DEFAULT_PROD_CODE ||
+        code === DEFAULT_PROD_PP_CODE ||
+        code === DEFAULT_PROD_HA_CODE ||
+        code === DEFAULT_PROD_VCFP_CODE ||
+        code === DEFAULT_PROD_PROTO_CODE ||
+        code === DEFAULT_PROD_HEDOM_CODE ||
+        code === DEFAULT_ENG_CODE ||
+        code === DEFAULT_PIC_ENG_CODE)
+    ) {
+      await ensureDefaultWorkspaceExists();
+      credSnap = await getDocWithOfflineRetry(credRef);
+    }
 
     // Support personal PIC ENG login via 00 + 4-digit userCode
     if (!credSnap.exists()) {
@@ -756,7 +785,7 @@ export async function authenticateWithCredentialCode(
           ? 'pic_eng'
           : 'produksi';
 
-    const wsSnap = await getDoc(doc(db, 'workspaces', workspaceId));
+    const wsSnap = await getDocWithOfflineRetry(doc(db, 'workspaces', workspaceId));
     if (!wsSnap.exists()) {
       return null;
     }
