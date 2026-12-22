@@ -751,6 +751,8 @@ export async function authenticateWithCredentialCode(
   }
 
   const credPath = `credentials/${code}`;
+  let currentOp: OperationType = OperationType.GET;
+  let currentPath = credPath;
   try {
     const credRef = doc(db, 'credentials', code);
     let credSnap = await getDocWithOfflineRetry(credRef);
@@ -776,9 +778,13 @@ export async function authenticateWithCredentialCode(
       if (code.startsWith('00')) {
         const fourDigit = code.slice(2);
         await ensureDefaultWorkspaceExists();
+        currentOp = OperationType.GET;
+        currentPath = `workspaces/${DEFAULT_WORKSPACE_ID}`;
         const defaultWsSnap = await getDoc(doc(db, 'workspaces', DEFAULT_WORKSPACE_ID));
         if (!defaultWsSnap.exists()) return null;
         const workspace = mapWorkspaceDoc(defaultWsSnap.data());
+        currentOp = OperationType.LIST;
+        currentPath = `workspaces/${workspace.id}/picUsers`;
         const usersSnap = await getDocs(
           query(
             collection(db, 'workspaces', workspace.id, 'picUsers'),
@@ -793,6 +799,8 @@ export async function authenticateWithCredentialCode(
           return null;
         }
         const displayName = matchedDoc.name;
+        currentOp = OperationType.WRITE;
+        currentPath = `workspaces/${workspace.id}/members/${sessionId}`;
         await upsertWorkspaceMember(workspace.id, sessionId, displayName, 'pic_eng', workspace.picEngCode);
         return {
           workspace,
@@ -823,6 +831,8 @@ export async function authenticateWithCredentialCode(
             ? 'manager'
             : 'produksi';
 
+    currentOp = OperationType.GET;
+    currentPath = `workspaces/${workspaceId}`;
     const wsSnap = await getDocWithOfflineRetry(doc(db, 'workspaces', workspaceId));
     if (!wsSnap.exists()) {
       return null;
@@ -850,6 +860,8 @@ export async function authenticateWithCredentialCode(
     const credPicUserId = typeof credData.picUserId === 'string' ? credData.picUserId : '';
     if (role === 'pic_eng' && code.startsWith('00') && credPicUserId) {
       const expectedFourDigit = code.slice(2);
+      currentOp = OperationType.GET;
+      currentPath = `workspaces/${workspace.id}/picUsers/${credPicUserId}`;
       const picUserSnap = await getDoc(
         doc(db, 'workspaces', workspace.id, 'picUsers', credPicUserId)
       );
@@ -862,6 +874,8 @@ export async function authenticateWithCredentialCode(
       }
       // Fallback scan in same workspace in case code was reassigned to another active user
       if (!resolvedPicUser) {
+        currentOp = OperationType.LIST;
+        currentPath = `workspaces/${workspace.id}/picUsers`;
         const usersSnap = await getDocs(
           query(
             collection(db, 'workspaces', workspace.id, 'picUsers'),
@@ -879,6 +893,8 @@ export async function authenticateWithCredentialCode(
       }
 
       const displayName = resolvedPicUser.name;
+      currentOp = OperationType.WRITE;
+      currentPath = `workspaces/${workspace.id}/members/${sessionId}`;
       await upsertWorkspaceMember(workspace.id, sessionId, displayName, 'pic_eng', workspace.picEngCode);
       return {
         workspace,
@@ -918,6 +934,8 @@ export async function authenticateWithCredentialCode(
 
     const displayName = normalizeDisplayName(displayNameInput, role, resolvedProdDept);
 
+    currentOp = OperationType.WRITE;
+    currentPath = `workspaces/${workspace.id}/members/${sessionId}`;
     await upsertWorkspaceMember(workspace.id, sessionId, displayName, role, code);
 
     return {
@@ -934,7 +952,7 @@ export async function authenticateWithCredentialCode(
       },
     };
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, credPath);
+    handleFirestoreError(error, currentOp, currentPath);
   }
 }
 

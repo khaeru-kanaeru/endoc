@@ -4,15 +4,19 @@ import {
   doc,
   enableNetwork,
   getDocFromServer,
-  getFirestore,
+  initializeFirestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-// Uses default transport (WebChannel streaming with automatic long-polling fallback in browsers)
-// to avoid forced long-polling stalls and 10s backend reachability timeouts.
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// Auto-detect long-polling when WebChannel streaming is blocked by proxies/firewalls,
+// while still using fast WebChannel streaming on direct connections.
+export const db = initializeFirestore(
+  app,
+  { experimentalAutoDetectLongPolling: true },
+  firebaseConfig.firestoreDatabaseId
+);
 export const auth = getAuth(app);
 
 export enum OperationType {
@@ -67,15 +71,33 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
+let connectionProbeInFlight = false;
+
+async function testConnection(isRetry = false): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return;
   }
+  if (!isRetry && connectionProbeInFlight) {
+    return;
+  }
+  connectionProbeInFlight = true;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
+      if (!isRetry) {
+        await enableNetwork(db).catch(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          await testConnection(true);
+        }
+        return;
+      }
       console.error('Please check your Firebase configuration.');
+    }
+  } finally {
+    if (!isRetry) {
+      connectionProbeInFlight = false;
     }
   }
 }
