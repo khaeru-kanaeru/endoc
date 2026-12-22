@@ -10,6 +10,7 @@ import {
   ENG_SECTION_META,
   formatDateTime,
   formatPhaseDateTime,
+  formatPicUserSectionsLabel,
   getTicketSectionState,
   groupMessagesIntoRounds,
   normalizeMpNameKey,
@@ -276,13 +277,14 @@ export async function downloadPicUsersSummaryPdf(params: {
 
   rows.forEach((item, index) => {
     const { user, closedTasks, totalTasks } = item;
-    const sectionText = user.defaultSection
-      ? ENG_SECTION_META[user.defaultSection].label
-      : 'Lintas Section';
+    const sectionText = formatPicUserSectionsLabel(user);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     const nameLines = doc.splitTextToSize(sanitizePdfText(user.name), colWidths[1] - 4);
-    const rowHeight = Math.max(8.5, nameLines.length * 4.2 + 4);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    const sectionLines = doc.splitTextToSize(sanitizePdfText(sectionText), colWidths[2] - 4);
+    const rowHeight = Math.max(8.5, Math.max(nameLines.length, sectionLines.length) * 4.2 + 4);
 
     if (cursorY + rowHeight > bottomLimit) {
       doc.addPage();
@@ -325,7 +327,7 @@ export async function downloadPicUsersSummaryPdf(params: {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(51, 65, 85);
-    doc.text(sanitizePdfText(sectionText), x + 2.5, cursorY + 5.2);
+    doc.text(sectionLines, x + 2.5, cursorY + 5);
     x += colWidths[2];
 
     // 3: Kode Login (00XXXX)

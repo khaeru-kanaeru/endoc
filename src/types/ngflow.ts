@@ -63,6 +63,7 @@ export interface PicEngUser {
   nameKey: string;
   userCode: string;
   defaultSection: EngSectionId | '';
+  defaultSections?: EngSectionId[];
   active: boolean;
   createdAtMs: number;
   updatedAtMs: number;

@@ -1,5 +1,12 @@
 import React from 'react';
 import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Minus,
+  RefreshCw,
+} from 'lucide-react';
+import {
   AdminMonitoringStatus,
   ENG_SECTION_IDS,
   EngSectionId,
@@ -34,106 +41,24 @@ interface SectionProgressMatrixProps {
   highlightSection?: 'ALL' | EngSectionId;
 }
 
-function ClosedIcon({ compact }: { compact?: boolean }) {
-  const size = compact ? 'w-4 h-4' : 'w-6 h-6';
-  const svgSize = compact ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5';
-  return (
-    <span
-      className={`mon-tile-badge ${size} rounded-full inline-flex items-center justify-center shrink-0`}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 24 24" fill="none" className={svgSize}>
-        <path
-          d="M5 12.5L9.8 17.3L19.2 7.5"
-          stroke="currentColor"
-          strokeWidth="3.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </span>
-  );
-}
-
-function PendingIcon({ compact }: { compact?: boolean }) {
-  const size = compact ? 'w-4 h-4' : 'w-6 h-6';
-  return (
-    <svg viewBox="0 0 28 26" className={`${size} shrink-0`} aria-hidden="true">
-      <path
-        d="M14 2.2L26.2 23.8H1.8L14 2.2Z"
-        className="mon-tile-tri-fill"
-        strokeWidth="2.2"
-        strokeLinejoin="round"
-      />
-      <rect x="12.7" y="9.2" width="2.6" height="7.4" rx="1.1" className="mon-tile-tri-ink" />
-      <circle cx="14" cy="19.8" r="1.5" className="mon-tile-tri-ink" />
-    </svg>
-  );
-}
-
-function OnProgressIcon({ compact }: { compact?: boolean }) {
-  const size = compact ? 'w-4 h-4' : 'w-6 h-6';
-  const svgSize = compact ? 'w-2.5 h-2.5' : 'w-4 h-4';
-  return (
-    <span
-      className={`mon-tile-badge ${size} rounded-full inline-flex items-center justify-center shrink-0`}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 24 24" fill="none" className={svgSize}>
-        <path
-          d="M18.5 8.5A7.2 7.2 0 0 0 6.2 7.2"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        />
-        <path d="M19.4 4.8L19.1 9.4L14.6 8.9" fill="currentColor" />
-        <path
-          d="M5.5 15.5A7.2 7.2 0 0 0 17.8 16.8"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        />
-        <path d="M4.6 19.2L4.9 14.6L9.4 15.1" fill="currentColor" />
-      </svg>
-    </span>
-  );
-}
-
-function OpenIcon({ compact }: { compact?: boolean }) {
-  const size = compact ? 'w-4 h-4' : 'w-6 h-6';
-  const svgSize = compact ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5';
-  return (
-    <span
-      className={`mon-tile-badge ${size} rounded-full inline-flex items-center justify-center shrink-0`}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 24 24" fill="none" className={svgSize}>
-        <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="2.4" />
-        <path
-          d="M12 7.6V12.2L15.4 14.2"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </span>
-  );
-}
-
-function NotAffectedIcon({ compact }: { compact?: boolean }) {
-  const size = compact ? 'w-4 h-4' : 'w-6 h-6';
-  const svgSize = compact ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5';
-  return (
-    <span
-      className={`mon-tile-badge ${size} rounded-full inline-flex items-center justify-center shrink-0`}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 24 24" fill="none" className={svgSize}>
-        <rect x="4.5" y="10.2" width="15" height="3.6" rx="1.4" fill="currentColor" />
-      </svg>
-    </span>
-  );
+function renderStatusIcon(
+  status: SectionTaskStatus | 'open_overall' | 'na',
+  compact?: boolean
+) {
+  const cls = compact ? 'w-3 h-3 shrink-0' : 'w-4 h-4 shrink-0';
+  if (status === 'close') {
+    return <CheckCircle2 className={`${cls} mon-tile-icon`} strokeWidth={2.2} aria-hidden="true" />;
+  }
+  if (status === 'pending') {
+    return <AlertTriangle className={`${cls} mon-tile-icon`} strokeWidth={2.2} aria-hidden="true" />;
+  }
+  if (status === 'open') {
+    return <RefreshCw className={`${cls} mon-tile-icon`} strokeWidth={2.1} aria-hidden="true" />;
+  }
+  if (status === 'open_overall') {
+    return <Clock className={`${cls} mon-tile-icon`} strokeWidth={2.2} aria-hidden="true" />;
+  }
+  return <Minus className={`${cls} mon-tile-icon`} strokeWidth={2.2} aria-hidden="true" />;
 }
 
 export function SectionProgressMatrix({
@@ -143,9 +68,9 @@ export function SectionProgressMatrix({
 }: SectionProgressMatrixProps) {
   return (
     <div
-      className={`mon-grid-strip grid grid-cols-9 gap-[2px] p-[2px] rounded-md overflow-hidden w-full ${
-        compact ? 'min-w-0' : 'min-w-[468px]'
-      }`}
+      className={`mon-grid-strip grid grid-cols-9 ${
+        compact ? 'gap-[3px] px-1.5 py-0.5 min-w-0' : 'gap-1.5 px-2.5 py-1 min-w-[500px]'
+      } w-full`}
       role="group"
       aria-label="Matriks Status 9 Section ENG"
     >
@@ -190,28 +115,24 @@ export function SectionProgressMatrix({
             key={secId}
             title={tooltipParts.join(' · ')}
             className={`mon-tile ${tileClass} ${
-              compact ? 'py-1 px-0.5 gap-0.5 rounded-[3px]' : 'py-1.5 px-1 gap-1.5 rounded-[3px] min-h-[54px]'
-            } ${isHighlighted ? 'ring-2 ring-[#0B162C] dark:ring-white z-10' : ''} ${
-              isDimmed ? 'opacity-55' : ''
+              compact
+                ? 'py-1 px-0.5 rounded-[4px] min-h-[34px]'
+                : 'py-1.5 px-1 rounded-[5px] min-h-[50px]'
+            } ${isHighlighted ? 'ring-2 ring-[#1D6BFF] ring-offset-1 z-10' : ''} ${
+              isDimmed ? 'opacity-40' : ''
             }`}
           >
-            <span
-              className={`mon-tile-label ${
-                compact ? 'text-[0.52rem]' : 'text-[0.64rem]'
-              }`}
-            >
-              {SECTION_GRID_SHORT_LABEL[secId]}
-            </span>
+            <div className={`mon-tile-inner ${compact ? 'gap-0.5' : 'gap-1'}`}>
+              <span
+                className={`mon-tile-label ${
+                  compact ? 'text-[0.5rem]' : 'text-[0.61rem]'
+                }`}
+              >
+                {SECTION_GRID_SHORT_LABEL[secId]}
+              </span>
 
-            {status === 'close' ? (
-              <ClosedIcon compact={compact} />
-            ) : status === 'pending' ? (
-              <PendingIcon compact={compact} />
-            ) : status === 'open' ? (
-              <OnProgressIcon compact={compact} />
-            ) : (
-              <NotAffectedIcon compact={compact} />
-            )}
+              {renderStatusIcon(status, compact)}
+            </div>
           </div>
         );
       })}
@@ -232,62 +153,52 @@ export function MonitoringStatusTile({
   ticketSolved = false,
   compact = false,
 }: MonitoringStatusTileProps) {
-  let tileClass = 'mon-tile-progress';
+  let badgeClass = 'mon-status-progress';
   let label = 'ON PROG';
   let fullTitle = 'Status: On Progress';
-  let icon: React.ReactNode = <OnProgressIcon compact={compact} />;
 
   if (unassigned) {
     if (ticketSolved) {
-      tileClass = 'mon-tile-closed';
+      badgeClass = 'mon-status-closed';
       label = 'SOLVED';
       fullTitle = 'Status: Solved oleh Engineering';
-      icon = <ClosedIcon compact={compact} />;
     } else {
-      tileClass = 'mon-tile-na';
+      badgeClass = 'mon-status-na';
       label = 'ANTRI';
       fullTitle = 'Status: Menunggu Admin ENG menentukan section terdampak';
-      icon = <NotAffectedIcon compact={compact} />;
     }
   } else if (status === 'close') {
-    tileClass = 'mon-tile-closed';
+    badgeClass = 'mon-status-closed';
     label = 'CLOSED';
     fullTitle = 'Status: Semua Section Closed';
-    icon = <ClosedIcon compact={compact} />;
   } else if (status === 'pending') {
-    tileClass = 'mon-tile-pending';
+    badgeClass = 'mon-status-pending';
     label = 'PENDING';
     fullTitle = 'Status: Pending';
-    icon = <PendingIcon compact={compact} />;
   } else if (status === 'on_progress') {
-    tileClass = 'mon-tile-progress';
+    badgeClass = 'mon-status-progress';
     label = 'ON PROG';
     fullTitle = 'Status: On Progress (sebagian section sudah close)';
-    icon = <OnProgressIcon compact={compact} />;
   } else {
-    tileClass = 'mon-tile-open';
+    badgeClass = 'mon-status-open';
     label = 'OPEN';
     fullTitle = 'Status: Open (section terdampak aktif, belum ada yang close)';
-    icon = <OpenIcon compact={compact} />;
   }
 
   return (
     <div
       title={fullTitle}
-      className={`mon-grid-strip p-[2px] rounded-md inline-flex ${
-        compact ? 'w-[74px]' : 'w-full min-w-[78px] max-w-[96px]'
+      className={`mon-status-badge ${badgeClass} ${
+        compact
+          ? 'px-2 py-1 rounded-md gap-1.5 text-[0.6rem]'
+          : 'px-2.5 py-2 rounded-lg gap-2 text-[0.68rem] min-w-[92px] max-w-[106px]'
       }`}
     >
-      <div
-        className={`mon-tile ${tileClass} w-full rounded-[3px] ${
-          compact ? 'py-1 px-1 gap-0.5' : 'py-1.5 px-1.5 gap-1.5 min-h-[54px]'
-        }`}
-      >
-        <span className={`mon-tile-label ${compact ? 'text-[0.55rem]' : 'text-[0.64rem]'}`}>
-          {label}
-        </span>
-        {icon}
-      </div>
+      <span
+        className={`mon-status-dot shrink-0 rounded-full ${compact ? 'w-1.5 h-1.5' : 'w-2 h-2'}`}
+        aria-hidden="true"
+      />
+      <span className="mon-status-text">{label}</span>
     </div>
   );
 }
@@ -295,30 +206,46 @@ export function MonitoringStatusTile({
 export function SectionMatrixLegend() {
   return (
     <div
-      className="inline-flex items-center gap-2.5 flex-wrap text-[0.68rem] font-semibold text-[#3B4B68]"
+      className="inline-flex items-center gap-3.5 flex-wrap text-[0.7rem] font-semibold text-[#3B4B68]"
       aria-label="Keterangan warna status section"
     >
       <span className="inline-flex items-center gap-1.5">
-        <span className="mon-tile mon-tile-closed w-4 h-4 rounded-[3px] inline-flex items-center justify-center shrink-0">
-          <span className="mon-tile-badge w-2.5 h-2.5 rounded-full inline-block" />
+        <span className="mon-tile mon-tile-closed w-[22px] h-[16px] rounded-[4px] inline-flex items-center justify-center shrink-0">
+          <span className="mon-tile-inner">
+            <CheckCircle2 className="w-2.5 h-2.5 mon-tile-icon" strokeWidth={2.5} aria-hidden="true" />
+          </span>
         </span>
         <span>Closed</span>
       </span>
       <span className="inline-flex items-center gap-1.5">
-        <span className="mon-tile mon-tile-progress w-4 h-4 rounded-[3px] inline-flex items-center justify-center shrink-0">
-          <span className="mon-tile-badge w-2.5 h-2.5 rounded-full inline-block" />
+        <span className="mon-tile mon-tile-progress w-[22px] h-[16px] rounded-[4px] inline-flex items-center justify-center shrink-0">
+          <span className="mon-tile-inner">
+            <RefreshCw className="w-2.5 h-2.5 mon-tile-icon" strokeWidth={2.4} aria-hidden="true" />
+          </span>
         </span>
         <span>On Progress</span>
       </span>
       <span className="inline-flex items-center gap-1.5">
-        <span className="mon-tile mon-tile-pending w-4 h-4 rounded-[3px] inline-flex items-center justify-center shrink-0">
-          <span className="w-1.5 h-1.5 rounded-xs bg-[#111827] inline-block" />
+        <span className="mon-tile mon-tile-open w-[22px] h-[16px] rounded-[4px] inline-flex items-center justify-center shrink-0">
+          <span className="mon-tile-inner">
+            <Clock className="w-2.5 h-2.5 mon-tile-icon" strokeWidth={2.4} aria-hidden="true" />
+          </span>
+        </span>
+        <span>Open</span>
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="mon-tile mon-tile-pending w-[22px] h-[16px] rounded-[4px] inline-flex items-center justify-center shrink-0">
+          <span className="mon-tile-inner">
+            <AlertTriangle className="w-2.5 h-2.5 mon-tile-icon" strokeWidth={2.4} aria-hidden="true" />
+          </span>
         </span>
         <span>Pending</span>
       </span>
       <span className="inline-flex items-center gap-1.5">
-        <span className="mon-tile mon-tile-na w-4 h-4 rounded-[3px] inline-flex items-center justify-center shrink-0">
-          <span className="mon-tile-badge w-2.5 h-2.5 rounded-full inline-block" />
+        <span className="mon-tile mon-tile-na w-[22px] h-[16px] rounded-[4px] inline-flex items-center justify-center shrink-0">
+          <span className="mon-tile-inner">
+            <Minus className="w-2.5 h-2.5 mon-tile-icon" strokeWidth={2.5} aria-hidden="true" />
+          </span>
         </span>
         <span>Tidak Terdampak</span>
       </span>

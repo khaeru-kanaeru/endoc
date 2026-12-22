@@ -68,6 +68,7 @@ import {
   groupMessagesIntoRounds,
   isValidEngSectionId,
   isValidProdDept,
+  normalizePicUserSections,
   matchesSmartQuery,
   normalizeMpNameKey,
   parseRevisionBody,
@@ -1245,7 +1246,9 @@ export function subscribeWorkspaceMembers(
 
 function mapPicEngUserDoc(data: DocumentData, fallbackId: string, fallbackWorkspaceId: string): PicEngUser {
   const rawSection = typeof data.defaultSection === 'string' ? data.defaultSection : '';
-  const defaultSection: EngSectionId | '' = isValidEngSectionId(rawSection) ? rawSection : '';
+  const defaultSections = normalizePicUserSections(data.defaultSections, rawSection);
+  const defaultSection: EngSectionId | '' =
+    defaultSections[0] || (isValidEngSectionId(rawSection) ? rawSection : '');
   const name = String(data.name || '').trim() || 'PIC ENG';
   return {
     id: String(data.id || fallbackId),
@@ -1254,6 +1257,7 @@ function mapPicEngUserDoc(data: DocumentData, fallbackId: string, fallbackWorksp
     nameKey: String(data.nameKey || normalizeMpNameKey(name)),
     userCode: String(data.userCode || ''),
     defaultSection,
+    defaultSections,
     active: data.active !== false,
     createdAtMs: timestampToMs(data.createdAt) || Date.now(),
     updatedAtMs: timestampToMs(data.updatedAt) || timestampToMs(data.createdAt) || Date.now(),
@@ -1322,7 +1326,8 @@ export async function createPicEngUserInFirestore(
   actorCode: string,
   payload: {
     name: string;
-    defaultSection: EngSectionId | '';
+    defaultSection?: EngSectionId | '';
+    defaultSections?: EngSectionId[];
     existingCodes?: string[];
     workspaceName?: string;
   }
@@ -1331,10 +1336,11 @@ export async function createPicEngUserInFirestore(
   const nameKey = normalizeMpNameKey(cleanName).slice(0, 80);
   const picUserId = generateEntityId('PIC');
   const userCode = generateFourDigitUserCode(payload.existingCodes);
-  const defaultSection: EngSectionId | '' =
-    payload.defaultSection && isValidEngSectionId(payload.defaultSection)
-      ? payload.defaultSection
-      : '';
+  const defaultSections = normalizePicUserSections(
+    payload.defaultSections,
+    payload.defaultSection
+  );
+  const defaultSection: EngSectionId | '' = defaultSections[0] || '';
   const path = `workspaces/${workspaceId}/picUsers/${picUserId}`;
 
   try {
@@ -1345,6 +1351,7 @@ export async function createPicEngUserInFirestore(
       nameKey,
       userCode,
       defaultSection,
+      defaultSections,
       active: true,
       actorCode,
       createdAt: serverTimestamp(),
@@ -1365,6 +1372,7 @@ export async function createPicEngUserInFirestore(
       nameKey,
       userCode,
       defaultSection,
+      defaultSections,
       active: true,
       createdAtMs: now,
       updatedAtMs: now,
@@ -1381,6 +1389,7 @@ export async function updatePicEngUserInFirestore(
   updates: {
     name?: string;
     defaultSection?: EngSectionId | '';
+    defaultSections?: EngSectionId[];
     active?: boolean;
   }
 ): Promise<void> {
@@ -1394,10 +1403,16 @@ export async function updatePicEngUserInFirestore(
     patch.name = cleanName;
     patch.nameKey = normalizeMpNameKey(cleanName).slice(0, 80);
   }
-  if (typeof updates.defaultSection === 'string') {
-    patch.defaultSection = isValidEngSectionId(updates.defaultSection)
+  if (Array.isArray(updates.defaultSections)) {
+    const normalized = normalizePicUserSections(updates.defaultSections);
+    patch.defaultSections = normalized;
+    patch.defaultSection = normalized[0] || '';
+  } else if (typeof updates.defaultSection === 'string') {
+    const single: EngSectionId | '' = isValidEngSectionId(updates.defaultSection)
       ? updates.defaultSection
       : '';
+    patch.defaultSection = single;
+    patch.defaultSections = single ? [single] : [];
   }
   if (typeof updates.active === 'boolean') {
     patch.active = updates.active;

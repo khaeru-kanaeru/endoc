@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, Lock, X } from 'lucide-react';
 import { PicEngUser, Ticket, ToastType } from '../types/ngflow';
-import { ENG_SECTION_META, formatDateTime } from '../utils/ngflow';
+import { formatDateTime, formatPicUserSectionsLabel } from '../utils/ngflow';
 import {
   downloadPicUsersSummaryPdf,
   getPicUsersOrderedForPdf,
@@ -218,9 +218,7 @@ export function PicUsersPdfModal({
                             {user.name}
                           </td>
                           <td className="py-2.5 px-3 text-[#334155] border-r border-[#CBD5E1]">
-                            {user.defaultSection
-                              ? ENG_SECTION_META[user.defaultSection].label
-                              : 'Lintas Section'}
+                            {formatPicUserSectionsLabel(user)}
                           </td>
                           <td className="py-2.5 px-3 text-center font-mono-tabular font-extrabold text-sm tracking-[0.14em] text-[#1D6BFF] border-r border-[#CBD5E1]">
                             00{user.userCode}

@@ -41,6 +41,7 @@ import {
   extractCanonicalPicEngNames,
   formatDateTime,
   formatPhaseDateTime,
+  getPicUserSections,
   getTicketSectionState,
   matchesSmartQuery,
   PRIORITY_META,
@@ -106,7 +107,7 @@ export function PicEngPortal({
   defaultPicUserId = '',
   loggedInPicUser,
   picUsers,
-  selectedSection,
+  selectedSection: selectedSectionProp,
   onSelectSection,
   activeTaskTicketId,
   onSelectTaskTicketId,
@@ -131,7 +132,33 @@ export function PicEngPortal({
 }: PicEngPortalProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<'all' | TicketPriority>('all');
-  const watchedNotifSection = selectedSection || (loggedInPicUser?.defaultSection || null);
+  const assignedPicSections = useMemo(
+    () => getPicUserSections(loggedInPicUser),
+    [loggedInPicUser]
+  );
+  const isRestrictedPicUser = Boolean(loggedInPicUser && assignedPicSections.length > 0);
+  const availableSectionIds = useMemo<EngSectionId[]>(
+    () => (isRestrictedPicUser ? assignedPicSections : [...ENG_SECTION_IDS]),
+    [isRestrictedPicUser, assignedPicSections]
+  );
+  const canSwitchSections = availableSectionIds.length > 1;
+  const isCompactBladeDeck = availableSectionIds.length < ENG_SECTION_IDS.length;
+  const selectedSection: EngSectionId | null =
+    selectedSectionProp && availableSectionIds.includes(selectedSectionProp)
+      ? selectedSectionProp
+      : availableSectionIds.length === 1
+        ? availableSectionIds[0]
+        : null;
+  const watchedNotifSections = selectedSection
+    ? [selectedSection]
+    : assignedPicSections;
+  const hasWatchedNotifSection = watchedNotifSections.length > 0;
+  const watchedNotifLabel = watchedNotifSections
+    .map((sec) => ENG_SECTION_META[sec].label)
+    .join(', ');
+  const watchedNotifShortLabel = watchedNotifSections
+    .map((sec) => ENG_SECTION_META[sec].shortTag)
+    .join(' + ');
 
   const headerUtilityGroups: KebabMenuGroup[] = [
     {
@@ -413,7 +440,7 @@ export function PicEngPortal({
               )}
             </div>
 
-            {selectedSection && (
+            {selectedSection && canSwitchSections && (
               <button
                 type="button"
                 onClick={() => {
@@ -452,15 +479,15 @@ export function PicEngPortal({
                 type="button"
                 onClick={onToggleDesktopNotification}
                 title={
-                  watchedNotifSection
+                  hasWatchedNotifSection
                     ? notificationPermission === 'granted' && desktopNotifEnabled
-                      ? `Notifikasi Job Baru Aktif untuk Section ${ENG_SECTION_META[watchedNotifSection].label} (klik untuk nonaktifkan)`
-                      : `Aktifkan Notifikasi Job Baru untuk Section ${ENG_SECTION_META[watchedNotifSection].label}`
+                      ? `Notifikasi Job Baru Aktif untuk Section ${watchedNotifLabel} (klik untuk nonaktifkan)`
+                      : `Aktifkan Notifikasi Job Baru untuk Section ${watchedNotifLabel}`
                     : 'Pilih Section terlebih dahulu untuk menerima notifikasi job masuk'
                 }
                 aria-label="Notifikasi Job Baru Section"
                 className={`h-8 px-2.5 rounded-lg border cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 text-xs font-semibold ${
-                  notificationPermission === 'granted' && desktopNotifEnabled && watchedNotifSection
+                  notificationPermission === 'granted' && desktopNotifEnabled && hasWatchedNotifSection
                     ? 'bg-[#059669] border-[#059669] text-white hover:bg-[#047857]'
                     : 'bg-white border-[#D8E2F0] text-[#3B4B68] hover:bg-[#EEF3FA] hover:text-[#0B162C]'
                 }`}
@@ -472,9 +499,9 @@ export function PicEngPortal({
                 ) : (
                   <BellOff className="w-3.5 h-3.5 shrink-0" />
                 )}
-                {watchedNotifSection && (
+                {hasWatchedNotifSection && (
                   <span className="hidden lg:inline whitespace-nowrap">
-                    {ENG_SECTION_META[watchedNotifSection].shortTag}
+                    {watchedNotifShortLabel}
                   </span>
                 )}
               </button>
@@ -523,11 +550,19 @@ export function PicEngPortal({
       >
         {loading ? (
           <div className="flex-1 w-full flex items-center justify-center py-6">
-            <div className="w-full flex items-center justify-center gap-2 sm:gap-2.5 lg:gap-3 px-4 sm:px-8 lg:px-12">
-              {ENG_SECTION_IDS.map((secId) => (
+            <div
+              className={`w-full flex items-center justify-center px-4 sm:px-8 lg:px-12 ${
+                isCompactBladeDeck ? 'gap-4 sm:gap-5 flex-wrap sm:flex-nowrap' : 'gap-2 sm:gap-2.5 lg:gap-3'
+              }`}
+            >
+              {availableSectionIds.map((secId) => (
                 <div
                   key={secId}
-                  className="relative flex-1 min-w-[96px] sm:min-w-[116px] max-w-[190px] h-[460px] sm:h-[520px] lg:h-[580px]"
+                  className={
+                    isCompactBladeDeck
+                      ? 'relative w-[170px] sm:w-[210px] lg:w-[230px] max-w-[240px] flex-none h-[420px] sm:h-[490px] lg:h-[540px]'
+                      : 'relative flex-1 min-w-[96px] sm:min-w-[116px] max-w-[190px] h-[460px] sm:h-[520px] lg:h-[580px]'
+                  }
                 >
                   <div className="section-blade-bg opacity-60 animate-pulse" />
                 </div>
@@ -535,7 +570,7 @@ export function PicEngPortal({
             </div>
           </div>
         ) : !selectedSection ? (
-          /* 8-SECTION FULL-WIDTH UPRIGHT ELONGATED HEXAGON SELECTOR */
+          /* SECTION UPRIGHT ELONGATED HEXAGON SELECTOR (SCOPED FOR ASSIGNED PIC USERS, ALL 9 FOR LINTAS SECTION) */
           <div className="flex-1 w-full flex flex-col items-center justify-center pt-6 sm:pt-8 pb-4">
             <div className="w-full flex flex-col items-center">
               <div className="text-center space-y-1.5 mb-8 sm:mb-10 lg:mb-12">
@@ -547,18 +582,35 @@ export function PicEngPortal({
                 <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-[#0B162C]">
                   Pilih <span className="endoc-gradient-text">Section</span>
                 </h1>
+                {loggedInPicUser && (
+                  <p className="text-xs sm:text-sm font-medium text-[#5A6E8C]">
+                    {isRestrictedPicUser
+                      ? `Menampilkan ${availableSectionIds.length} section tugas Anda`
+                      : `Akses Lintas Section · Semua ${availableSectionIds.length} section tersedia`}
+                  </p>
+                )}
               </div>
 
               <div className="w-full overflow-x-auto overflow-y-visible">
-                <div className="section-blade-deck w-full min-w-[960px] flex items-center justify-center gap-2 sm:gap-2.5 lg:gap-2.5 px-4 sm:px-8 lg:px-10 pt-8 pb-16">
-                  {ENG_SECTION_IDS.map((secId, idx) => {
+                <div
+                  className={
+                    isCompactBladeDeck
+                      ? 'section-blade-deck w-full flex items-center justify-center flex-wrap sm:flex-nowrap gap-4 sm:gap-5 px-4 sm:px-8 pt-8 pb-16'
+                      : 'section-blade-deck w-full min-w-[960px] flex items-center justify-center gap-2 sm:gap-2.5 lg:gap-2.5 px-4 sm:px-8 lg:px-10 pt-8 pb-16'
+                  }
+                >
+                  {availableSectionIds.map((secId, idx) => {
                     const orderNum = String(idx + 1).padStart(2, '0');
                     const verticalTitle = SECTION_BLADE_TITLE[secId];
 
                     return (
                       <div
                         key={secId}
-                        className="section-blade-slot relative flex-1 min-w-[96px] sm:min-w-[110px] max-w-[180px] h-[500px] sm:h-[570px] lg:h-[630px] xl:h-[670px] z-1 hover:z-30 focus-within:z-30"
+                        className={
+                          isCompactBladeDeck
+                            ? 'section-blade-slot relative w-[180px] sm:w-[215px] lg:w-[235px] max-w-[240px] flex-none h-[440px] sm:h-[500px] lg:h-[560px] z-1 hover:z-30 focus-within:z-30'
+                            : 'section-blade-slot relative flex-1 min-w-[96px] sm:min-w-[110px] max-w-[180px] h-[500px] sm:h-[570px] lg:h-[630px] xl:h-[670px] z-1 hover:z-30 focus-within:z-30'
+                        }
                       >
                         <button
                           type="button"
@@ -601,37 +653,41 @@ export function PicEngPortal({
                   </h1>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectSection(null);
-                    setSearchQuery('');
-                    setPriorityFilter('all');
-                    setStatusTab('all');
-                  }}
-                  className="h-9 px-3.5 text-xs font-bold text-[#0B162C] bg-white hover:bg-[#0B162C] hover:text-white border-2 border-[#0B162C]/20 hover:border-[#0B162C] rounded-xl cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shadow-xs"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                  <span>Ganti Section</span>
-                </button>
+                {canSwitchSections && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectSection(null);
+                      setSearchQuery('');
+                      setPriorityFilter('all');
+                      setStatusTab('all');
+                    }}
+                    className="h-9 px-3.5 text-xs font-bold text-[#0B162C] bg-white hover:bg-[#0B162C] hover:text-white border-2 border-[#0B162C]/20 hover:border-[#0B162C] rounded-xl cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shadow-xs"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                    <span>Ganti Section</span>
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-2.5 flex-wrap">
-                <select
-                  aria-label="Pindah Section"
-                  value={selectedSection}
-                  onChange={(e) => onSelectSection(e.target.value as EngSectionId)}
-                  className="h-9 px-3 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#1D6BFF] cursor-pointer"
-                >
-                  {ENG_SECTION_IDS.map((secId) => {
-                    const count = moduleStats.get(secId)?.total || 0;
-                    return (
-                      <option key={secId} value={secId}>
-                        {ENG_SECTION_META[secId].label} ({count})
-                      </option>
-                    );
-                  })}
-                </select>
+                {canSwitchSections && (
+                  <select
+                    aria-label="Pindah Section"
+                    value={selectedSection}
+                    onChange={(e) => onSelectSection(e.target.value as EngSectionId)}
+                    className="h-9 px-3 text-xs font-semibold text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg focus:outline-none focus:border-[#1D6BFF] cursor-pointer"
+                  >
+                    {availableSectionIds.map((secId) => {
+                      const count = moduleStats.get(secId)?.total || 0;
+                      return (
+                        <option key={secId} value={secId}>
+                          {ENG_SECTION_META[secId].label} ({count})
+                        </option>
+                      );
+                    })}
+                  </select>
+                )}
 
                 <select
                   aria-label="Filter Prioritas"

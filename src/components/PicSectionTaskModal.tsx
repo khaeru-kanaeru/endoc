@@ -30,6 +30,7 @@ import {
   formatCanonicalMpName,
   formatDateTime,
   formatPhaseDateTime,
+  getPicUserSections,
   getTicketSectionState,
   normalizeMpNameKey,
   PRIORITY_META,
@@ -390,10 +391,12 @@ export function PicSectionTaskModal({
         (digitsOnlyPicQuery.length > 0 &&
           (u.userCode.includes(digitsOnlyPicQuery) ||
             `00${u.userCode}`.includes(digitsOnlyPicQuery)));
-      const sectionMatch = u.defaultSection
-        ? ENG_SECTION_META[u.defaultSection].label.toLowerCase().includes(normalizedPicQuery) ||
-          ENG_SECTION_META[u.defaultSection].shortTag.toLowerCase().includes(normalizedPicQuery)
-        : false;
+      const userSections = getPicUserSections(u);
+      const sectionMatch = userSections.some(
+        (secId) =>
+          ENG_SECTION_META[secId].label.toLowerCase().includes(normalizedPicQuery) ||
+          ENG_SECTION_META[secId].shortTag.toLowerCase().includes(normalizedPicQuery)
+      );
       return nameMatch || codeMatch || sectionMatch;
     });
   })();
@@ -1071,11 +1074,14 @@ export function PicSectionTaskModal({
                                   <span className="truncate font-semibold text-[#0B162C]">
                                     {user.name}
                                   </span>
-                                  {user.defaultSection && (
-                                    <span className="text-[0.66rem] font-semibold text-[#64748B] bg-[#EEF3FA] px-1.5 py-0.5 rounded shrink-0">
-                                      {ENG_SECTION_META[user.defaultSection].shortTag}
+                                  {getPicUserSections(user).map((secId) => (
+                                    <span
+                                      key={secId}
+                                      className="text-[0.66rem] font-semibold text-[#64748B] bg-[#EEF3FA] px-1.5 py-0.5 rounded shrink-0"
+                                    >
+                                      {ENG_SECTION_META[secId].shortTag}
                                     </span>
-                                  )}
+                                  ))}
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
                                   <span className="font-mono-tabular text-[0.7rem] font-bold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded">

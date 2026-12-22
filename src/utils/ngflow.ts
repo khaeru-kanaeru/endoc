@@ -871,6 +871,45 @@ export function isValidEngSectionId(value: unknown): value is EngSectionId {
   return typeof value === 'string' && (ENG_SECTION_IDS as readonly string[]).includes(value);
 }
 
+export function normalizePicUserSections(
+  sections?: unknown,
+  fallbackSingle?: unknown
+): EngSectionId[] {
+  const result: EngSectionId[] = [];
+  const seen = new Set<EngSectionId>();
+  const add = (val: unknown) => {
+    if (isValidEngSectionId(val) && !seen.has(val)) {
+      seen.add(val);
+      result.push(val);
+    }
+  };
+  if (Array.isArray(sections)) {
+    for (const item of sections) {
+      add(item);
+    }
+  }
+  if (result.length === 0 && fallbackSingle) {
+    add(fallbackSingle);
+  }
+  return result.slice(0, 10);
+}
+
+export function getPicUserSections(
+  user: Pick<PicEngUser, 'defaultSection' | 'defaultSections'> | null | undefined
+): EngSectionId[] {
+  if (!user) return [];
+  return normalizePicUserSections(user.defaultSections, user.defaultSection);
+}
+
+export function formatPicUserSectionsLabel(
+  user: Pick<PicEngUser, 'defaultSection' | 'defaultSections'> | null | undefined,
+  emptyLabel = 'Lintas Section'
+): string {
+  const sections = getPicUserSections(user);
+  if (sections.length === 0) return emptyLabel;
+  return sections.map((sec) => ENG_SECTION_META[sec].label).join(', ');
+}
+
 export function createEmptySectionState(reportedAtMs?: number): SectionTaskState {
   return {
     status: 'open',

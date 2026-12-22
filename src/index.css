@@ -628,9 +628,14 @@ html.dark :where(input, textarea, select)::placeholder {
   color: #7b8fa8;
 }
 
-html.dark select option {
+html.dark select option,
+html.dark select optgroup {
   background-color: #111b2e;
   color: #f1f5f9;
+}
+html.dark select optgroup {
+  color: #93c5fd;
+  font-weight: 700;
 }
 
 /* Dark Mode Recharts Legibility */
@@ -868,9 +873,14 @@ html.theme-strawberry-matcha :where(.divide-\[\#D8E2F0\], .divide-slate-200, .di
   border-color: #cde0be;
 }
 
-html.theme-strawberry-matcha select option {
+html.theme-strawberry-matcha select option,
+html.theme-strawberry-matcha select optgroup {
   background-color: #fffdfb;
   color: #1f301d;
+}
+html.theme-strawberry-matcha select optgroup {
+  color: #c7385b;
+  font-weight: 700;
 }
 
 /* Printed ENDER A4 Paper Protection — Always crisp paper-white with dark ink */
@@ -889,195 +899,359 @@ html.theme-strawberry-matcha select option {
 }
 
 /* ============================================================================
-   MONITORING SECTION 9-GRID TILES & MATCHING STATUS TILE
-   Immune to generic Tailwind utility remapping so Hijau / Kuning / Biru / Abu
-   maintain unmistakable factory color semantics & WCAG AA/AAA contrast in
-   Light, Dark, and Strawberry Matcha themes.
+   MONITORING SECTION 9-GRID PARALLELOGRAM TILES & DISTINCT STATUS BADGE
+   - Progress Section: Skewed parallelogram ("jajar genjang") tiles with rich
+     opaque diagonal gradients and upright counter-skewed labels/icons.
+   - Status Column: Straight upright summary badge with solid left accent bar,
+     semantic dot, and clean neutral card surface so it never blends with the
+     9-section ribbon.
    ============================================================================ */
 .mon-grid-strip {
-  background-color: #ffffff;
-  border: 1px solid #d5dfec;
+  background: transparent;
+  border: none;
 }
 
 .mon-tile {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
   user-select: none;
   line-height: 1.1;
-  transition: filter 120ms ease, transform 120ms ease;
+  border: 1px solid transparent;
+  transform: skewX(-12deg);
+  transition: transform 140ms ease, filter 140ms ease, opacity 140ms ease, box-shadow 140ms ease;
+}
+
+.mon-tile-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  transform: skewX(12deg);
 }
 
 .mon-tile-label {
   font-weight: 800;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
 }
 
-/* Light Theme Tile States (Matches factory monitoring grid reference) */
+/* Light Theme Parallelogram States — Rich opaque diagonal gradients */
 .mon-tile-closed {
-  background-color: #72c474;
-  color: #071e09;
+  background: linear-gradient(135deg, #10b981 0%, #047857 100%);
+  border-color: #059669;
+  color: #ffffff;
+  box-shadow: 0 2px 6px -2px rgba(4, 120, 87, 0.45);
 }
-.mon-tile-closed .mon-tile-badge {
-  background-color: #008a0e;
+.mon-tile-closed .mon-tile-icon {
   color: #ffffff;
 }
 
 .mon-tile-pending {
-  background-color: #f4f20a;
-  color: #111827;
+  background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+  border-color: #b45309;
+  color: #422006;
+  box-shadow: 0 2px 6px -2px rgba(217, 119, 6, 0.4);
 }
-.mon-tile-pending .mon-tile-tri-fill {
-  fill: #f9ef18;
-  stroke: #111827;
-}
-.mon-tile-pending .mon-tile-tri-ink {
-  fill: #111827;
+.mon-tile-pending .mon-tile-icon {
+  color: #451a03;
 }
 
 .mon-tile-progress {
-  background-color: #93b8df;
-  color: #081c36;
+  background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+  border-color: #1d4ed8;
+  color: #ffffff;
+  box-shadow: 0 2px 6px -2px rgba(29, 78, 216, 0.45);
 }
-.mon-tile-progress .mon-tile-badge {
-  background-color: #1c5db3;
+.mon-tile-progress .mon-tile-icon {
   color: #ffffff;
 }
 
 .mon-tile-open {
-  background-color: #fdba74;
-  color: #291205;
+  background: linear-gradient(135deg, #fb923c 0%, #ea580c 100%);
+  border-color: #c2410c;
+  color: #ffffff;
+  box-shadow: 0 2px 6px -2px rgba(234, 88, 12, 0.42);
 }
-.mon-tile-open .mon-tile-badge {
-  background-color: #c2410c;
+.mon-tile-open .mon-tile-icon {
   color: #ffffff;
 }
 
 .mon-tile-na {
-  background-color: #c7cbd1;
-  color: #1f2937;
+  background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+  border-color: #cbd5e1;
+  color: #64748b;
+  box-shadow: none;
 }
-.mon-tile-na .mon-tile-badge {
-  background-color: #8f959e;
-  color: #ffffff;
-}
-
-/* Dark Theme Tile States — Rich deep factory tones with crisp AAA contrast */
-html.dark .mon-grid-strip {
-  background-color: #0c1526;
-  border-color: #2a3e60;
+.mon-tile-na .mon-tile-icon {
+  color: #94a3b8;
 }
 
+/* Dark Theme Parallelogram States */
 html.dark .mon-tile-closed {
-  background-color: #186a36;
-  color: #f0fdf4;
+  background: linear-gradient(135deg, #059669 0%, #065f46 100%);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #ecfdf5;
+  box-shadow: 0 2px 8px -2px rgba(16, 185, 129, 0.38);
 }
-html.dark .mon-tile-closed .mon-tile-badge {
-  background-color: #22c55e;
-  color: #052e16;
-  box-shadow: 0 0 0 1.5px rgba(240, 253, 244, 0.25);
+html.dark .mon-tile-closed .mon-tile-icon {
+  color: #d1fae5;
 }
 
 html.dark .mon-tile-pending {
-  background-color: #eab308;
-  color: #0f172a;
+  background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+  border-color: rgba(253, 224, 71, 0.6);
+  color: #422006;
+  box-shadow: 0 2px 8px -2px rgba(245, 158, 11, 0.35);
 }
-html.dark .mon-tile-pending .mon-tile-tri-fill {
-  fill: #fef08a;
-  stroke: #0f172a;
-}
-html.dark .mon-tile-pending .mon-tile-tri-ink {
-  fill: #0f172a;
+html.dark .mon-tile-pending .mon-tile-icon {
+  color: #451a03;
 }
 
 html.dark .mon-tile-progress {
-  background-color: #1d4e8f;
-  color: #f0f9ff;
+  background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #eff6ff;
+  box-shadow: 0 2px 8px -2px rgba(59, 130, 246, 0.42);
 }
-html.dark .mon-tile-progress .mon-tile-badge {
-  background-color: #38bdf8;
-  color: #082f49;
-  box-shadow: 0 0 0 1.5px rgba(240, 249, 255, 0.25);
+html.dark .mon-tile-progress .mon-tile-icon {
+  color: #dbeafe;
 }
 
 html.dark .mon-tile-open {
-  background-color: #b45309;
+  background: linear-gradient(135deg, #ea580c 0%, #c2410c 100%);
+  border-color: rgba(251, 146, 60, 0.55);
   color: #fff7ed;
+  box-shadow: 0 2px 8px -2px rgba(249, 115, 22, 0.38);
 }
-html.dark .mon-tile-open .mon-tile-badge {
-  background-color: #fb923c;
-  color: #431407;
-  box-shadow: 0 0 0 1.5px rgba(255, 247, 237, 0.25);
+html.dark .mon-tile-open .mon-tile-icon {
+  color: #ffedd5;
 }
 
 html.dark .mon-tile-na {
-  background-color: #25334a;
-  color: #cbd5e1;
+  background: linear-gradient(135deg, #243247 0%, #172133 100%);
+  border-color: #334155;
+  color: #64748b;
+  box-shadow: none;
 }
-html.dark .mon-tile-na .mon-tile-badge {
-  background-color: #475569;
-  color: #f1f5f9;
-}
-
-/* Strawberry Matcha Theme Tile States — Crisp semantic clarity harmonized with matcha cream */
-html.theme-strawberry-matcha .mon-grid-strip {
-  background-color: #fffdfb;
-  border-color: #b8cfa8;
+html.dark .mon-tile-na .mon-tile-icon {
+  color: #475569;
 }
 
+/* Strawberry Matcha Theme Parallelogram States */
 html.theme-strawberry-matcha .mon-tile-closed {
-  background-color: #74c477;
-  color: #09210b;
+  background: linear-gradient(135deg, #4f9e44 0%, #2e6b27 100%);
+  border-color: #2e6b27;
+  color: #ffffff;
+  box-shadow: 0 2px 6px -2px rgba(46, 107, 39, 0.42);
 }
-html.theme-strawberry-matcha .mon-tile-closed .mon-tile-badge {
-  background-color: #0c7e1a;
+html.theme-strawberry-matcha .mon-tile-closed .mon-tile-icon {
   color: #ffffff;
 }
 
 html.theme-strawberry-matcha .mon-tile-pending {
-  background-color: #f3ec21;
-  color: #1a2417;
+  background: linear-gradient(135deg, #f6c94c 0%, #c98a10 100%);
+  border-color: #b47709;
+  color: #3f2604;
+  box-shadow: 0 2px 6px -2px rgba(201, 138, 16, 0.38);
 }
-html.theme-strawberry-matcha .mon-tile-pending .mon-tile-tri-fill {
-  fill: #fbf448;
-  stroke: #1a2417;
-}
-html.theme-strawberry-matcha .mon-tile-pending .mon-tile-tri-ink {
-  fill: #1a2417;
+html.theme-strawberry-matcha .mon-tile-pending .mon-tile-icon {
+  color: #3f2604;
 }
 
 html.theme-strawberry-matcha .mon-tile-progress {
-  background-color: #8eb6df;
-  color: #081e38;
+  background: linear-gradient(135deg, #3b82f6 0%, #1d4e89 100%);
+  border-color: #1d4e89;
+  color: #ffffff;
+  box-shadow: 0 2px 6px -2px rgba(29, 78, 137, 0.42);
 }
-html.theme-strawberry-matcha .mon-tile-progress .mon-tile-badge {
-  background-color: #1c5db3;
+html.theme-strawberry-matcha .mon-tile-progress .mon-tile-icon {
   color: #ffffff;
 }
 
 html.theme-strawberry-matcha .mon-tile-open {
-  background-color: #f9b574;
-  color: #2b1305;
+  background: linear-gradient(135deg, #f07b62 0%, #c94635 100%);
+  border-color: #b83a2b;
+  color: #ffffff;
+  box-shadow: 0 2px 6px -2px rgba(201, 70, 53, 0.4);
 }
-html.theme-strawberry-matcha .mon-tile-open .mon-tile-badge {
-  background-color: #c2410c;
+html.theme-strawberry-matcha .mon-tile-open .mon-tile-icon {
   color: #ffffff;
 }
 
 html.theme-strawberry-matcha .mon-tile-na {
-  background-color: #c8cec5;
-  color: #212d1f;
+  background: linear-gradient(135deg, #f3f7ee 0%, #e4ecdc 100%);
+  border-color: #c5d6b8;
+  color: #6d7d66;
+  box-shadow: none;
 }
-html.theme-strawberry-matcha .mon-tile-na .mon-tile-badge {
-  background-color: #889284;
-  color: #ffffff;
+html.theme-strawberry-matcha .mon-tile-na .mon-tile-icon {
+  color: #8fa087;
+}
+
+/* ============================================================================
+   DISTINCT UPRIGHT STATUS COLUMN BADGE
+   Deliberately upright, clean neutral card with a bold left accent stripe &
+   status dot so it clearly stands apart from the 9 skewed parallelogram tiles.
+   ============================================================================ */
+.mon-status-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #ffffff;
+  border: 1px solid #d8e2f0;
+  border-left-width: 4px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+  box-shadow: 0 1px 2px rgba(11, 22, 44, 0.05);
+}
+
+.mon-status-text {
+  line-height: 1;
+}
+
+/* Light Theme Status Column Badges */
+.mon-status-closed {
+  border-left-color: #059669;
+  color: #065f46;
+}
+.mon-status-closed .mon-status-dot {
+  background-color: #10b981;
+}
+
+.mon-status-progress {
+  border-left-color: #1d6bff;
+  color: #1e40af;
+}
+.mon-status-progress .mon-status-dot {
+  background-color: #1d6bff;
+}
+
+.mon-status-open {
+  border-left-color: #ea580c;
+  color: #9a3412;
+}
+.mon-status-open .mon-status-dot {
+  background-color: #f97316;
+}
+
+.mon-status-pending {
+  border-left-color: #d97706;
+  color: #92400e;
+}
+.mon-status-pending .mon-status-dot {
+  background-color: #f59e0b;
+}
+
+.mon-status-na {
+  border-left-color: #94a3b8;
+  color: #475569;
+}
+.mon-status-na .mon-status-dot {
+  background-color: #94a3b8;
+}
+
+/* Dark Theme Status Column Badges */
+html.dark .mon-status-badge {
+  background-color: #0f172a;
+  border-color: #253654;
+  box-shadow: none;
+}
+
+html.dark .mon-status-closed {
+  border-left-color: #10b981;
+  color: #6ee7b7;
+}
+html.dark .mon-status-closed .mon-status-dot {
+  background-color: #34d399;
+}
+
+html.dark .mon-status-progress {
+  border-left-color: #3b82f6;
+  color: #93c5fd;
+}
+html.dark .mon-status-progress .mon-status-dot {
+  background-color: #60a5fa;
+}
+
+html.dark .mon-status-open {
+  border-left-color: #f97316;
+  color: #fdba74;
+}
+html.dark .mon-status-open .mon-status-dot {
+  background-color: #fb923c;
+}
+
+html.dark .mon-status-pending {
+  border-left-color: #f59e0b;
+  color: #fcd34d;
+}
+html.dark .mon-status-pending .mon-status-dot {
+  background-color: #fbbf24;
+}
+
+html.dark .mon-status-na {
+  border-left-color: #64748b;
+  color: #94a3b8;
+}
+html.dark .mon-status-na .mon-status-dot {
+  background-color: #64748b;
+}
+
+/* Strawberry Matcha Theme Status Column Badges */
+html.theme-strawberry-matcha .mon-status-badge {
+  background-color: #fffdfb;
+  border-color: #cde0be;
+  box-shadow: 0 1px 2px rgba(46, 107, 39, 0.06);
+}
+
+html.theme-strawberry-matcha .mon-status-closed {
+  border-left-color: #2e7d32;
+  color: #214d1d;
+}
+html.theme-strawberry-matcha .mon-status-closed .mon-status-dot {
+  background-color: #4f9e44;
+}
+
+html.theme-strawberry-matcha .mon-status-progress {
+  border-left-color: #1d4e89;
+  color: #1d4e89;
+}
+html.theme-strawberry-matcha .mon-status-progress .mon-status-dot {
+  background-color: #3b82f6;
+}
+
+html.theme-strawberry-matcha .mon-status-open {
+  border-left-color: #c94635;
+  color: #9a2f22;
+}
+html.theme-strawberry-matcha .mon-status-open .mon-status-dot {
+  background-color: #e25a46;
+}
+
+html.theme-strawberry-matcha .mon-status-pending {
+  border-left-color: #c98a10;
+  color: #7c4d08;
+}
+html.theme-strawberry-matcha .mon-status-pending .mon-status-dot {
+  background-color: #e5a922;
+}
+
+html.theme-strawberry-matcha .mon-status-na {
+  border-left-color: #8fa087;
+  color: #5b6a55;
+}
+html.theme-strawberry-matcha .mon-status-na .mon-status-dot {
+  background-color: #8fa087;
 }
 
 @media (prefers-reduced-motion: reduce) {

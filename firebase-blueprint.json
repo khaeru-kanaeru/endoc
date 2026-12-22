@@ -547,6 +547,14 @@
           "type": "string",
           "maxLength": 40
         },
+        "defaultSections": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
         "active": {
           "type": "boolean"
         },

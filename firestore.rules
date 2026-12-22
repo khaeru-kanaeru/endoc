@@ -742,13 +742,17 @@ service cloud.firestore {
       match /picUsers/{picUserId} {
         function isValidPicUser(data) {
           let keys = data.keys();
+          let validSections = [
+            'Part List', 'WOS', 'PPCS', 'JointDrawing', 'HousingDrawing',
+            'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin', 'JigBoard'
+          ];
           return keys.hasAll([
               'id', 'workspaceId', 'name', 'nameKey', 'userCode',
               'defaultSection', 'active', 'actorCode', 'createdAt', 'updatedAt'
             ]) &&
             keys.hasOnly([
               'id', 'workspaceId', 'name', 'nameKey', 'userCode',
-              'defaultSection', 'active', 'actorCode', 'createdAt', 'updatedAt'
+              'defaultSection', 'defaultSections', 'active', 'actorCode', 'createdAt', 'updatedAt'
             ]) &&
             data.id == picUserId && isValidId(data.id) &&
             data.workspaceId == workspaceId && isValidWorkspaceId(data.workspaceId) &&
@@ -756,12 +760,14 @@ service cloud.firestore {
             data.nameKey is string && data.nameKey.size() >= 1 && data.nameKey.size() <= 80 &&
             data.userCode is string && data.userCode.size() == 4 && data.userCode.matches('^[0-9]{4}$') &&
             data.defaultSection is string && data.defaultSection.size() <= 40 &&
+            (data.defaultSection == '' || data.defaultSection in validSections) &&
             (
-              data.defaultSection == '' ||
-              data.defaultSection in [
-                'Part List', 'WOS', 'PPCS', 'JointDrawing', 'HousingDrawing',
-                'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin', 'JigBoard'
-              ]
+              !('defaultSections' in data) ||
+              (
+                data.defaultSections is list &&
+                data.defaultSections.size() <= 10 &&
+                (data.defaultSections.size() == 0 || data.defaultSections.hasOnly(validSections))
+              )
             ) &&
             data.active is bool &&
             isValidPin(data.actorCode) &&
@@ -785,7 +791,7 @@ service cloud.firestore {
           request.resource.data.createdAt == resource.data.createdAt &&
           request.resource.data.updatedAt == request.time &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'name', 'nameKey', 'userCode', 'defaultSection', 'active', 'actorCode', 'updatedAt'
+            'name', 'nameKey', 'userCode', 'defaultSection', 'defaultSections', 'active', 'actorCode', 'updatedAt'
           ]) &&
           workspaceExists(workspaceId) &&
           getWorkspaceData(workspaceId).engCode == request.resource.data.actorCode;

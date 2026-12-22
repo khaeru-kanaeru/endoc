@@ -82,6 +82,7 @@ import {
   FALLBACK_TAG,
   formatCanonicalMpName,
   generateEntityId,
+  getPicUserSections,
   getRoleDisplayLabel,
   getSectionAssignedPicKey,
   getTicketSectionState,
@@ -466,10 +467,31 @@ export default function App() {
     return picUsers.find((u) => u.id === session.picUserId && u.active) || null;
   }, [role, session?.picUserId, picUsers]);
 
-  const watchedPicSection: EngSectionId | null =
-    role === 'pic_eng' ? selectedPicSection || (loggedInPicUser?.defaultSection || null) : null;
+  const watchedPicSections = useMemo<EngSectionId[]>(() => {
+    if (role !== 'pic_eng') return [];
+    if (selectedPicSection) return [selectedPicSection];
+    return getPicUserSections(loggedInPicUser);
+  }, [role, selectedPicSection, loggedInPicUser]);
+  const watchedPicSectionsKey = watchedPicSections.join('|');
+  const watchedPicSection: EngSectionId | null = watchedPicSections[0] || null;
   const watchedPicSectionRef = useRef<EngSectionId | null>(watchedPicSection);
   watchedPicSectionRef.current = watchedPicSection;
+  const loggedInPicUserRef = useRef<PicEngUser | null>(loggedInPicUser);
+  loggedInPicUserRef.current = loggedInPicUser;
+
+  useEffect(() => {
+    if (role !== 'pic_eng' || !loggedInPicUser) return;
+    const assigned = getPicUserSections(loggedInPicUser);
+    if (assigned.length === 1) {
+      if (selectedPicSection !== assigned[0]) {
+        setSelectedPicSection(assigned[0]);
+      }
+      return;
+    }
+    if (assigned.length >= 2 && selectedPicSection && !assigned.includes(selectedPicSection)) {
+      setSelectedPicSection(null);
+    }
+  }, [role, loggedInPicUser, selectedPicSection]);
 
   useEffect(() => {
     applyAppTheme(theme);
@@ -481,17 +503,17 @@ export default function App() {
     applyAppTheme(nextTheme);
   }, []);
 
-  // Reset notification baseline whenever watched PIC section changes so existing backlog doesn't spam
-  const prevWatchedPicSectionRef = useRef<EngSectionId | null>(watchedPicSection);
+  // Reset notification baseline whenever watched PIC section(s) change so existing backlog doesn't spam
+  const prevWatchedPicSectionsKeyRef = useRef<string>(watchedPicSectionsKey);
   useEffect(() => {
-    if (prevWatchedPicSectionRef.current !== watchedPicSection) {
-      prevWatchedPicSectionRef.current = watchedPicSection;
+    if (prevWatchedPicSectionsKeyRef.current !== watchedPicSectionsKey) {
+      prevWatchedPicSectionsKeyRef.current = watchedPicSectionsKey;
       inboxBaselineSeededRef.current = false;
       prevInboxStateRef.current.clear();
       pendingBulletinRef.current = [];
       setBulletinItems([]);
     }
-  }, [watchedPicSection]);
+  }, [watchedPicSectionsKey]);
 
   const rememberSessionPic = useCallback(
     (rawPic: string, extra?: { picUserId?: string }) => {
@@ -1017,12 +1039,15 @@ export default function App() {
       if (roleRef.current === 'manager') return;
 
       if (roleRef.current === 'pic_eng') {
-        const targetSec =
+        const assigned = getPicUserSections(loggedInPicUserRef.current);
+        const rawTargetSec =
           payload.sectionId && isValidEngSectionId(payload.sectionId)
             ? payload.sectionId
             : watchedPicSectionRef.current;
-        if (targetSec) {
-          setSelectedPicSection(targetSec);
+        if (assigned.length === 1) {
+          setSelectedPicSection(assigned[0]);
+        } else if (rawTargetSec && (assigned.length === 0 || assigned.includes(rawTargetSec))) {
+          setSelectedPicSection(rawTargetSec);
         }
         setActivePicTaskTicketId(payload.ticketId);
         return;
@@ -1145,7 +1170,7 @@ export default function App() {
           if (secState.status === 'close') return false;
           const assign = evaluateSectionPicAssignment(secState, loggedInPicUser);
           if (assign.isIgnoredForCurrentPic) return false;
-          return assign.isAssignedToMe || watchedPicSection === sec;
+          return assign.isAssignedToMe || watchedPicSections.includes(sec);
         });
       }
       if (role === 'engineering') {
@@ -1338,8 +1363,8 @@ export default function App() {
           // All other PIC licenses (and generic PIN logins) see the task as Ignored with ZERO alerts.
           if (assign.isIgnoredForCurrentPic) continue;
 
-          // If no specific PIC is assigned, notify strictly for the active/watched section ONLY.
-          if (!assign.hasSpecificPic && watchedPicSection !== sec) continue;
+          // If no specific PIC is assigned, notify for any active/watched section of this user.
+          if (!assign.hasSpecificPic && !watchedPicSections.includes(sec)) continue;
 
           const wasInSection = prev ? prev.affectedSections.includes(sec) : false;
           const prevSecStatus = prev?.sectionStatuses?.[sec];
@@ -1433,7 +1458,10 @@ export default function App() {
 
     const openTarget = (evt: AlertEvent) => {
       if (role === 'pic_eng') {
-        if (evt.sectionId) {
+        const assigned = getPicUserSections(loggedInPicUser);
+        if (assigned.length === 1) {
+          setSelectedPicSection(assigned[0]);
+        } else if (evt.sectionId && (assigned.length === 0 || assigned.includes(evt.sectionId))) {
           setSelectedPicSection(evt.sectionId);
         }
         setActivePicTaskTicketId(evt.ticket.id);
@@ -1485,8 +1513,10 @@ export default function App() {
       void sendDesktopNotification({
         title: `ENDOC · +${overflowCount} Notifikasi Baru Lainnya`,
         body:
-          role === 'pic_eng' && watchedPicSection
-            ? `Ada ${unsentEvents.length} job baru masuk ke section ${ENG_SECTION_META[watchedPicSection].label}.`
+          role === 'pic_eng' && watchedPicSections.length > 0
+            ? `Ada ${unsentEvents.length} job baru masuk ke section ${watchedPicSections
+                .map((s) => ENG_SECTION_META[s].label)
+                .join(', ')}.`
             : `Ada ${unsentEvents.length} pembaruan baru di portal ${getRoleDisplayLabel(role)}.`,
         tag: `endoc-${role}-overflow-${Date.now()}`,
         requireInteraction: true,
@@ -1499,7 +1529,7 @@ export default function App() {
     sessionCode,
     role,
     activeProdDept,
-    watchedPicSection,
+    watchedPicSections,
     loggedInPicUser,
     desktopNotifEnabled,
     notificationPermission,
@@ -2059,14 +2089,21 @@ export default function App() {
       return;
     }
     if (role === 'pic_eng') {
-      if (watchedPicSection) {
-        const openSecCount = activeTickets.filter((t) => {
-          if (!(t.affectedSections || []).includes(watchedPicSection)) return false;
-          const secState = getTicketSectionState(t, watchedPicSection);
-          if (secState.status === 'close') return false;
-          return !evaluateSectionPicAssignment(secState, loggedInPicUser).isIgnoredForCurrentPic;
-        }).length;
-        const secLabel = ENG_SECTION_META[watchedPicSection]?.label || watchedPicSection;
+      if (watchedPicSections.length > 0) {
+        const openSecCount = activeTickets.filter((t) =>
+          (t.affectedSections || []).some((sec) => {
+            if (!watchedPicSections.includes(sec)) return false;
+            const secState = getTicketSectionState(t, sec);
+            if (secState.status === 'close') return false;
+            return !evaluateSectionPicAssignment(secState, loggedInPicUser).isIgnoredForCurrentPic;
+          })
+        ).length;
+        const secLabel =
+          watchedPicSections.length === 1
+            ? ENG_SECTION_META[watchedPicSections[0]]?.label || watchedPicSections[0]
+            : watchedPicSections
+                .map((s) => ENG_SECTION_META[s]?.shortTag || s)
+                .join(' + ');
         document.title =
           openSecCount > 0
             ? `(${openSecCount}) ${secLabel} · ENDOC · PIC ENG`
@@ -2090,7 +2127,7 @@ export default function App() {
       inboxUnreadCount > 0
         ? `(${inboxUnreadCount}) Kotak Masuk · ENDOC (Engineering NG Document) · ${roleLabel}`
         : `ENDOC (Engineering NG Document) · Portal ${roleLabel}`;
-  }, [session, workspace, role, activeProdDept, loggedInPicUser, inboxUnreadCount, watchedPicSection, activeTickets]);
+  }, [session, workspace, role, activeProdDept, loggedInPicUser, inboxUnreadCount, watchedPicSections, activeTickets]);
 
   const handleToggleDesktopNotification = useCallback(async () => {
     unlockInboxAudio();
@@ -2117,9 +2154,12 @@ export default function App() {
         setDesktopNotifEnabled(true);
         saveDesktopNotificationEnabled(true);
         playInboxChime();
-        const picBody = watchedPicSection
-          ? `Anda akan menerima notifikasi setiap ada job baru masuk ke section ${ENG_SECTION_META[watchedPicSection].label}.`
-          : 'Pilih section Anda untuk menerima notifikasi setiap ada job baru masuk ke section tersebut.';
+        const picBody =
+          watchedPicSections.length > 0
+            ? `Anda akan menerima notifikasi setiap ada job baru masuk ke section ${watchedPicSections
+                .map((s) => ENG_SECTION_META[s].label)
+                .join(', ')}.`
+            : 'Pilih section Anda untuk menerima notifikasi setiap ada job baru masuk ke section tersebut.';
         sendDesktopNotification({
           title: `Notifikasi Desktop ENDOC (${getRoleDisplayLabel(role)}) Aktif`,
           body:
@@ -2147,7 +2187,7 @@ export default function App() {
       nextEnabled ? 'Notifikasi desktop diaktifkan.' : 'Notifikasi desktop dinonaktifkan.',
       nextEnabled ? 'success' : 'warning'
     );
-  }, [desktopNotifEnabled, role, watchedPicSection, showToast]);
+  }, [desktopNotifEnabled, role, watchedPicSections, showToast]);
 
   const criticalInboxCount = useMemo(
     () => inboxTickets.filter((t) => t.status !== 'solved' && t.priority === 'critical').length,
@@ -2830,6 +2870,7 @@ export default function App() {
   const handleCreatePicUser = async (payload: {
     name: string;
     defaultSection: EngSectionId | '';
+    defaultSections?: EngSectionId[];
   }): Promise<PicEngUser | null> => {
     if (!session || !workspace || role !== 'engineering') return null;
     setMutating(true);
@@ -2837,6 +2878,7 @@ export default function App() {
       const created = await createPicEngUserInFirestore(workspace.id, session.code, {
         name: payload.name,
         defaultSection: payload.defaultSection,
+        defaultSections: payload.defaultSections,
         existingCodes: picUsers.map((u) => u.userCode),
         workspaceName: workspace.name,
       });
@@ -2858,6 +2900,7 @@ export default function App() {
     updates: {
       name?: string;
       defaultSection?: EngSectionId | '';
+      defaultSections?: EngSectionId[];
       active?: boolean;
     }
   ) => {
@@ -3526,16 +3569,29 @@ export default function App() {
           pendingBulletinRef.current = [];
           setBulletinItems([]);
           if (role === 'pic_eng') {
+            const assigned = getPicUserSections(loggedInPicUser);
+            const isAllowedSec = (sec: EngSectionId | null | undefined): sec is EngSectionId =>
+              Boolean(sec && (assigned.length === 0 || assigned.includes(sec)));
             const matchedTicket = activeTickets.find((t) => t.id === ticketId);
-            const assignedSec =
-              matchedTicket?.affectedSections.find((sec) =>
-                evaluateSectionPicAssignment(
-                  getTicketSectionState(matchedTicket, sec),
-                  loggedInPicUser
-                ).isAssignedToMe
-              ) || watchedPicSection;
-            if (assignedSec) {
-              setSelectedPicSection(assignedSec);
+            if (assigned.length === 1) {
+              setSelectedPicSection(assigned[0]);
+            } else {
+              const assignedSec =
+                matchedTicket?.affectedSections.find(
+                  (sec) =>
+                    isAllowedSec(sec) &&
+                    evaluateSectionPicAssignment(
+                      getTicketSectionState(matchedTicket, sec),
+                      loggedInPicUser
+                    ).isAssignedToMe
+                ) ||
+                matchedTicket?.affectedSections.find(
+                  (sec) => isAllowedSec(sec) && watchedPicSections.includes(sec)
+                ) ||
+                (isAllowedSec(watchedPicSection) ? watchedPicSection : null);
+              if (assignedSec) {
+                setSelectedPicSection(assignedSec);
+              }
             }
             setActivePicTaskTicketId(ticketId);
             return;

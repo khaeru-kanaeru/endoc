@@ -151,12 +151,14 @@ interface EngineeringPortalProps {
   onCreatePicUser: (payload: {
     name: string;
     defaultSection: EngSectionId | '';
+    defaultSections?: EngSectionId[];
   }) => Promise<PicEngUser | null>;
   onUpdatePicUser: (
     userId: string,
     updates: {
       name?: string;
       defaultSection?: EngSectionId | '';
+      defaultSections?: EngSectionId[];
       active?: boolean;
     }
   ) => Promise<void>;
