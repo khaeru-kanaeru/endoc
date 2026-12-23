@@ -73,8 +73,12 @@ export const TicketAuditTimeline: React.FC<TicketAuditTimelineProps> = ({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!workspaceId || !ticket.id) {
-      setPersistedLogs([]);
+    setPersistedLogs([]);
+  }, [workspaceId, ticket.id]);
+
+  useEffect(() => {
+    if (!expanded || !workspaceId || !ticket.id) {
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -90,7 +94,7 @@ export const TicketAuditTimeline: React.FC<TicketAuditTimelineProps> = ({
       }
     );
     return () => unsub();
-  }, [workspaceId, ticket.id]);
+  }, [expanded, workspaceId, ticket.id]);
 
   const timeline = useMemo(() => {
     const synthesized = synthesizeHistoricalAuditLogs(ticket, messages);

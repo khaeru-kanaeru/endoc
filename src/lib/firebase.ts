@@ -6,16 +6,43 @@ import {
   getDocFromServer,
   initializeFirestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+
+const firebaseConfig = {
+  apiKey:
+    import.meta.env.VITE_FIREBASE_API_KEY ||
+    'AIzaSyBt1q5u20YBS1IfcdYYsUp-JL9vdu9y5-4',
+  authDomain:
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
+    'endoc-106db.firebaseapp.com',
+  projectId:
+    import.meta.env.VITE_FIREBASE_PROJECT_ID ||
+    'endoc-106db',
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
+    'endoc-106db.firebasestorage.app',
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID ||
+    '1068814440897',
+  appId:
+    import.meta.env.VITE_FIREBASE_APP_ID ||
+    '1:1068814440897:web:9bed98406624c56d08f740',
+};
+
+const databaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID || 'default';
 
 const app = initializeApp(firebaseConfig);
 
-// Auto-detect long-polling when WebChannel streaming is blocked by proxies/firewalls,
-// while still using fast WebChannel streaming on direct connections.
+// Force HTTP long-polling in browsers so corporate proxies, antivirus HTTPS inspection,
+// and iframe networks that buffer WebChannel streams never stall for 10s into offline mode.
 export const db = initializeFirestore(
   app,
-  { experimentalAutoDetectLongPolling: true },
-  firebaseConfig.firestoreDatabaseId
+  typeof window !== 'undefined'
+    ? {
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 20 },
+      }
+    : {},
+  databaseId
 );
 export const auth = getAuth(app);
 

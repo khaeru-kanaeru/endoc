@@ -19,7 +19,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   AuditActorRole,
   BackupTicketRecord,
@@ -541,7 +541,9 @@ function normalizeDisplayName(raw: string, role: Role, prodDept?: ProdDept): str
   return prodDept ? `Customer ${prodDept}` : 'Customer';
 }
 
-export async function ensureDefaultWorkspaceExists(): Promise<void> {
+export async function ensureDefaultWorkspaceExists(options?: {
+  forceVerifyCreds?: boolean;
+}): Promise<void> {
   const wsRef = doc(db, 'workspaces', DEFAULT_WORKSPACE_ID);
   const wsSnap = await getDoc(wsRef);
   const defaultName = 'Line 01 — Customer & Engineering';
@@ -657,6 +659,11 @@ export async function ensureDefaultWorkspaceExists(): Promise<void> {
     { code: DEFAULT_PROD_HEDOM_CODE, role: 'produksi', prodDept: 'HE-DOM' },
   ];
 
+  // Skip 7 credential reads on routine calls when all PIN fields already exist on the workspace doc
+  if (Object.keys(wsPatch).length === 0 && !options?.forceVerifyCreds) {
+    return;
+  }
+
   const credSnaps = await Promise.all(
     neededCreds.map((item) => getDoc(doc(db, 'credentials', item.code)))
   );
@@ -694,6 +701,14 @@ async function upsertWorkspaceMember(
   const memberSnap = await getDoc(memberRef);
 
   if (memberSnap.exists()) {
+    const existing = memberSnap.data();
+    if (
+      existing.displayName === displayName &&
+      existing.activeRole === activeRole &&
+      existing.actorCode === actorCode
+    ) {
+      return;
+    }
     await updateDoc(memberRef, {
       displayName,
       activeRole,
@@ -769,7 +784,7 @@ export async function authenticateWithCredentialCode(
         code === DEFAULT_PIC_ENG_CODE ||
         code === DEFAULT_MANAGER_CODE)
     ) {
-      await ensureDefaultWorkspaceExists();
+      await ensureDefaultWorkspaceExists({ forceVerifyCreds: true });
       credSnap = await getDocWithOfflineRetry(credRef);
     }
 
@@ -2717,9 +2732,13 @@ export async function updatePicSectionTaskInFirestore(
 export async function moveTicketToTrashInFirestore(
   workspaceId: string,
   ticketId: string,
-  actorCode: string
+  actorCode: string,
+  actorMeta?: { actorRole?: AuditActorRole; actorName?: string }
 ): Promise<void> {
   const path = `workspaces/${workspaceId}/tickets/${ticketId}`;
+  const auditRole: AuditActorRole = actorMeta?.actorRole || 'engineering';
+  const fallbackName = auditRole === 'produksi' ? 'Customer' : 'Admin ENG';
+  const auditName = (actorMeta?.actorName || '').trim().slice(0, 80) || fallbackName;
   try {
     await updateDoc(doc(db, 'workspaces', workspaceId, 'tickets', ticketId), {
       isDeleted: true,
@@ -2729,8 +2748,8 @@ export async function moveTicketToTrashInFirestore(
     });
     void recordTicketAuditLog(workspaceId, ticketId, actorCode, {
       action: 'ticket_trashed',
-      actorRole: 'engineering',
-      actorName: 'Admin ENG',
+      actorRole: auditRole,
+      actorName: auditName,
       summary: 'Tiket dipindahkan ke Sampah',
       detail: '',
     });
@@ -2742,9 +2761,13 @@ export async function moveTicketToTrashInFirestore(
 export async function restoreTicketFromTrashInFirestore(
   workspaceId: string,
   ticketId: string,
-  actorCode: string
+  actorCode: string,
+  actorMeta?: { actorRole?: AuditActorRole; actorName?: string }
 ): Promise<void> {
   const path = `workspaces/${workspaceId}/tickets/${ticketId}`;
+  const auditRole: AuditActorRole = actorMeta?.actorRole || 'engineering';
+  const fallbackName = auditRole === 'produksi' ? 'Customer' : 'Admin ENG';
+  const auditName = (actorMeta?.actorName || '').trim().slice(0, 80) || fallbackName;
   try {
     await updateDoc(doc(db, 'workspaces', workspaceId, 'tickets', ticketId), {
       isDeleted: false,
@@ -2754,8 +2777,8 @@ export async function restoreTicketFromTrashInFirestore(
     });
     void recordTicketAuditLog(workspaceId, ticketId, actorCode, {
       action: 'ticket_restored',
-      actorRole: 'engineering',
-      actorName: 'Admin ENG',
+      actorRole: auditRole,
+      actorName: auditName,
       summary: 'Tiket dipulihkan dari Sampah',
       detail: '',
     });
@@ -3328,7 +3351,7 @@ export async function loadSampleTicketsInFirestore(
         hasEngPhoto: false,
         engPhotoId: '',
         reportedAtMs,
-        engViewedAtMs: null,
+        engViewedAtMs,
         validatedAtMs: null,
         validatedAt: null,
         prodReceivedAtMs: null,
@@ -3345,7 +3368,7 @@ export async function loadSampleTicketsInFirestore(
         deletedAtMs: null,
         affectedSections: assignedSections,
         sectionStates,
-        affectedSectionsUpdatedAtMs: null,
+        affectedSectionsUpdatedAtMs,
         affectedSectionsBy: assignedSections.length > 0 ? seed.affectedSectionsBy || '' : '',
         adminSectionMonitoringPending: Boolean(seed.adminSectionMonitoringPending),
         adminSectionPendingNote: seed.adminSectionPendingNote || '',
@@ -3551,21 +3574,31 @@ export async function importBackupTicketsToFirestore(
     let prodPhotoId = '';
     let engPhotoId = '';
 
-    if (item.prodPhoto && typeof item.prodPhoto === 'string' && item.prodPhoto.length <= 255000) {
+    if (
+      item.prodPhoto &&
+      typeof item.prodPhoto === 'string' &&
+      item.prodPhoto.length >= 20 &&
+      item.prodPhoto.length <= 255000
+    ) {
       prodPhotoId = await uploadPhotoDoc(
         workspaceId,
         sessionId,
-        actorCode,
+        prodCode,
         ticketId,
         'prod',
         item.prodPhoto
       );
     }
-    if (item.engPhoto && typeof item.engPhoto === 'string' && item.engPhoto.length <= 255000) {
+    if (
+      item.engPhoto &&
+      typeof item.engPhoto === 'string' &&
+      item.engPhoto.length >= 20 &&
+      item.engPhoto.length <= 255000
+    ) {
       engPhotoId = await uploadPhotoDoc(
         workspaceId,
         sessionId,
-        actorCode,
+        engCode,
         ticketId,
         'eng',
         item.engPhoto

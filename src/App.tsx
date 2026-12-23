@@ -229,7 +229,7 @@ function getBasePath(): string {
   }
   if (typeof window !== 'undefined') {
     const pathname = window.location.pathname || '/';
-    const portalMatch = pathname.match(/^(.*)\/(produksi|engineering|pic-eng)(?:\/.*)?$/);
+    const portalMatch = pathname.match(/^(.*)\/(produksi|engineering|pic-eng|manager)(?:\/.*)?$/);
     if (portalMatch) {
       const prefix = portalMatch[1] || '';
       return prefix ? `${prefix}/` : '/';
@@ -252,10 +252,20 @@ function readPortalFromPath(pathOrHash: string): Role | null {
 
 function readPortalFromLocation(): Role | null {
   if (typeof window === 'undefined') return null;
-  return (
-    readPortalFromPath(window.location.hash) ||
-    readPortalFromPath(window.location.pathname)
-  );
+  const fromHash = readPortalFromPath(window.location.hash);
+  if (fromHash) return fromHash;
+  const pathname = window.location.pathname || '/';
+  const basePath = getBasePath();
+  let relativePathname = pathname;
+  if (basePath !== '/') {
+    const baseNoTrail = basePath.slice(0, -1);
+    if (pathname.toLowerCase().startsWith(basePath.toLowerCase())) {
+      relativePathname = pathname.slice(basePath.length);
+    } else if (pathname.toLowerCase() === baseNoTrail.toLowerCase()) {
+      relativePathname = '';
+    }
+  }
+  return readPortalFromPath(relativePathname);
 }
 
 function getPortalPath(role: Role): string {
@@ -2938,9 +2948,13 @@ export default function App() {
 
   const executeMoveToTrash = async (ticket: Ticket) => {
     if (!session || !workspace) return;
+    const actorMeta = {
+      actorRole: (role === 'produksi' ? 'produksi' : 'engineering') as 'produksi' | 'engineering',
+      actorName: (sessionPic || session.displayName || (role === 'produksi' ? 'Customer' : 'Admin ENG')).trim(),
+    };
     setMutating(true);
     try {
-      await moveTicketToTrashInFirestore(workspace.id, ticket.id, session.code);
+      await moveTicketToTrashInFirestore(workspace.id, ticket.id, session.code, actorMeta);
       if (activeThreadId === ticket.id) {
         setActiveThreadId(null);
       }
@@ -2950,7 +2964,7 @@ export default function App() {
         durationMs: 5500,
         onAction: async () => {
           try {
-            await restoreTicketFromTrashInFirestore(workspace.id, ticket.id, session.code);
+            await restoreTicketFromTrashInFirestore(workspace.id, ticket.id, session.code, actorMeta);
             showToast(`Pesan ${ticket.assyNo} dipulihkan dari Kotak Sampah.`, 'success');
           } catch {
             showToast('Gagal memulihkan pesan.', 'error');
@@ -2966,9 +2980,13 @@ export default function App() {
 
   const handleRestoreFromTrash = async (ticket: Ticket) => {
     if (!session || !workspace) return;
+    const actorMeta = {
+      actorRole: (role === 'produksi' ? 'produksi' : 'engineering') as 'produksi' | 'engineering',
+      actorName: (sessionPic || session.displayName || (role === 'produksi' ? 'Customer' : 'Admin ENG')).trim(),
+    };
     setMutating(true);
     try {
-      await restoreTicketFromTrashInFirestore(workspace.id, ticket.id, session.code);
+      await restoreTicketFromTrashInFirestore(workspace.id, ticket.id, session.code, actorMeta);
       showToast(`Pesan ${ticket.assyNo} dipulihkan ke daftar pesan aktif.`, 'success');
     } catch {
       showToast('Gagal memulihkan pesan dari Kotak Sampah.', 'error');
