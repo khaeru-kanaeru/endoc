@@ -14,7 +14,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { ThreadMessage, Ticket, TicketAuditAction, TicketAuditLog } from '../types/ngflow';
-import { subscribeTicketAuditLogs } from '../services/firestoreService';
+import { fetchTicketAuditLogsVersioned } from '../services/firestoreService';
 import { formatDateTimeShort } from '../utils/ngflow';
 import {
   getAuditActionLabel,
@@ -72,6 +72,26 @@ export const TicketAuditTimeline: React.FC<TicketAuditTimelineProps> = ({
   const [persistedLogs, setPersistedLogs] = useState<TicketAuditLog[]>([]);
   const [loading, setLoading] = useState(false);
 
+  const auditVersionKey = useMemo(() => {
+    const secSig = (ticket.affectedSections || [])
+      .map((sec) => {
+        const st = ticket.sectionStates?.[sec];
+        return `${sec}:${st?.status || 'open'}:${st?.updatedAtMs || 0}`;
+      })
+      .join(',');
+    return [
+      ticket.status,
+      ticket.messageCount,
+      ticket.lastMessageAtMs,
+      ticket.isDeleted ? 1 : 0,
+      ticket.deletedAtMs || 0,
+      ticket.affectedSectionsUpdatedAtMs || 0,
+      ticket.adminSectionMonitoringPending ? 1 : 0,
+      ticket.validatedAtMs || 0,
+      secSig,
+    ].join('|');
+  }, [ticket]);
+
   useEffect(() => {
     setPersistedLogs([]);
   }, [workspaceId, ticket.id]);
@@ -81,20 +101,24 @@ export const TicketAuditTimeline: React.FC<TicketAuditTimelineProps> = ({
       setLoading(false);
       return;
     }
+    let cancelled = false;
     setLoading(true);
-    const unsub = subscribeTicketAuditLogs(
-      workspaceId,
-      ticket.id,
-      (logs) => {
-        setPersistedLogs(logs);
-        setLoading(false);
-      },
-      () => {
-        setLoading(false);
-      }
-    );
-    return () => unsub();
-  }, [expanded, workspaceId, ticket.id]);
+    fetchTicketAuditLogsVersioned(workspaceId, ticket.id, auditVersionKey)
+      .then((logs) => {
+        if (!cancelled) {
+          setPersistedLogs(logs);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [expanded, workspaceId, ticket.id, auditVersionKey]);
 
   const timeline = useMemo(() => {
     const synthesized = synthesizeHistoricalAuditLogs(ticket, messages);

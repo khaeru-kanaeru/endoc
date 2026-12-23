@@ -3,8 +3,12 @@ import { getAuth } from 'firebase/auth';
 import {
   doc,
   enableNetwork,
+  Firestore,
   getDocFromServer,
   initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
 } from 'firebase/firestore';
 
 const firebaseConfig = {
@@ -32,18 +36,43 @@ const databaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID || 'default';
 
 const app = initializeApp(firebaseConfig);
 
-// Force HTTP long-polling in browsers so corporate proxies, antivirus HTTPS inspection,
-// and iframe networks that buffer WebChannel streams never stall for 10s into offline mode.
-export const db = initializeFirestore(
-  app,
-  typeof window !== 'undefined'
-    ? {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: { timeoutSeconds: 20 },
-      }
-    : {},
-  databaseId
-);
+// 1) Multi-tab IndexedDB persistent cache:
+//    - Deduplicates listeners across multiple open tabs (N tabs = 1 backend stream).
+//    - Resumes watch streams after F5 refresh via resume tokens (0 server reads for unchanged docs).
+//    - Serves immutable photos/messages/auditLogs from local IndexedDB with 0 server reads.
+// 2) Forced HTTP long-polling with 20s timeout in browsers avoids 10s WebChannel stalls behind proxies.
+function createFirestoreInstance(): Firestore {
+  if (typeof window === 'undefined') {
+    return initializeFirestore(app, {}, databaseId);
+  }
+  const transportSettings = {
+    experimentalForceLongPolling: true,
+    experimentalLongPollingOptions: { timeoutSeconds: 20 },
+  };
+  try {
+    return initializeFirestore(
+      app,
+      {
+        ...transportSettings,
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      databaseId
+    );
+  } catch {
+    return initializeFirestore(
+      app,
+      {
+        ...transportSettings,
+        localCache: memoryLocalCache(),
+      },
+      databaseId
+    );
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 
 export enum OperationType {
@@ -98,10 +127,36 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+const CONN_PROBE_STORAGE_KEY = 'endoc_fs_conn_ok_v1';
+const CONN_PROBE_TTL_MS = 15 * 60 * 1000;
 let connectionProbeInFlight = false;
 
-async function testConnection(isRetry = false): Promise<void> {
+function hasRecentHealthyProbe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.sessionStorage.getItem(CONN_PROBE_STORAGE_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    return Number.isFinite(ts) && Date.now() - ts < CONN_PROBE_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
+function markHealthyProbe(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(CONN_PROBE_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // sessionStorage unavailable
+  }
+}
+
+async function testConnection(isRetry = false, force = false): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
+  if (!isRetry && !force && hasRecentHealthyProbe()) {
     return;
   }
   if (!isRetry && connectionProbeInFlight) {
@@ -110,17 +165,21 @@ async function testConnection(isRetry = false): Promise<void> {
   connectionProbeInFlight = true;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
+    markHealthyProbe();
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       if (!isRetry) {
         await enableNetwork(db).catch(() => undefined);
         await new Promise((resolve) => setTimeout(resolve, 2500));
         if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-          await testConnection(true);
+          await testConnection(true, true);
         }
         return;
       }
       console.error('Please check your Firebase configuration.');
+    } else {
+      // Any server-side response (including permission-denied) proves backend connectivity is healthy.
+      markHealthyProbe();
     }
   } finally {
     if (!isRetry) {
@@ -132,7 +191,7 @@ async function testConnection(isRetry = false): Promise<void> {
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     void enableNetwork(db)
-      .then(() => testConnection())
+      .then(() => testConnection(false, true))
       .catch(() => undefined);
   });
 }

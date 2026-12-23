@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, FileText, Loader2, Paperclip, X } from 'lucide-react';
 import { PicEngUser, ThreadMessage, Ticket, ToastType } from '../types/ngflow';
-import { fetchTicketMessages, fetchTicketPhoto } from '../services/firestoreService';
+import { fetchTicketMessagesVersioned, fetchTicketPhoto } from '../services/firestoreService';
 import {
   ENG_SECTION_META,
   formatDateTime,
@@ -113,7 +113,11 @@ export function EnderReportModal({
         let msgs =
           initialMessages && initialMessages.length > 0
             ? initialMessages
-            : await fetchTicketMessages(workspaceId, ticket.id);
+            : await fetchTicketMessagesVersioned(
+                workspaceId,
+                ticket.id,
+                `${ticket.messageCount}:${ticket.lastMessageAtMs}`
+              );
         if (cancelled) return;
         setHydratedMessages(msgs);
 

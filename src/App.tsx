@@ -16,6 +16,7 @@ import { ProductionPortal } from './pages/ProductionPortal';
 import {
   assignTicketAffectedSectionsInFirestore,
   authenticateWithCredentialCode,
+  clearCachedWorkspace,
   createPicEngUserInFirestore,
   createTicketInFirestore,
   deletePicEngUserInFirestore,
@@ -23,19 +24,23 @@ import {
   deleteTicketInFirestore,
   emptyTrashInFirestore,
   ensureDefaultWorkspaceExists,
+  fetchTicketMessagesVersioned,
   fetchTicketPhoto,
+  fetchWorkspaceMembersCached,
+  fetchWorkspacePicUsersCached,
   importBackupTicketsToFirestore,
+  invalidateHistorySearchCache,
   isSampleTicket,
+  loadCachedPicUsers,
+  loadCachedWorkspace,
   loadSampleTicketsInFirestore,
   markTicketReadInFirestore,
   moveTicketToTrashInFirestore,
   requestTicketRevision,
   restoreDeletedTicketInFirestore,
   restoreTicketFromTrashInFirestore,
+  saveCachedPicUsers,
   submitProductionClarification,
-  subscribeTicketMessages,
-  subscribeWorkspaceMembers,
-  subscribeWorkspacePicUsers,
   subscribeWorkspaceTickets,
   toggleAdminMonitoringPendingInFirestore,
   updatePicEngUserInFirestore,
@@ -659,11 +664,43 @@ export default function App() {
     setDrafts(loadWorkspaceDrafts(workspaceId));
   }, [workspaceId]);
 
-  // Restore stored 6-digit credential session on boot
+  // Restore stored 6-digit credential session on boot.
+  // Refresh-resistant: if verified workspace cache is fresh (<30 min), hydrate immediately with 0 Firestore reads.
   useEffect(() => {
     let cancelled = false;
     const stored = loadStoredSession();
     if (!stored) {
+      setSessionReady(true);
+      return;
+    }
+
+    const cachedWs = loadCachedWorkspace(stored.workspaceId);
+    if (cachedWs) {
+      const resolvedProdDept =
+        stored.role === 'produksi' ? stored.prodDept || 'HA' : undefined;
+      const rememberedPic = resolveRememberedPic(
+        loadLastPicMap(),
+        cachedWs.id,
+        stored.role,
+        resolvedProdDept
+      );
+      const resolvedSavedPic = stored.picUserId
+        ? stored.savedPic || rememberedPic
+        : stored.savedPic || rememberedPic;
+      const hydratedSession: CredentialSession = {
+        ...stored,
+        savedPic: resolvedSavedPic,
+        displayName: resolvedSavedPic || stored.displayName,
+        prodDept: resolvedProdDept,
+      };
+      setSession(hydratedSession);
+      setWorkspace(cachedWs);
+      if (hydratedSession.role === 'manager') {
+        setActiveView('monitoring');
+      }
+      if (!readPortalFromLocation()) {
+        navigateTo(getPortalPath(hydratedSession.role), true);
+      }
       setSessionReady(true);
       return;
     }
@@ -731,7 +768,8 @@ export default function App() {
     };
   }, [navigateTo]);
 
-  // Real-time Firestore listeners (keyed on workspace identity)
+  // Real-time Firestore ticket listener (shared across tabs via persistentMultipleTabManager &
+  // resumed via IndexedDB resume token on F5 so unchanged tickets cost 0 server reads).
   useEffect(() => {
     if (!sessionReady || !sessionId || !workspaceId) {
       setEngReadMap({});
@@ -760,6 +798,7 @@ export default function App() {
         setRawTickets(nextTickets);
         setTicketsLoaded(true);
         setSyncError(null);
+        invalidateHistorySearchCache(workspaceId);
       },
       (err) => {
         setSyncError(err.message);
@@ -767,34 +806,91 @@ export default function App() {
       }
     );
 
-    const unsubMembers = subscribeWorkspaceMembers(workspaceId, (nextMembers) => {
-      setMembers(nextMembers);
-    });
-
-    const unsubPicUsers = subscribeWorkspacePicUsers(workspaceId, (nextPicUsers) => {
-      setPicUsers(nextPicUsers);
-    });
-
     return () => {
       unsubTickets();
-      unsubMembers();
-      unsubPicUsers();
     };
   }, [sessionReady, sessionId, workspaceId]);
 
-  // Real-time thread message listener when a thread is open
+  // Role-aware cached PIC ENG master directory:
+  // - Customer (produksi) never reads picUsers (0 reads).
+  // - Admin ENG / PIC ENG / Manager hydrate instantly from 15-min localStorage cache on F5 (0 reads)
+  //   and only refresh from Firestore when stale or when Admin opens the User PIC tab (60s cooldown).
   useEffect(() => {
-    if (!workspaceId || !activeThreadId) {
+    if (!sessionReady || !workspaceId || role === 'produksi') {
+      setPicUsers([]);
+      return;
+    }
+    let cancelled = false;
+    const cached = loadCachedPicUsers(workspaceId);
+    if (cached) {
+      setPicUsers(cached.users);
+    }
+    const maxAgeMs =
+      role === 'engineering' && activeView === 'pic_users' ? 60 * 1000 : 15 * 60 * 1000;
+    if (!cached || !cached.isFresh || (role === 'engineering' && activeView === 'pic_users')) {
+      fetchWorkspacePicUsersCached(workspaceId, { maxAgeMs })
+        .then((users) => {
+          if (!cancelled) {
+            setPicUsers(users);
+          }
+        })
+        .catch(() => {
+          // keep cached picUsers on transient error
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionReady, workspaceId, role, activeView]);
+
+  // Lazy cached workspace members loader: fetched ONLY when the user opens WorkspaceModal (5-min cache)
+  useEffect(() => {
+    if (!workspaceModalOpen || !workspaceId) return;
+    let cancelled = false;
+    fetchWorkspaceMembersCached(workspaceId)
+      .then((nextMembers) => {
+        if (!cancelled) {
+          setMembers(nextMembers);
+        }
+      })
+      .catch(() => {
+        // non-blocking
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceModalOpen, workspaceId]);
+
+  // Version-keyed cache-first thread messages:
+  // Replaces per-click onSnapshot listeners. Reads from IndexedDB/memory cache (0 server reads)
+  // on repeat ticket switches & F5 refreshes, and auto-fetches immediately whenever the live
+  // ticket listener increments messageCount or lastMessageAtMs.
+  const activeThreadVersionKey = useMemo(() => {
+    if (!activeThreadId) return '';
+    const found = rawTickets.find((t) => t.id === activeThreadId);
+    if (!found) return '';
+    return `${found.messageCount}:${found.lastMessageAtMs}`;
+  }, [rawTickets, activeThreadId]);
+
+  useEffect(() => {
+    if (!workspaceId || !activeThreadId || !activeThreadVersionKey) {
       setActiveThreadMessages([]);
       return;
     }
-    const unsubMessages = subscribeTicketMessages(
-      workspaceId,
-      activeThreadId,
-      setActiveThreadMessages
-    );
-    return () => unsubMessages();
-  }, [workspaceId, activeThreadId]);
+    let cancelled = false;
+    fetchTicketMessagesVersioned(workspaceId, activeThreadId, activeThreadVersionKey)
+      .then((msgs) => {
+        if (!cancelled) {
+          setActiveThreadMessages(msgs);
+        }
+      })
+      .catch(() => {
+        // non-blocking
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, activeThreadId, activeThreadVersionKey]);
 
   const markEngTicketReadLocally = useCallback(
     (ticketId: string, seenAtMs: number) => {
@@ -2515,6 +2611,7 @@ export default function App() {
     setBulletinItems([]);
     setAuthError(null);
     setSyncError(null);
+    clearCachedWorkspace();
     saveStoredSession(null);
     navigateTo(targetPath ?? getBasePath(), true);
     showToast('Sesi ditutup. Silakan masukkan kode akses 6 digit.', 'success');
@@ -2892,6 +2989,9 @@ export default function App() {
         existingCodes: picUsers.map((u) => u.userCode),
         workspaceName: workspace.name,
       });
+      setPicUsers((prev) =>
+        saveCachedPicUsers(workspace.id, [...prev.filter((u) => u.id !== created.id), created])
+      );
       showToast(
         `User PIC "${created.name}" terdaftar · Validasi: ${created.userCode} · Login Portal: 00${created.userCode}.`,
         'success'
@@ -2918,6 +3018,38 @@ export default function App() {
     setMutating(true);
     try {
       await updatePicEngUserInFirestore(workspace.id, session.code, userId, updates);
+      setPicUsers((prev) => {
+        const nextList = prev.map((u) => {
+          if (u.id !== userId) return u;
+          const nextName =
+            typeof updates.name === 'string'
+              ? (formatCanonicalMpName(updates.name) || updates.name.trim()).slice(0, 80)
+              : u.name;
+          let nextSections = u.defaultSections;
+          let nextDefaultSection = u.defaultSection;
+          if (Array.isArray(updates.defaultSections)) {
+            nextSections = Array.from(
+              new Set(updates.defaultSections.filter(isValidEngSectionId))
+            );
+            nextDefaultSection = nextSections[0] || '';
+          } else if (typeof updates.defaultSection === 'string') {
+            nextDefaultSection = isValidEngSectionId(updates.defaultSection)
+              ? updates.defaultSection
+              : '';
+            nextSections = nextDefaultSection ? [nextDefaultSection] : [];
+          }
+          return {
+            ...u,
+            name: nextName,
+            nameKey: nextName.toLowerCase().replace(/\s+/g, ' ').trim(),
+            defaultSection: nextDefaultSection,
+            defaultSections: nextSections,
+            active: typeof updates.active === 'boolean' ? updates.active : u.active,
+            updatedAtMs: Date.now(),
+          };
+        });
+        return saveCachedPicUsers(workspace.id, nextList);
+      });
       if (typeof updates.active === 'boolean') {
         showToast(
           updates.active ? 'User PIC diaktifkan kembali.' : 'User PIC dinonaktifkan.',
@@ -2938,6 +3070,12 @@ export default function App() {
     setMutating(true);
     try {
       await deletePicEngUserInFirestore(workspace.id, session.code, user);
+      setPicUsers((prev) =>
+        saveCachedPicUsers(
+          workspace.id,
+          prev.filter((u) => u.id !== user.id)
+        )
+      );
       showToast(`User PIC "${user.name}" dihapus.`, 'success');
     } catch {
       showToast('Gagal menghapus User PIC.', 'error');

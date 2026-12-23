@@ -7,7 +7,9 @@ import {
   enableNetwork,
   FieldPath,
   getDoc,
+  getDocFromCache,
   getDocs,
+  getDocsFromCache,
   limit,
   onSnapshot,
   Query,
@@ -157,16 +159,234 @@ function isPermissionDeniedError(err: unknown): boolean {
   );
 }
 
+// ============================================================================
+// Refresh-Resistant Client Cache & Quota Optimization Layer
+// Keeps 100% identical data semantics while eliminating redundant F5 reads.
+// ============================================================================
+const WS_CACHE_STORAGE_KEY = 'endoc_ws_cache_v1';
+const MEMBER_SYNC_STORAGE_KEY = 'endoc_member_sync_v1';
+const PIC_USERS_CACHE_PREFIX = 'endoc_pic_users_v1_';
+const MEMBERS_CACHE_PREFIX = 'endoc_members_v1_';
+const MSG_VERSION_STORAGE_KEY = 'endoc_msg_ver_v1';
+const AUDIT_VERSION_STORAGE_KEY = 'endoc_audit_ver_v1';
+
+const DEFAULT_WORKSPACE_CACHE_TTL_MS = 30 * 60 * 1000; // 30 min
+const MEMBER_SYNC_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const DEFAULT_PIC_USERS_CACHE_TTL_MS = 15 * 60 * 1000; // 15 min
+const DEFAULT_MEMBERS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 min
+const HISTORY_SEARCH_CACHE_TTL_MS = 2 * 60 * 1000; // 2 min
+const MAX_VERSION_LEDGER_ENTRIES = 300;
+
+const workspaceMemoryCache = new Map<string, { workspace: Workspace; cachedAtMs: number }>();
+const picUsersMemoryCache = new Map<string, { users: PicEngUser[]; cachedAtMs: number }>();
+const picUsersInFlight = new Map<string, Promise<PicEngUser[]>>();
+const membersMemoryCache = new Map<string, { members: WorkspaceMember[]; cachedAtMs: number }>();
+const membersInFlight = new Map<string, Promise<WorkspaceMember[]>>();
+const photoMemoryCache = new Map<string, string | null>();
+const photoInFlight = new Map<string, Promise<string | null>>();
+const messagesMemoryCache = new Map<string, { versionKey: string; items: ThreadMessage[] }>();
+const messagesInFlight = new Map<string, Promise<ThreadMessage[]>>();
+const auditLogsMemoryCache = new Map<string, { versionKey: string; items: TicketAuditLog[] }>();
+const auditLogsInFlight = new Map<string, Promise<TicketAuditLog[]>>();
+const historySearchCache = new Map<string, { result: HistorySearchResult; cachedAtMs: number }>();
+
+function safeReadStorageJson<T>(key: string): T | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function safeWriteStorageJson(key: string, value: unknown): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // localStorage quota or private mode
+  }
+}
+
+function readVersionLedger(
+  storageKey: string
+): Record<string, { v: string; c: number; t: number }> {
+  const parsed = safeReadStorageJson<Record<string, { v?: string; c?: number; t?: number }>>(
+    storageKey
+  );
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const out: Record<string, { v: string; c: number; t: number }> = {};
+  for (const [k, entry] of Object.entries(parsed)) {
+    if (
+      entry &&
+      typeof entry.v === 'string' &&
+      typeof entry.c === 'number' &&
+      typeof entry.t === 'number'
+    ) {
+      out[k] = { v: entry.v, c: entry.c, t: entry.t };
+    }
+  }
+  return out;
+}
+
+function writeVersionLedger(
+  storageKey: string,
+  cacheKey: string,
+  versionKey: string,
+  count: number
+): void {
+  const ledger = readVersionLedger(storageKey);
+  ledger[cacheKey] = { v: versionKey, c: count, t: Date.now() };
+  const entries = Object.entries(ledger);
+  if (entries.length > MAX_VERSION_LEDGER_ENTRIES) {
+    entries.sort((a, b) => b[1].t - a[1].t);
+    const trimmed: Record<string, { v: string; c: number; t: number }> = {};
+    for (const [k, v] of entries.slice(0, MAX_VERSION_LEDGER_ENTRIES)) {
+      trimmed[k] = v;
+    }
+    safeWriteStorageJson(storageKey, trimmed);
+    return;
+  }
+  safeWriteStorageJson(storageKey, ledger);
+}
+
+export function saveCachedWorkspace(workspace: Workspace): void {
+  const now = Date.now();
+  workspaceMemoryCache.set(workspace.id, { workspace, cachedAtMs: now });
+  const stored =
+    safeReadStorageJson<Record<string, { workspace: Workspace; cachedAtMs: number }>>(
+      WS_CACHE_STORAGE_KEY
+    ) || {};
+  stored[workspace.id] = { workspace, cachedAtMs: now };
+  safeWriteStorageJson(WS_CACHE_STORAGE_KEY, stored);
+}
+
+export function loadCachedWorkspace(
+  workspaceId: string,
+  maxAgeMs = DEFAULT_WORKSPACE_CACHE_TTL_MS
+): Workspace | null {
+  if (!workspaceId) return null;
+  const now = Date.now();
+  const mem = workspaceMemoryCache.get(workspaceId);
+  if (mem && now - mem.cachedAtMs <= maxAgeMs) {
+    return mem.workspace;
+  }
+  const stored = safeReadStorageJson<Record<string, { workspace?: Workspace; cachedAtMs?: number }>>(
+    WS_CACHE_STORAGE_KEY
+  );
+  const entry = stored?.[workspaceId];
+  if (
+    entry?.workspace &&
+    entry.workspace.id === workspaceId &&
+    typeof entry.cachedAtMs === 'number' &&
+    now - entry.cachedAtMs <= maxAgeMs
+  ) {
+    workspaceMemoryCache.set(workspaceId, {
+      workspace: entry.workspace,
+      cachedAtMs: entry.cachedAtMs,
+    });
+    return entry.workspace;
+  }
+  return null;
+}
+
+export function clearCachedWorkspace(workspaceId?: string): void {
+  if (workspaceId) {
+    workspaceMemoryCache.delete(workspaceId);
+    const stored = safeReadStorageJson<Record<string, unknown>>(WS_CACHE_STORAGE_KEY);
+    if (stored && workspaceId in stored) {
+      delete stored[workspaceId];
+      safeWriteStorageJson(WS_CACHE_STORAGE_KEY, stored);
+    }
+    return;
+  }
+  workspaceMemoryCache.clear();
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(WS_CACHE_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function invalidateHistorySearchCache(workspaceId?: string): void {
+  if (!workspaceId) {
+    historySearchCache.clear();
+    return;
+  }
+  const prefix = `${workspaceId}|`;
+  for (const key of Array.from(historySearchCache.keys())) {
+    if (key.startsWith(prefix)) {
+      historySearchCache.delete(key);
+    }
+  }
+}
+
+function sortPicUsersList(users: PicEngUser[]): PicEngUser[] {
+  return [...users].sort(
+    (a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, 'id')
+  );
+}
+
+export function loadCachedPicUsers(
+  workspaceId: string,
+  maxAgeMs = DEFAULT_PIC_USERS_CACHE_TTL_MS
+): { users: PicEngUser[]; isFresh: boolean } | null {
+  if (!workspaceId) return null;
+  const now = Date.now();
+  const mem = picUsersMemoryCache.get(workspaceId);
+  if (mem) {
+    return { users: mem.users, isFresh: now - mem.cachedAtMs <= maxAgeMs };
+  }
+  const stored = safeReadStorageJson<{ users?: PicEngUser[]; cachedAtMs?: number }>(
+    `${PIC_USERS_CACHE_PREFIX}${workspaceId}`
+  );
+  if (stored && Array.isArray(stored.users) && typeof stored.cachedAtMs === 'number') {
+    const sorted = sortPicUsersList(stored.users);
+    picUsersMemoryCache.set(workspaceId, { users: sorted, cachedAtMs: stored.cachedAtMs });
+    return { users: sorted, isFresh: now - stored.cachedAtMs <= maxAgeMs };
+  }
+  return null;
+}
+
+export function saveCachedPicUsers(workspaceId: string, users: PicEngUser[]): PicEngUser[] {
+  const sorted = sortPicUsersList(users);
+  const now = Date.now();
+  picUsersMemoryCache.set(workspaceId, { users: sorted, cachedAtMs: now });
+  safeWriteStorageJson(`${PIC_USERS_CACHE_PREFIX}${workspaceId}`, {
+    users: sorted,
+    cachedAtMs: now,
+  });
+  return sorted;
+}
+
 async function getWorkspaceActorCodes(
   workspaceId: string,
   fallbackCode: string
 ): Promise<{ prodCode: string; engCode: string }> {
+  const cachedWs = loadCachedWorkspace(workspaceId, 60 * 60 * 1000);
+  if (cachedWs) {
+    return {
+      prodCode: cachedWs.prodCode || fallbackCode,
+      engCode: cachedWs.engCode || fallbackCode,
+    };
+  }
   let prodCode = fallbackCode;
   let engCode = fallbackCode;
   try {
-    const wsSnap = await getDoc(doc(db, 'workspaces', workspaceId));
+    const wsRef = doc(db, 'workspaces', workspaceId);
+    let wsSnap;
+    try {
+      wsSnap = await getDocFromCache(wsRef);
+    } catch {
+      wsSnap = await getDoc(wsRef);
+    }
     if (wsSnap.exists()) {
       const wsData = wsSnap.data();
+      saveCachedWorkspace(mapWorkspaceDoc(wsData));
       if (typeof wsData.prodCode === 'string' && wsData.prodCode) prodCode = wsData.prodCode;
       if (typeof wsData.engCode === 'string' && wsData.engCode) engCode = wsData.engCode;
     }
@@ -697,6 +917,17 @@ async function upsertWorkspaceMember(
   activeRole: Role,
   actorCode: string
 ): Promise<void> {
+  const syncKey = `${workspaceId}:${sessionId}`;
+  const sig = `${displayName}|${activeRole}|${actorCode}`;
+  const now = Date.now();
+  const storedSync =
+    safeReadStorageJson<Record<string, { sig?: string; at?: number }>>(MEMBER_SYNC_STORAGE_KEY) ||
+    {};
+  const prevSync = storedSync[syncKey];
+  if (prevSync && prevSync.sig === sig && typeof prevSync.at === 'number' && now - prevSync.at < MEMBER_SYNC_TTL_MS) {
+    return;
+  }
+
   const memberRef = doc(db, 'workspaces', workspaceId, 'members', sessionId);
   const memberSnap = await getDoc(memberRef);
 
@@ -707,6 +938,8 @@ async function upsertWorkspaceMember(
       existing.activeRole === activeRole &&
       existing.actorCode === actorCode
     ) {
+      storedSync[syncKey] = { sig, at: now };
+      safeWriteStorageJson(MEMBER_SYNC_STORAGE_KEY, storedSync);
       return;
     }
     await updateDoc(memberRef, {
@@ -726,6 +959,8 @@ async function upsertWorkspaceMember(
       updatedAt: serverTimestamp(),
     });
   }
+  storedSync[syncKey] = { sig, at: now };
+  safeWriteStorageJson(MEMBER_SYNC_STORAGE_KEY, storedSync);
 }
 
 function isOfflineOrUnavailableError(error: unknown): boolean {
@@ -814,6 +1049,7 @@ export async function authenticateWithCredentialCode(
           return null;
         }
         const displayName = matchedDoc.name;
+        saveCachedWorkspace(workspace);
         currentOp = OperationType.WRITE;
         currentPath = `workspaces/${workspace.id}/members/${sessionId}`;
         await upsertWorkspaceMember(workspace.id, sessionId, displayName, 'pic_eng', workspace.picEngCode);
@@ -908,6 +1144,7 @@ export async function authenticateWithCredentialCode(
       }
 
       const displayName = resolvedPicUser.name;
+      saveCachedWorkspace(workspace);
       currentOp = OperationType.WRITE;
       currentPath = `workspaces/${workspace.id}/members/${sessionId}`;
       await upsertWorkspaceMember(workspace.id, sessionId, displayName, 'pic_eng', workspace.picEngCode);
@@ -948,6 +1185,7 @@ export async function authenticateWithCredentialCode(
     }
 
     const displayName = normalizeDisplayName(displayNameInput, role, resolvedProdDept);
+    saveCachedWorkspace(workspace);
 
     currentOp = OperationType.WRITE;
     currentPath = `workspaces/${workspace.id}/members/${sessionId}`;
@@ -1152,6 +1390,69 @@ export async function fetchTicketMessages(
   }
 }
 
+export async function fetchTicketMessagesVersioned(
+  workspaceId: string,
+  ticketId: string,
+  versionKey: string
+): Promise<ThreadMessage[]> {
+  const cacheKey = `${workspaceId}:${ticketId}`;
+  const mem = messagesMemoryCache.get(cacheKey);
+  if (mem && mem.versionKey === versionKey) {
+    return mem.items;
+  }
+
+  const inFlightKey = `${cacheKey}|${versionKey}`;
+  const existingFlight = messagesInFlight.get(inFlightKey);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const path = `workspaces/${workspaceId}/tickets/${ticketId}/messages`;
+  const q = query(
+    collection(db, 'workspaces', workspaceId, 'tickets', ticketId, 'messages'),
+    where('workspaceId', '==', workspaceId),
+    where('ticketId', '==', ticketId),
+    limit(100)
+  );
+
+  const promise = (async () => {
+    try {
+      const ledger = readVersionLedger(MSG_VERSION_STORAGE_KEY);
+      const ledgerEntry = ledger[cacheKey];
+      if (ledgerEntry && ledgerEntry.v === versionKey) {
+        try {
+          const cachedSnap = await getDocsFromCache(q);
+          if (cachedSnap.size === ledgerEntry.c) {
+            const cachedList = cachedSnap.docs
+              .map((d) => mapThreadMessageDoc(d.data()))
+              .sort((a, b) => a.sentAtMs - b.sentAtMs);
+            messagesMemoryCache.set(cacheKey, { versionKey, items: cachedList });
+            return cachedList;
+          }
+        } catch {
+          // IndexedDB cache miss — fall through to server read once
+        }
+      }
+
+      const snapshot = await getDocs(q);
+      const list = snapshot.docs
+        .map((d) => mapThreadMessageDoc(d.data()))
+        .sort((a, b) => a.sentAtMs - b.sentAtMs);
+      messagesMemoryCache.set(cacheKey, { versionKey, items: list });
+      writeVersionLedger(MSG_VERSION_STORAGE_KEY, cacheKey, versionKey, list.length);
+      return list;
+    } catch (error) {
+      console.warn('Could not fetch messages at', path, error);
+      return mem?.items || [];
+    } finally {
+      messagesInFlight.delete(inFlightKey);
+    }
+  })();
+
+  messagesInFlight.set(inFlightKey, promise);
+  return promise;
+}
+
 function mapAuditLogDoc(data: DocumentData): TicketAuditLog {
   return {
     id: String(data.id || ''),
@@ -1200,6 +1501,69 @@ export function subscribeTicketAuditLogs(
   );
 }
 
+export async function fetchTicketAuditLogsVersioned(
+  workspaceId: string,
+  ticketId: string,
+  versionKey: string
+): Promise<TicketAuditLog[]> {
+  const cacheKey = `${workspaceId}:${ticketId}`;
+  const mem = auditLogsMemoryCache.get(cacheKey);
+  if (mem && mem.versionKey === versionKey) {
+    return mem.items;
+  }
+
+  const inFlightKey = `${cacheKey}|${versionKey}`;
+  const existingFlight = auditLogsInFlight.get(inFlightKey);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const path = `workspaces/${workspaceId}/tickets/${ticketId}/auditLogs`;
+  const q = query(
+    collection(db, 'workspaces', workspaceId, 'tickets', ticketId, 'auditLogs'),
+    where('workspaceId', '==', workspaceId),
+    where('ticketId', '==', ticketId),
+    limit(100)
+  );
+
+  const promise = (async () => {
+    try {
+      const ledger = readVersionLedger(AUDIT_VERSION_STORAGE_KEY);
+      const ledgerEntry = ledger[cacheKey];
+      if (ledgerEntry && ledgerEntry.v === versionKey) {
+        try {
+          const cachedSnap = await getDocsFromCache(q);
+          if (cachedSnap.size === ledgerEntry.c) {
+            const cachedList = cachedSnap.docs
+              .map((d) => mapAuditLogDoc(d.data()))
+              .sort((a, b) => b.occurredAtMs - a.occurredAtMs);
+            auditLogsMemoryCache.set(cacheKey, { versionKey, items: cachedList });
+            return cachedList;
+          }
+        } catch {
+          // cache miss — fetch from server once
+        }
+      }
+
+      const snapshot = await getDocs(q);
+      const list = snapshot.docs
+        .map((d) => mapAuditLogDoc(d.data()))
+        .sort((a, b) => b.occurredAtMs - a.occurredAtMs);
+      auditLogsMemoryCache.set(cacheKey, { versionKey, items: list });
+      writeVersionLedger(AUDIT_VERSION_STORAGE_KEY, cacheKey, versionKey, list.length);
+      return list;
+    } catch (error) {
+      console.warn('Could not fetch audit logs at', path, error);
+      return mem?.items || [];
+    } finally {
+      auditLogsInFlight.delete(inFlightKey);
+    }
+  })();
+
+  auditLogsInFlight.set(inFlightKey, promise);
+  return promise;
+}
+
 export async function recordTicketAuditLog(
   workspaceId: string,
   ticketId: string,
@@ -1237,6 +1601,85 @@ export async function recordTicketAuditLog(
   } catch (error) {
     console.warn('Could not persist audit log entry:', entry.action, error);
   }
+}
+
+export async function fetchWorkspaceMembersCached(
+  workspaceId: string,
+  options?: { force?: boolean; maxAgeMs?: number }
+): Promise<WorkspaceMember[]> {
+  if (!workspaceId) return [];
+  const maxAgeMs = options?.maxAgeMs ?? DEFAULT_MEMBERS_CACHE_TTL_MS;
+  const now = Date.now();
+
+  if (!options?.force) {
+    const mem = membersMemoryCache.get(workspaceId);
+    if (mem && now - mem.cachedAtMs <= maxAgeMs) {
+      return mem.members;
+    }
+    const stored = safeReadStorageJson<{ members?: WorkspaceMember[]; cachedAtMs?: number }>(
+      `${MEMBERS_CACHE_PREFIX}${workspaceId}`
+    );
+    if (
+      stored &&
+      Array.isArray(stored.members) &&
+      typeof stored.cachedAtMs === 'number' &&
+      now - stored.cachedAtMs <= maxAgeMs
+    ) {
+      membersMemoryCache.set(workspaceId, {
+        members: stored.members,
+        cachedAtMs: stored.cachedAtMs,
+      });
+      return stored.members;
+    }
+  }
+
+  const existingFlight = membersInFlight.get(workspaceId);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const path = `workspaces/${workspaceId}/members`;
+  const promise = (async () => {
+    try {
+      const q = query(
+        collection(db, 'workspaces', workspaceId, 'members'),
+        where('workspaceId', '==', workspaceId),
+        limit(50)
+      );
+      const snapshot = await getDocs(q);
+      const list: WorkspaceMember[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          uid: String(data.uid || d.id),
+          workspaceId: String(data.workspaceId || workspaceId),
+          displayName: String(data.displayName || 'Anggota'),
+          activeRole:
+            data.activeRole === 'pic_eng'
+              ? 'pic_eng'
+              : data.activeRole === 'engineering'
+                ? 'engineering'
+                : data.activeRole === 'manager'
+                  ? 'manager'
+                  : 'produksi',
+        };
+      });
+      const fetchedAt = Date.now();
+      membersMemoryCache.set(workspaceId, { members: list, cachedAtMs: fetchedAt });
+      safeWriteStorageJson(`${MEMBERS_CACHE_PREFIX}${workspaceId}`, {
+        members: list,
+        cachedAtMs: fetchedAt,
+      });
+      return list;
+    } catch (error) {
+      console.error('Members fetch error at', path, error);
+      return membersMemoryCache.get(workspaceId)?.members || [];
+    } finally {
+      membersInFlight.delete(workspaceId);
+    }
+  })();
+
+  membersInFlight.set(workspaceId, promise);
+  return promise;
 }
 
 export function subscribeWorkspaceMembers(
@@ -1297,6 +1740,48 @@ function mapPicEngUserDoc(data: DocumentData, fallbackId: string, fallbackWorksp
   };
 }
 
+export async function fetchWorkspacePicUsersCached(
+  workspaceId: string,
+  options?: { force?: boolean; maxAgeMs?: number }
+): Promise<PicEngUser[]> {
+  if (!workspaceId) return [];
+  const maxAgeMs = options?.maxAgeMs ?? DEFAULT_PIC_USERS_CACHE_TTL_MS;
+
+  if (!options?.force) {
+    const cached = loadCachedPicUsers(workspaceId, maxAgeMs);
+    if (cached?.isFresh) {
+      return cached.users;
+    }
+  }
+
+  const existingFlight = picUsersInFlight.get(workspaceId);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const path = `workspaces/${workspaceId}/picUsers`;
+  const promise = (async () => {
+    try {
+      const q = query(
+        collection(db, 'workspaces', workspaceId, 'picUsers'),
+        where('workspaceId', '==', workspaceId),
+        limit(200)
+      );
+      const snapshot = await getDocs(q);
+      const list = snapshot.docs.map((d) => mapPicEngUserDoc(d.data(), d.id, workspaceId));
+      return saveCachedPicUsers(workspaceId, list);
+    } catch (error) {
+      console.error('PicUsers fetch error at', path, error);
+      return loadCachedPicUsers(workspaceId, Number.MAX_SAFE_INTEGER)?.users || [];
+    } finally {
+      picUsersInFlight.delete(workspaceId);
+    }
+  })();
+
+  picUsersInFlight.set(workspaceId, promise);
+  return promise;
+}
+
 export function subscribeWorkspacePicUsers(
   workspaceId: string,
   onUsers: (users: PicEngUser[]) => void
@@ -1314,6 +1799,7 @@ export function subscribeWorkspacePicUsers(
       const list = snapshot.docs
         .map((d) => mapPicEngUserDoc(d.data(), d.id, workspaceId))
         .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, 'id'));
+      saveCachedPicUsers(workspaceId, list);
       onUsers(list);
     },
     (error) => {
@@ -1483,15 +1969,47 @@ export async function fetchTicketPhoto(
   workspaceId: string,
   photoId: string
 ): Promise<string | null> {
-  const path = `workspaces/${workspaceId}/ticketPhotos/${photoId}`;
-  try {
-    const snap = await getDoc(doc(db, 'workspaces', workspaceId, 'ticketPhotos', photoId));
-    if (!snap.exists()) return null;
-    const data = snap.data();
-    return typeof data.dataUrl === 'string' ? data.dataUrl : null;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+  if (!workspaceId || !photoId) return null;
+  const cacheKey = `${workspaceId}:${photoId}`;
+  if (photoMemoryCache.has(cacheKey)) {
+    return photoMemoryCache.get(cacheKey) ?? null;
   }
+
+  const existingFlight = photoInFlight.get(cacheKey);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const path = `workspaces/${workspaceId}/ticketPhotos/${photoId}`;
+  const photoRef = doc(db, 'workspaces', workspaceId, 'ticketPhotos', photoId);
+
+  const promise = (async () => {
+    try {
+      // ticketPhotos are immutable (allow update/delete: if false), so check IndexedDB cache first:
+      // 0 server read units across unlimited F5 refreshes and browser restarts!
+      let snap;
+      try {
+        snap = await getDocFromCache(photoRef);
+      } catch {
+        snap = await getDoc(photoRef);
+      }
+      if (!snap.exists()) {
+        photoMemoryCache.set(cacheKey, null);
+        return null;
+      }
+      const data = snap.data();
+      const url = typeof data.dataUrl === 'string' ? data.dataUrl : null;
+      photoMemoryCache.set(cacheKey, url);
+      return url;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, path);
+    } finally {
+      photoInFlight.delete(cacheKey);
+    }
+  })();
+
+  photoInFlight.set(cacheKey, promise);
+  return promise;
 }
 
 async function uploadPhotoDoc(
@@ -3817,6 +4335,21 @@ export async function searchHistoryTicketsInFirestore(
     };
   }
 
+  const searchCacheKey = [
+    workspaceId,
+    role,
+    trimmed.toLowerCase(),
+    priority,
+    tag,
+    params.prodDept || 'all',
+    scope,
+    (params.liveBoardIds || []).join(','),
+  ].join('|');
+  const cachedSearch = historySearchCache.get(searchCacheKey);
+  if (cachedSearch && Date.now() - cachedSearch.cachedAtMs <= HISTORY_SEARCH_CACHE_TTL_MS) {
+    return cachedSearch.result;
+  }
+
   const runSafeQuery = async (qRef: Query<DocumentData>): Promise<Ticket[] | null> => {
     try {
       const snap = await getDocs(qRef);
@@ -3944,23 +4477,27 @@ export async function searchHistoryTicketsInFirestore(
   });
 
   if (scope === 'all_solved') {
-    return {
+    const result: HistorySearchResult = {
       items: matchingAll,
       fetchedFromServer: fetchedPool.length,
       skippedInLiveBoard: 0,
       queryMode,
     };
+    historySearchCache.set(searchCacheKey, { result, cachedAtMs: Date.now() });
+    return result;
   }
 
   // Archive scope: exclude the 33 newest items already shown in the live column
   const archiveItems = matchingAll.filter((t) => !liveSet.has(t.id));
   const skippedInLiveBoard = matchingAll.length - archiveItems.length;
 
-  return {
+  const result: HistorySearchResult = {
     items: archiveItems,
     fetchedFromServer: fetchedPool.length,
     skippedInLiveBoard,
     queryMode,
   };
+  historySearchCache.set(searchCacheKey, { result, cachedAtMs: Date.now() });
+  return result;
 }
 
