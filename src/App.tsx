@@ -95,6 +95,7 @@ import {
   getPicUserSections,
   getRoleDisplayLabel,
   getSectionAssignedPicKey,
+  getTicketDocType,
   getTicketSectionState,
   isValidEngSectionId,
   isValidProdDept,
@@ -407,6 +408,7 @@ export default function App() {
   // Search & Filter State
   const [globalWorkspaceQuery, setGlobalWorkspaceQuery] = useState('');
   const [prodDeptFilter, setProdDeptFilter] = useState<'all' | ProdDept>('all');
+  const [docTypeFilter, setDocTypeFilter] = useState<'all' | DocType>('all');
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>('ALL');
   const [priorityFilter, setPriorityFilter] = useState<'all' | TicketPriority>('all');
   const [queueStatusFilter, setQueueStatusFilter] = useState<QueueStatusFilter>('all');
@@ -1843,6 +1845,7 @@ export default function App() {
     pendingBulletinRef.current = [];
     setBulletinItems([]);
     setProdDeptFilter('all');
+    setDocTypeFilter('all');
     setSession(switchedSession);
     saveStoredSession(switchedSession);
     setActiveView(nextStep.role === 'manager' ? 'monitoring' : 'mail');
@@ -2056,15 +2059,18 @@ export default function App() {
       Proto: 0,
       'HE-DOM': 0,
     };
+    const isScopedByDocType =
+      (role === 'engineering' || role === 'manager') && docTypeFilter !== 'all';
     allNonDeletedTickets.forEach((t) => {
+      if (isScopedByDocType && getTicketDocType(t) !== docTypeFilter) return;
       if (isValidProdDept(t.prodDept)) {
         counts[t.prodDept] += 1;
       }
     });
     return counts;
-  }, [allNonDeletedTickets]);
+  }, [allNonDeletedTickets, role, docTypeFilter]);
 
-  const activeTickets = useMemo(() => {
+  const deptScopedTickets = useMemo(() => {
     if (role === 'produksi') {
       return allNonDeletedTickets.filter((t) => t.prodDept === activeProdDept);
     }
@@ -2075,6 +2081,27 @@ export default function App() {
     return allNonDeletedTickets;
   }, [allNonDeletedTickets, role, activeProdDept, prodDeptFilter]);
 
+  const docTypeCounts = useMemo(() => {
+    let ng = 0;
+    let fulfillment = 0;
+    deptScopedTickets.forEach((t) => {
+      if (getTicketDocType(t) === 'fulfillment') fulfillment += 1;
+      else ng += 1;
+    });
+    return {
+      all: deptScopedTickets.length,
+      ng,
+      fulfillment,
+    };
+  }, [deptScopedTickets]);
+
+  const activeTickets = useMemo(() => {
+    if ((role === 'engineering' || role === 'manager') && docTypeFilter !== 'all') {
+      return deptScopedTickets.filter((t) => getTicketDocType(t) === docTypeFilter);
+    }
+    return deptScopedTickets;
+  }, [deptScopedTickets, role, docTypeFilter]);
+
   const trashTickets = useMemo(
     () =>
       tickets
@@ -2083,8 +2110,9 @@ export default function App() {
           if (role === 'produksi') {
             return Boolean(activeProdDept && t.prodDept === activeProdDept);
           }
-          if ((role === 'engineering' || role === 'manager') && prodDeptFilter !== 'all') {
-            return t.prodDept === prodDeptFilter;
+          if (role === 'engineering' || role === 'manager') {
+            if (prodDeptFilter !== 'all' && t.prodDept !== prodDeptFilter) return false;
+            if (docTypeFilter !== 'all' && getTicketDocType(t) !== docTypeFilter) return false;
           }
           return true;
         })
@@ -2093,7 +2121,7 @@ export default function App() {
             (b.deletedAtMs || b.lastMessageAtMs || b.reportedAtMs) -
             (a.deletedAtMs || a.lastMessageAtMs || a.reportedAtMs)
         ),
-    [tickets, role, activeProdDept, prodDeptFilter]
+    [tickets, role, activeProdDept, prodDeptFilter, docTypeFilter]
   );
 
   const scopedDrafts = useMemo(() => {
@@ -2429,6 +2457,13 @@ export default function App() {
         if (role === 'engineering' && prodDeptFilter !== 'all' && target.prodDept !== prodDeptFilter) {
           setProdDeptFilter('all');
         }
+        if (
+          role === 'engineering' &&
+          docTypeFilter !== 'all' &&
+          getTicketDocType(target) !== docTypeFilter
+        ) {
+          setDocTypeFilter('all');
+        }
         const isUnread = role === 'engineering' ? target.unreadForEng : target.unreadForProd;
         setOpenedUnreadAnchorId(isUnread ? ticketId : null);
         if (target.isDeleted) {
@@ -2452,7 +2487,7 @@ export default function App() {
       setActiveDraft(null);
       setActiveThreadId(ticketId);
     },
-    [tickets, role, activeProdDept, prodDeptFilter]
+    [tickets, role, activeProdDept, prodDeptFilter, docTypeFilter]
   );
 
   const handleStartCompose = useCallback(
@@ -2584,6 +2619,7 @@ export default function App() {
       setWorkspace(result.workspace);
       saveStoredSession(hydratedSession);
       setProdDeptFilter('all');
+      setDocTypeFilter('all');
       setActiveView(result.session.role === 'manager' ? 'monitoring' : 'mail');
       setActiveFolder('inbox');
       setActiveThreadId(null);
@@ -2623,6 +2659,7 @@ export default function App() {
     setActiveDraft(null);
     setDeleteConfirmRequest(null);
     setProdDeptFilter('all');
+    setDocTypeFilter('all');
     setSelectedPicSection(null);
     setActivePicTaskTicketId(null);
     setSession(null);
@@ -3406,6 +3443,7 @@ export default function App() {
   const hasActiveFilters = Boolean(
     globalWorkspaceQuery.trim() ||
       ((role === 'engineering' || role === 'manager') && prodDeptFilter !== 'all') ||
+      ((role === 'engineering' || role === 'manager') && docTypeFilter !== 'all') ||
       effectiveTagFilter !== 'ALL' ||
       priorityFilter !== 'all' ||
       queueStatusFilter !== 'all' ||
@@ -3415,6 +3453,7 @@ export default function App() {
   const resetAllFilters = () => {
     setGlobalWorkspaceQuery('');
     setProdDeptFilter('all');
+    setDocTypeFilter('all');
     setSelectedTagFilter('ALL');
     setPriorityFilter('all');
     setQueueStatusFilter('all');
@@ -3575,6 +3614,8 @@ export default function App() {
           activeFolder={activeFolder}
           prodDeptFilter={prodDeptFilter}
           deptCounts={deptCounts}
+          docTypeFilter={docTypeFilter}
+          docTypeCounts={docTypeCounts}
           nowMs={nowMs}
           loading={isInitialLoading}
           syncError={syncError}
@@ -3605,6 +3646,7 @@ export default function App() {
           onChangeView={handleChangeView}
           onChangeFolder={handleChangeFolder}
           onProdDeptFilterChange={setProdDeptFilter}
+          onDocTypeFilterChange={setDocTypeFilter}
           onSelectTagFilter={setSelectedTagFilter}
           onOpenTicket={handleOpenTicket}
           onCloseThread={() => setActiveThreadId(null)}

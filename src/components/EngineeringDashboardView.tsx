@@ -23,6 +23,7 @@ import {
 } from 'recharts';
 import {
   DateRangeFilter,
+  DocType,
   PicEngUser,
   PROD_DEPTS,
   ProdDept,
@@ -36,6 +37,7 @@ import {
   FALLBACK_TAG,
   formatPhaseDateTime,
   formatPhaseDelta,
+  getTicketDocType,
   getTicketSectionState,
   matchesDateRange,
   matchesSmartQuery,
@@ -69,6 +71,9 @@ interface EngineeringDashboardViewProps {
   prodDeptFilter?: 'all' | ProdDept;
   deptCounts?: Record<ProdDept, number>;
   onProdDeptFilterChange?: (dept: 'all' | ProdDept) => void;
+  docTypeFilter?: 'all' | DocType;
+  docTypeCounts?: { all: number; ng: number; fulfillment: number };
+  onDocTypeFilterChange?: (docType: 'all' | DocType) => void;
   onDateRangeFilterChange: (range: DateRangeFilter) => void;
   onOpenSlaConfig?: () => void;
   onShowToast?: (message: string, type: ToastType) => void;
@@ -111,6 +116,9 @@ export function EngineeringDashboardView({
   prodDeptFilter = 'all',
   deptCounts,
   onProdDeptFilterChange,
+  docTypeFilter = 'all',
+  docTypeCounts,
+  onDocTypeFilterChange,
   onDateRangeFilterChange,
   onOpenSlaConfig,
   onShowToast,
@@ -132,7 +140,11 @@ export function EngineeringDashboardView({
   }, [tickets, dateRangeFilter, nowMs]);
 
   const deptResumeList = useMemo(() => {
-    const source = allDeptTickets || tickets;
+    const baseSource = allDeptTickets || tickets;
+    const source =
+      docTypeFilter === 'all'
+        ? baseSource
+        : baseSource.filter((t) => getTicketDocType(t) === docTypeFilter);
     const inRange = source.filter((t) => matchesDateRange(t.reportedAtMs, dateRangeFilter, nowMs));
 
     return PROD_DEPTS.map((dept) => {
@@ -176,7 +188,7 @@ export function EngineeringDashboardView({
         topCategories,
       };
     });
-  }, [allDeptTickets, tickets, dateRangeFilter, nowMs]);
+  }, [allDeptTickets, tickets, docTypeFilter, dateRangeFilter, nowMs]);
 
   const uniqueActiveMpCount = useMemo(() => {
     const keys = new Set<string>();
@@ -717,46 +729,113 @@ export function EngineeringDashboardView({
                   </p>
                 </div>
 
-                {onProdDeptFilterChange && (
-                  <div
-                    className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-white gap-0.5"
-                    role="tablist"
-                    aria-label="Filter Departemen Customer"
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={prodDeptFilter === 'all'}
-                      onClick={() => onProdDeptFilterChange('all')}
-                      className={`px-2 py-1 text-[0.7rem] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                        prodDeptFilter === 'all'
-                          ? 'bg-[#0B162C] text-white'
-                          : 'text-[#3B4B68] hover:text-[#0B162C]'
-                      }`}
-                    >
-                      Semua
-                    </button>
-                    {PROD_DEPTS.map((dept) => (
-                      <button
-                        key={dept}
-                        type="button"
-                        role="tab"
-                        aria-selected={prodDeptFilter === dept}
-                        onClick={() => onProdDeptFilterChange(dept)}
-                        className={`px-2 py-1 text-[0.7rem] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
-                          prodDeptFilter === dept
-                            ? 'bg-[#1D6BFF] text-white'
-                            : 'text-[#3B4B68] hover:text-[#0B162C]'
-                        }`}
+                {(onProdDeptFilterChange || onDocTypeFilterChange) && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {onProdDeptFilterChange && (
+                      <div
+                        className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-white gap-0.5"
+                        role="tablist"
+                        aria-label="Filter Departemen Customer"
                       >
-                        <span>{dept}</span>
-                        {deptCounts && (
-                          <span className="font-mono-tabular opacity-75">
-                            {deptCounts[dept] || 0}
-                          </span>
-                        )}
-                      </button>
-                    ))}
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={prodDeptFilter === 'all'}
+                          onClick={() => onProdDeptFilterChange('all')}
+                          className={`px-2 py-1 text-[0.7rem] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                            prodDeptFilter === 'all'
+                              ? 'bg-[#0B162C] text-white'
+                              : 'text-[#3B4B68] hover:text-[#0B162C]'
+                          }`}
+                        >
+                          Semua
+                        </button>
+                        {PROD_DEPTS.map((dept) => (
+                          <button
+                            key={dept}
+                            type="button"
+                            role="tab"
+                            aria-selected={prodDeptFilter === dept}
+                            onClick={() => onProdDeptFilterChange(dept)}
+                            className={`px-2 py-1 text-[0.7rem] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
+                              prodDeptFilter === dept
+                                ? 'bg-[#1D6BFF] text-white'
+                                : 'text-[#3B4B68] hover:text-[#0B162C]'
+                            }`}
+                          >
+                            <span>{dept}</span>
+                            {deptCounts && (
+                              <span className="font-mono-tabular opacity-75">
+                                {deptCounts[dept] || 0}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {onDocTypeFilterChange && (
+                      <div
+                        className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-white gap-0.5"
+                        role="tablist"
+                        aria-label="Filter Jenis Dokumen Dashboard"
+                      >
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={docTypeFilter === 'all'}
+                          onClick={() => onDocTypeFilterChange('all')}
+                          className={`px-2 py-1 text-[0.7rem] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
+                            docTypeFilter === 'all'
+                              ? 'bg-[#0B162C] text-white'
+                              : 'text-[#3B4B68] hover:text-[#0B162C]'
+                          }`}
+                        >
+                          <span>Semua Dok</span>
+                          {docTypeCounts && (
+                            <span className="font-mono-tabular opacity-75">
+                              {docTypeCounts.all}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={docTypeFilter === 'ng'}
+                          onClick={() => onDocTypeFilterChange('ng')}
+                          className={`px-2 py-1 text-[0.7rem] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
+                            docTypeFilter === 'ng'
+                              ? 'bg-[#EA580C] text-white'
+                              : 'text-[#3B4B68] hover:text-[#0B162C]'
+                          }`}
+                        >
+                          <span>Doc NG</span>
+                          {docTypeCounts && (
+                            <span className="font-mono-tabular opacity-75">
+                              {docTypeCounts.ng}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={docTypeFilter === 'fulfillment'}
+                          onClick={() => onDocTypeFilterChange('fulfillment')}
+                          className={`px-2 py-1 text-[0.7rem] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
+                            docTypeFilter === 'fulfillment'
+                              ? 'bg-[#0D9488] text-white'
+                              : 'text-[#3B4B68] hover:text-[#0B162C]'
+                          }`}
+                        >
+                          <span>Fullfillment</span>
+                          {docTypeCounts && (
+                            <span className="font-mono-tabular opacity-75">
+                              {docTypeCounts.fulfillment}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

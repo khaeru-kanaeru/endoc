@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   AdminMonitoringStatus,
+  DocType,
   ENG_SECTION_IDS,
   EngSectionId,
   PicEngUser,
@@ -84,6 +85,9 @@ interface AdminSectionMonitoringViewProps {
   prodDeptFilter?: 'all' | ProdDept;
   deptCounts?: Record<ProdDept, number>;
   onProdDeptFilterChange?: (dept: 'all' | ProdDept) => void;
+  docTypeFilter?: 'all' | DocType;
+  docTypeCounts?: { all: number; ng: number; fulfillment: number };
+  onDocTypeFilterChange?: (docType: 'all' | DocType) => void;
   onOpenSlaConfig?: () => void;
   onShowToast?: (message: string, type: ToastType) => void;
   onEnsurePhoto: (photoId: string) => void;
@@ -156,6 +160,9 @@ export function AdminSectionMonitoringView({
   prodDeptFilter = 'all',
   deptCounts,
   onProdDeptFilterChange,
+  docTypeFilter = 'all',
+  docTypeCounts,
+  onDocTypeFilterChange,
   onOpenSlaConfig,
   onShowToast,
   onEnsurePhoto,
@@ -803,6 +810,69 @@ export function AdminSectionMonitoringView({
                   )}
                 </button>
               ))}
+            </div>
+          )}
+
+          {!customerDept && onDocTypeFilterChange && (
+            <div
+              className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 shrink-0"
+              role="tablist"
+              aria-label="Filter Jenis Dokumen Monitoring"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={docTypeFilter === 'all'}
+                onClick={() => onDocTypeFilterChange('all')}
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                  docTypeFilter === 'all'
+                    ? 'bg-[#0B162C] text-white shadow-xs'
+                    : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+                }`}
+              >
+                <span>Semua Dok</span>
+                {docTypeCounts && (
+                  <span className="font-mono-tabular text-[0.68rem] opacity-80">
+                    {docTypeCounts.all}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={docTypeFilter === 'ng'}
+                onClick={() => onDocTypeFilterChange('ng')}
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                  docTypeFilter === 'ng'
+                    ? 'bg-[#EA580C] text-white shadow-xs'
+                    : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+                }`}
+              >
+                <span>Doc NG</span>
+                {docTypeCounts && (
+                  <span className="font-mono-tabular text-[0.68rem] opacity-80">
+                    {docTypeCounts.ng}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={docTypeFilter === 'fulfillment'}
+                onClick={() => onDocTypeFilterChange('fulfillment')}
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                  docTypeFilter === 'fulfillment'
+                    ? 'bg-[#0D9488] text-white shadow-xs'
+                    : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+                }`}
+              >
+                <span>Fullfillment</span>
+                {docTypeCounts && (
+                  <span className="font-mono-tabular text-[0.68rem] opacity-80">
+                    {docTypeCounts.fulfillment}
+                  </span>
+                )}
+              </button>
             </div>
           )}
 

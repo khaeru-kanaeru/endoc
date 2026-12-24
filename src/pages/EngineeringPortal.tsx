@@ -51,6 +51,7 @@ import { ThemeSwitcher } from '../components/ThemeSwitcher';
 import {
   ActiveView,
   DateRangeFilter,
+  DocType,
   EngSectionId,
   MailFolder,
   PicEngUser,
@@ -97,6 +98,8 @@ interface EngineeringPortalProps {
   globalWorkspaceQuery: string;
   prodDeptFilter: 'all' | ProdDept;
   deptCounts: Record<ProdDept, number>;
+  docTypeFilter: 'all' | DocType;
+  docTypeCounts: { all: number; ng: number; fulfillment: number };
   priorityFilter: 'all' | TicketPriority;
   queueStatusFilter: QueueStatusFilter;
   dateRangeFilter: DateRangeFilter;
@@ -135,6 +138,7 @@ interface EngineeringPortalProps {
   onSignOut: () => void;
   onGlobalQueryChange: (q: string) => void;
   onProdDeptFilterChange: (dept: 'all' | ProdDept) => void;
+  onDocTypeFilterChange: (docType: 'all' | DocType) => void;
   onPriorityFilterChange: (p: 'all' | TicketPriority) => void;
   onQueueStatusFilterChange: (s: QueueStatusFilter) => void;
   onDateRangeFilterChange: (d: DateRangeFilter) => void;
@@ -192,6 +196,8 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
     globalWorkspaceQuery,
     prodDeptFilter,
     deptCounts,
+    docTypeFilter,
+    docTypeCounts,
     priorityFilter,
     queueStatusFilter,
     dateRangeFilter,
@@ -221,6 +227,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
     onSignOut,
     onGlobalQueryChange,
     onProdDeptFilterChange,
+    onDocTypeFilterChange,
     onPriorityFilterChange,
     onQueueStatusFilterChange,
     onDateRangeFilterChange,
@@ -347,10 +354,16 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
       onShowToast('Tidak ada data terfilter untuk diekspor ke CSV.', 'warning');
       return;
     }
-    const scope = activeView === 'mail' ? `mail-${effectiveFolder}` : 'board-aktif';
+    const baseScope = activeView === 'mail' ? `mail-${effectiveFolder}` : 'board-aktif';
+    const docScope =
+      docTypeFilter === 'ng'
+        ? '-doc-ng'
+        : docTypeFilter === 'fulfillment'
+          ? '-fullfillment'
+          : '';
     const { rowCount } = exportFilteredTicketsToCsv(listToExport, slaConfig, nowMs, {
       workspaceName: workspace?.name || 'endoc',
-      scopeLabel: scope,
+      scopeLabel: `${baseScope}${docScope}`,
     });
     onShowToast(`Berhasil mengekspor ${rowCount} laporan NG ke CSV Excel.`, 'success');
   };
@@ -459,6 +472,59 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
           </button>
         );
       })}
+    </div>
+  );
+
+  const renderDocTypeFilterTabs = () => (
+    <div
+      className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 shrink-0"
+      role="tablist"
+      aria-label="Filter Jenis Dokumen"
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={docTypeFilter === 'all'}
+        onClick={() => onDocTypeFilterChange('all')}
+        className={`px-2.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+          docTypeFilter === 'all'
+            ? 'bg-[#0B162C] text-white shadow-xs'
+            : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+        }`}
+      >
+        <span>Semua Dok</span>
+        <span className="font-mono-tabular text-[0.68rem] opacity-80">{docTypeCounts.all}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={docTypeFilter === 'ng'}
+        onClick={() => onDocTypeFilterChange('ng')}
+        className={`px-2.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+          docTypeFilter === 'ng'
+            ? 'bg-[#EA580C] text-white shadow-xs'
+            : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+        }`}
+      >
+        <span>Doc NG</span>
+        <span className="font-mono-tabular text-[0.68rem] opacity-80">{docTypeCounts.ng}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={docTypeFilter === 'fulfillment'}
+        onClick={() => onDocTypeFilterChange('fulfillment')}
+        className={`px-2.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+          docTypeFilter === 'fulfillment'
+            ? 'bg-[#0D9488] text-white shadow-xs'
+            : 'text-[#3B4B68] hover:text-[#0B162C] hover:bg-white/70'
+        }`}
+      >
+        <span>Fullfillment</span>
+        <span className="font-mono-tabular text-[0.68rem] opacity-80">
+          {docTypeCounts.fulfillment}
+        </span>
+      </button>
     </div>
   );
 
@@ -784,6 +850,9 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
                 {/* Production Dept Filter */}
                 {renderDeptFilterTabs()}
 
+                {/* Document Type Filter (Doc NG / Fullfillment) */}
+                {renderDocTypeFilterTabs()}
+
                 {availableFolderTags.length > 0 && (
                   <select
                     id="engFolderTagFilter"
@@ -805,6 +874,8 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
               /* Mode Board: Dept Filter & Category */
               <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
                 {renderDeptFilterTabs()}
+
+                {renderDocTypeFilterTabs()}
 
                 {availableGridTags.length > 0 && (
                   <select
@@ -1066,6 +1137,9 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
             prodDeptFilter={prodDeptFilter}
             deptCounts={deptCounts}
             onProdDeptFilterChange={onProdDeptFilterChange}
+            docTypeFilter={docTypeFilter}
+            docTypeCounts={docTypeCounts}
+            onDocTypeFilterChange={onDocTypeFilterChange}
             onOpenSlaConfig={() => setSlaModalOpen(true)}
             onShowToast={onShowToast}
             onEnsurePhoto={onEnsurePhoto}
@@ -1099,6 +1173,9 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
             prodDeptFilter={prodDeptFilter}
             deptCounts={deptCounts}
             onProdDeptFilterChange={onProdDeptFilterChange}
+            docTypeFilter={docTypeFilter}
+            docTypeCounts={docTypeCounts}
+            onDocTypeFilterChange={onDocTypeFilterChange}
             onDateRangeFilterChange={onDateRangeFilterChange}
             onOpenSlaConfig={() => setSlaModalOpen(true)}
             onShowToast={onShowToast}
