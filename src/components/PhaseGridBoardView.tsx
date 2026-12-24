@@ -9,9 +9,12 @@ import {
   TicketPriority,
 } from '../types/ngflow';
 import {
+  DOC_TYPE_META,
   FALLBACK_TAG,
   formatDateTime,
   formatPhaseDateTime,
+  getTicketDisplayRegNo,
+  getTicketDocType,
   matchesDateRange,
   matchesSmartQuery,
   PRIORITY_ORDER,
@@ -316,6 +319,23 @@ export function PhaseGridBoardView({
           >
             {formatPhaseDateTime(phaseTimeMs)}
           </span>
+        </div>
+
+        {/* Row 1b: Registration Number & Doc Type */}
+        <div className="flex items-center gap-1.5 flex-wrap text-[0.63rem] font-mono-tabular">
+          <span
+            title="No. Registrasi / Dokumen"
+            className={`truncate font-semibold ${
+              isUnread ? 'text-[#334155]' : 'text-[#64748B]'
+            }`}
+          >
+            {getTicketDisplayRegNo(ticket)}
+          </span>
+          {getTicketDocType(ticket) === 'fulfillment' && (
+            <span className="font-extrabold text-teal-800 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded leading-none shrink-0">
+              {DOC_TYPE_META.fulfillment.shortLabel}
+            </span>
+          )}
         </div>
 
         {/* Row 2: Complaint Title */}

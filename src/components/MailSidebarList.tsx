@@ -2,8 +2,11 @@ import { useEffect, useRef } from 'react';
 import { AlertTriangle, Clock, Mail, MailOpen, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { DraftItem, MailFolder, Role, SlaConfig, Ticket } from '../types/ngflow';
 import {
+  DOC_TYPE_META,
   formatDateTime,
   formatPhaseDateTime,
+  getTicketDisplayRegNo,
+  getTicketDocType,
   PRIORITY_META,
   summarizeComplaintTitle,
 } from '../utils/ngflow';
@@ -109,7 +112,14 @@ export function MailSidebarList({
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[0.68rem] font-bold text-[#D97706]">Draf</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[0.68rem] font-bold text-[#D97706]">Draf</span>
+                  {draft.docType === 'fulfillment' && (
+                    <span className="text-[0.6rem] font-extrabold text-[#0F766E] bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded leading-none">
+                      {DOC_TYPE_META.fulfillment.shortLabel}
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span className="font-mono-tabular text-[0.68rem] text-[#64748B] whitespace-nowrap">
                     {formatPhaseDateTime(draft.updatedAtMs)}
@@ -363,6 +373,15 @@ export function MailSidebarList({
                       </>
                     )}
 
+                    {getTicketDocType(ticket) === 'fulfillment' && (
+                      <>
+                        <span className="text-[#CBD5E1]">·</span>
+                        <span className="text-[0.62rem] font-extrabold text-[#0F766E] bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded leading-none shrink-0">
+                          {DOC_TYPE_META.fulfillment.shortLabel}
+                        </span>
+                      </>
+                    )}
+
                     <span className="text-[#CBD5E1]">·</span>
                     <span
                       className={`font-mono-tabular truncate ${
@@ -373,6 +392,10 @@ export function MailSidebarList({
                     >
                       {ticket.assyNo}
                       {ticket.cctNo ? ` · ${ticket.cctNo}` : ''}
+                    </span>
+                    <span className="hidden sm:inline text-[#CBD5E1]">·</span>
+                    <span className="hidden sm:inline font-mono-tabular text-[0.66rem] text-[#1D6BFF]/80 truncate">
+                      {getTicketDisplayRegNo(ticket)}
                     </span>
                   </div>
 

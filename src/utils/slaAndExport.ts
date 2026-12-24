@@ -13,10 +13,13 @@ import {
   computeAdminMonitoringStatus,
   formatDateTimeShort,
   getAdminMonitoringStatusLabel,
+  getDocTypeLabel,
   getEngSectionLabel,
   getPriorityMeta,
   getPriorityWeight,
   getSectionTaskStatusLabel,
+  getTicketDisplayRegNo,
+  getTicketDocType,
   getTicketSectionProgress,
 } from './ngflow';
 
@@ -300,9 +303,11 @@ export function buildFilteredTicketsCsv(
 ): string {
   const headers = [
     'ID Tiket',
+    'No. Registrasi / Dokumen',
+    'Tipe Dokumen',
     'Dept',
     'No. Assy',
-    'No. CCT',
+    'No.CCT/No Ujung/Posisi',
     'WP',
     'Prioritas',
     'Kategori NG',
@@ -348,9 +353,11 @@ export function buildFilteredTicketsCsv(
 
     return [
       t.id,
+      getTicketDisplayRegNo(t),
+      getDocTypeLabel(getTicketDocType(t)),
       t.prodDept,
       t.assyNo,
-      t.cctNo,
+      t.cctNo || '',
       t.wpNo || '',
       getPriorityMeta(t.priority).fullLabel,
       (t.tags || []).join('; '),
@@ -456,7 +463,9 @@ export function synthesizeHistoricalAuditLogs(
       action: 'ticket_created',
       actorRole: 'produksi',
       actorName: ticket.prodPic || 'Customer',
-      summary: `Laporan NG dibuat untuk Assy ${ticket.assyNo} / CCT ${ticket.cctNo}`,
+      summary: `${getDocTypeLabel(getTicketDocType(ticket))} dibuat untuk Assy ${ticket.assyNo}${
+        ticket.cctNo ? ` / ${ticket.cctNo}` : ''
+      }`,
       detail: `Dept ${ticket.prodDept} · Prioritas ${getPriorityMeta(ticket.priority).fullLabel}${
         ticket.tags?.length ? ` · Kategori: ${ticket.tags.join(', ')}` : ''
       }`,

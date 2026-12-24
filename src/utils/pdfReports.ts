@@ -11,6 +11,9 @@ import {
   formatDateTime,
   formatPhaseDateTime,
   formatPicUserSectionsLabel,
+  getDocTypeLabel,
+  getTicketDisplayRegNo,
+  getTicketDocType,
   getTicketSectionState,
   groupMessagesIntoRounds,
   normalizeMpNameKey,
@@ -423,6 +426,9 @@ export async function downloadEnderReportPdf(params: {
   const bottomLimit = pageHeight - 16;
 
   const docNo = `ENDER-${ticket.prodDept}-${ticket.assyNo.replace(/[^a-zA-Z0-9_-]/g, '')}-${ticket.id.slice(-6).toUpperCase()}`;
+  const regNo = getTicketDisplayRegNo(ticket);
+  const docType = getTicketDocType(ticket);
+  const docTypeLabel = getDocTypeLabel(docType);
   const rounds = groupMessagesIntoRounds(ticket, messages);
   const statusLabel =
     ticket.status === 'solved'
@@ -464,7 +470,7 @@ export async function downloadEnderReportPdf(params: {
     doc.text('ENGINEERING NG DOCUMENT REPORT (ENDER) - LANJUTAN', marginX + 3, 15.8);
     doc.setFont('courier', 'bold');
     doc.setFontSize(7.6);
-    const rightTxt = sanitizePdfText(`${docNo}  |  ASSY: ${ticket.assyNo}`);
+    const rightTxt = sanitizePdfText(`${regNo}  |  ASSY: ${ticket.assyNo}`);
     const rightClip = doc.splitTextToSize(rightTxt, 88)[0] || rightTxt;
     doc.text(rightClip, pageWidth - marginX - 3, 15.8, { align: 'right' });
     return 22;
@@ -486,7 +492,7 @@ export async function downloadEnderReportPdf(params: {
   const metaValW = metaBoxW - metaLabelW;
 
   const metaRows: Array<{ k: string; v: string; color?: [number, number, number] }> = [
-    { k: 'DOC NO.', v: docNo },
+    { k: 'DOC NO.', v: regNo },
     { k: 'DEPT / ASSY', v: `${ticket.prodDept} / ${ticket.assyNo}` },
     {
       k: 'STATUS',
@@ -595,10 +601,17 @@ export async function downloadEnderReportPdf(params: {
     {
       k1: 'DEPT. PELAPOR',
       v1: sanitizePdfText(`${PROD_DEPT_META[ticket.prodDept]?.fullName || ticket.prodDept}`),
-      k2: 'ASSY / CCT / WP',
+      k2: 'ASSY / NO.CCT/NO UJUNG/POSISI / WP',
       v2: sanitizePdfText(
-        `${ticket.assyNo} / ${ticket.cctNo}${ticket.wpNo ? ` / WP ${ticket.wpNo}` : ''}`
+        `${ticket.assyNo} / ${ticket.cctNo || '-'}${ticket.wpNo ? ` / WP ${ticket.wpNo}` : ''}`
       ),
+    },
+    {
+      k1: 'TIPE DOKUMEN',
+      v1: sanitizePdfText(docTypeLabel),
+      k2: 'REF. LAPORAN',
+      v2: sanitizePdfText(docNo),
+      v1Color: docType === 'fulfillment' ? [15, 118, 110] : [194, 65, 12],
     },
     {
       k1: 'PELAPOR (PROD)',

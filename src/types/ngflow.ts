@@ -16,6 +16,8 @@ export type QueueStatusFilter = 'all' | 'pending' | 'need_info';
 
 export type ThreadMessageKind = 'report' | 'reply' | 'need_info' | 'solution';
 
+export type DocType = 'ng' | 'fulfillment';
+
 export const PROD_DEPTS = ['PP', 'HA', 'VCFP', 'Proto', 'HE-DOM'] as const;
 
 export type ProdDept = (typeof PROD_DEPTS)[number];
@@ -30,6 +32,7 @@ export const ENG_SECTION_IDS = [
   'JobStationACC',
   'JobStationFin',
   'JigBoard',
+  'CheckerBoard',
 ] as const;
 
 export type EngSectionId = (typeof ENG_SECTION_IDS)[number];
@@ -130,6 +133,7 @@ export interface DraftItem {
   id: string;
   workspaceId: string;
   prodDept?: ProdDept;
+  docType?: DocType;
   assyNo: string;
   cctNo: string;
   wpNo: string;
@@ -145,6 +149,8 @@ export interface Ticket {
   id: string;
   workspaceId: string;
   prodDept: ProdDept;
+  docType?: DocType;
+  regNo?: string;
   assyNo: string;
   cctNo: string;
   wpNo: string;
@@ -205,6 +211,8 @@ export interface LightboxState {
 export interface BackupTicketRecord {
   id?: string;
   prodDept?: ProdDept;
+  docType?: DocType;
+  regNo?: string;
   assyNo: string;
   cctNo: string;
   wpNo?: string;

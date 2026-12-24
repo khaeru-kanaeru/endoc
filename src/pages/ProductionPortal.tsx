@@ -5,6 +5,7 @@ import {
   BellOff,
   Database,
   Download,
+  FileCheck2,
   FileEdit,
   Inbox,
   Keyboard,
@@ -36,6 +37,7 @@ import { ThemeSwitcher } from '../components/ThemeSwitcher';
 import {
   ActiveView,
   DateRangeFilter,
+  DocType,
   DraftItem,
   MailFolder,
   ProdDept,
@@ -75,6 +77,7 @@ interface ProductionPortalProps {
   activeThreadTicket: Ticket | null;
   activeThreadMessages: ThreadMessage[];
   composeOpen: boolean;
+  composeDocType: DocType;
   activeDraft: DraftItem | null;
   assyHistory: string[];
   cctHistory: string[];
@@ -94,11 +97,12 @@ interface ProductionPortalProps {
   onChangeView: (view: ActiveView) => void;
   onChangeFolder: (folder: MailFolder) => void;
   onSelectTagFilter: (tag: string) => void;
-  onStartCompose: (draft?: DraftItem | null) => void;
+  onStartCompose: (draft?: DraftItem | null, docType?: DocType) => void;
   onCancelCompose: () => void;
   onSaveDraft: (
     draftPayload: {
       id?: string;
+      docType?: DocType;
       assyNo: string;
       cctNo: string;
       wpNo: string;
@@ -113,6 +117,7 @@ interface ProductionPortalProps {
   onDeleteDraft: (draftId: string) => void;
   onCreateTicket: (
     payload: {
+      docType?: DocType;
       assyNo: string;
       cctNo: string;
       wpNo: string;
@@ -188,6 +193,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
     activeThreadTicket,
     activeThreadMessages,
     composeOpen,
+    composeDocType,
     activeDraft,
     assyHistory,
     cctHistory,
@@ -529,15 +535,26 @@ export function ProductionPortal(props: ProductionPortalProps) {
               </kbd>
             </button>
 
-            <button
-              type="button"
-              onClick={() => onStartCompose(null)}
-              title="Buat Report NG Document Baru (Alt+Q)"
-              className="h-8 px-3 text-xs font-bold text-white bg-[#EA580C] hover:bg-[#C2410C] rounded-lg shadow-[0_2px_8px_rgba(234,88,12,0.28)] cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span>Report NG</span>
-            </button>
+            <div className="inline-flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onStartCompose(null, 'ng')}
+                title="Input Document NG Baru (Alt+Q)"
+                className="h-8 px-2.5 sm:px-3 text-xs font-bold text-white bg-[#EA580C] hover:bg-[#C2410C] rounded-lg shadow-[0_2px_8px_rgba(234,88,12,0.28)] cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Doc NG</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onStartCompose(null, 'fulfillment')}
+                title="Input Document Fullfillment Baru (No.CCT/No Ujung/Posisi & WP opsional)"
+                className="h-8 px-2.5 sm:px-3 text-xs font-bold text-white bg-[#0D9488] hover:bg-[#0F766E] rounded-lg shadow-[0_2px_8px_rgba(13,148,136,0.26)] cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              >
+                <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Fullfillment</span>
+              </button>
+            </div>
 
             <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
 
@@ -809,7 +826,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
                 value={globalWorkspaceQuery}
                 onChange={onGlobalQueryChange}
                 accent="orange"
-                placeholder={`Cari pesan NG di Dept ${activeProdDept} — No. Assy, CCT, WP, keluhan, kategori, atau PIC...`}
+                placeholder={`Cari dokumen di Dept ${activeProdDept} — No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, keluhan, kategori, atau PIC...`}
                 ariaLabel={`Pencarian umum Dept ${activeProdDept}`}
                 shortcutHint="/"
                 resultHint={
@@ -853,13 +870,13 @@ export function ProductionPortal(props: ProductionPortalProps) {
                     onSelectTicket={handleSelectTicketFromList}
                     onSelectDraft={(draft) => {
                       guardComposeThen(() => {
-                        onStartCompose(draft);
+                        onStartCompose(draft, draft.docType || 'ng');
                       });
                     }}
                     onDeleteDraft={onDeleteDraft}
                     onStartCompose={() => {
                       guardComposeThen(() => {
-                        onStartCompose(null);
+                        onStartCompose(null, 'ng');
                       });
                     }}
                     onMoveToTrash={onMoveToTrash}
@@ -967,7 +984,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
 
           {/* FLOATING RIGHT-EDGE DOCKED REPORT NG DOCUMENT CARD */}
           {!loading && !composeOpen && !activeThreadTicket && (
-            <ReportNgEdgeDock onOpen={() => guardComposeThen(() => onStartCompose(null))} />
+            <ReportNgEdgeDock onOpen={() => guardComposeThen(() => onStartCompose(null, 'ng'))} />
           )}
 
           {/* SMOOTH SLIDE-IN / SLIDE-OUT REPORT NG DOCUMENT MODAL DRAWER */}
@@ -978,7 +995,11 @@ export function ProductionPortal(props: ProductionPortalProps) {
               }`}
               role="dialog"
               aria-modal="true"
-              aria-label="Buat Report NG Document Baru"
+              aria-label={
+                composeDocType === 'fulfillment'
+                  ? 'Input Document Fullfillment Baru'
+                  : 'Input Document NG Baru'
+              }
             >
               <div
                 onClick={() => guardComposeThen(onCancelCompose)}
@@ -994,6 +1015,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
                   <InlineComposePanel
                     ref={composePanelRef}
                     prodDept={activeProdDept}
+                    defaultDocType={composeDocType}
                     activeDraft={activeDraft}
                     draftsCount={drafts.length}
                     existingTickets={existingTickets}

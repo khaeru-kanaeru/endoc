@@ -39,9 +39,13 @@ import {
 import {
   computeAdminMonitoringStatus,
   computeAssyGroupMonitoringStatus,
+  DOC_TYPE_META,
   ENG_SECTION_META,
+  formatAssyCctWpSummary,
   formatDateTime,
   formatPhaseDateTime,
+  getTicketDisplayRegNo,
+  getTicketDocType,
   getTicketSectionState,
   matchesSmartQuery,
   normalizeAssyKey,
@@ -637,9 +641,18 @@ export function AdminSectionMonitoringView({
                 · {group.tickets.length} masalah
               </span>
             ) : (
-              <span className="font-mono-tabular text-[0.7rem] text-[#64748B] truncate">
-                · {primaryTicket.cctNo}
-              </span>
+              <>
+                {getTicketDocType(primaryTicket) === 'fulfillment' && (
+                  <span className="text-[0.6rem] font-extrabold text-[#0F766E] bg-teal-50 border border-teal-200 px-1 py-0.5 rounded leading-none shrink-0">
+                    {DOC_TYPE_META.fulfillment.shortLabel}
+                  </span>
+                )}
+                {primaryTicket.cctNo && (
+                  <span className="font-mono-tabular text-[0.7rem] text-[#64748B] truncate">
+                    · {primaryTicket.cctNo}
+                  </span>
+                )}
+              </>
             )}
           </div>
           <span
@@ -930,7 +943,7 @@ export function AdminSectionMonitoringView({
         <GeneralSearchBar
           value={searchQuery}
           onChange={setSearchQuery}
-          placeholder="Cari umum Assy unik, CCT, nama section, PIC, atau masalah NG..."
+          placeholder="Cari umum No. Reg, Assy unik, No.CCT/No Ujung/Posisi, nama section, PIC, atau masalah NG..."
           ariaLabel="Pencarian umum Monitoring Section"
           accent="blue"
           resultHint={searchQuery.trim() ? `${allFilteredGroups.length} Assy` : undefined}
@@ -979,10 +992,10 @@ export function AdminSectionMonitoringView({
             </div>
           </div>
 
-          {/* Horizontal-Scroll-Safe Table Wrapper for 9-Cell Section Grid */}
+          {/* Horizontal-Scroll-Safe Table Wrapper for 10-Cell Section Grid */}
           <div className="flex-1 min-h-0 overflow-auto flex flex-col bg-white">
             {/* Midnight Navy Table Header (Desktop) */}
-            <div className="hidden lg:grid lg:grid-cols-[minmax(148px,1.45fr)_minmax(185px,2.05fr)_minmax(490px,4.9fr)_98px_92px] gap-3.5 px-5 py-2.5 bg-[#0B162C] text-white text-[0.68rem] font-bold uppercase tracking-[0.14em] shrink-0 sticky top-0 z-10 min-w-[1070px]">
+            <div className="hidden lg:grid lg:grid-cols-[minmax(158px,1.45fr)_minmax(185px,2.05fr)_minmax(540px,5.4fr)_98px_92px] gap-3.5 px-5 py-2.5 bg-[#0B162C] text-white text-[0.68rem] font-bold uppercase tracking-[0.14em] shrink-0 sticky top-0 z-10 min-w-[1130px]">
               <div>Assy</div>
               <div>Ringkasan Masalah</div>
               <div className="text-center">Progres Section</div>
@@ -991,7 +1004,7 @@ export function AdminSectionMonitoringView({
             </div>
 
             {/* Scrollable Unique-Assy Rows */}
-            <div className="flex-1 divide-y divide-[#E6EDF7] bg-white lg:min-w-[1070px]">
+            <div className="flex-1 divide-y divide-[#E6EDF7] bg-white lg:min-w-[1130px]">
               {visibleListGroups.length === 0 ? (
                 <div className="py-16 px-6 text-center space-y-1.5">
                   <p className="font-display text-lg font-bold text-[#0B162C]">
@@ -999,10 +1012,10 @@ export function AdminSectionMonitoringView({
                   </p>
                   <p className="text-xs text-[#64748B]">
                     {readOnly && customerDept
-                      ? `Report NG yang dikirim Dept ${customerDept} akan tampil di sini beserta progres 9 section ENG.`
+                      ? `Dokumen yang dikirim Dept ${customerDept} akan tampil di sini beserta progres 10 section ENG.`
                       : readOnly
-                        ? 'Seluruh report NG lintas departemen beserta progres 9 section ENG akan tampil di sini (Read-Only).'
-                        : 'Report NG yang sudah dipilih section-nya akan tampil otomatis dan disatukan per Assy unik.'}
+                        ? 'Seluruh dokumen lintas departemen beserta progres 10 section ENG akan tampil di sini (Read-Only).'
+                        : 'Dokumen yang sudah dipilih section-nya akan tampil otomatis dan disatukan per Assy unik.'}
                   </p>
                 </div>
               ) : (
@@ -1020,34 +1033,48 @@ export function AdminSectionMonitoringView({
                       key={group.assyKey}
                       type="button"
                       onClick={() => handleOpenAssyDetail(group)}
-                      className="w-full text-left px-4 sm:px-5 py-3 hover:bg-[#F4F8FF] transition-colors cursor-pointer grid grid-cols-1 lg:grid-cols-[minmax(148px,1.45fr)_minmax(185px,2.05fr)_minmax(490px,4.9fr)_98px_92px] gap-2.5 lg:gap-3.5 items-center"
+                      className="w-full text-left px-4 sm:px-5 py-3 hover:bg-[#F4F8FF] transition-colors cursor-pointer grid grid-cols-1 lg:grid-cols-[minmax(158px,1.45fr)_minmax(185px,2.05fr)_minmax(540px,5.4fr)_98px_92px] gap-2.5 lg:gap-3.5 items-center"
                     >
                       {/* Column 1: Assy + Merged Problem Count */}
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                           <span className="font-mono-tabular text-[0.62rem] font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded leading-none shrink-0">
                             {Array.from(new Set(group.tickets.map((t) => t.prodDept))).join('/')}
                           </span>
+                          {!isMergedMulti && getTicketDocType(primaryTicket) === 'fulfillment' && (
+                            <span className="text-[0.58rem] font-extrabold text-[#0F766E] bg-teal-50 border border-teal-200 px-1 py-0.5 rounded leading-none shrink-0">
+                              {DOC_TYPE_META.fulfillment.shortLabel}
+                            </span>
+                          )}
                           <span className="font-mono-tabular text-[0.8125rem] font-extrabold text-[#0B162C] truncate">
                             {group.assyNo}
                           </span>
                         </div>
-                        <div className="flex items-center gap-1.5 text-[0.72rem] text-[#64748B] mt-0.5 truncate">
+                        <div className="flex flex-col gap-0.5 text-[0.68rem] text-[#64748B] mt-0.5 truncate">
                           {isMergedMulti ? (
                             <span className="font-bold text-[#1D6BFF]">
                               {group.tickets.length} masalah disatukan
                             </span>
                           ) : (
-                            <span className="font-mono-tabular truncate">
-                              {primaryTicket.cctNo}
-                              {primaryTicket.wpNo
-                                ? ` · ${
-                                    primaryTicket.wpNo.toUpperCase().startsWith('WP')
-                                      ? primaryTicket.wpNo
-                                      : `WP ${primaryTicket.wpNo}`
-                                  }`
-                                : ''}
-                            </span>
+                            <>
+                              <span className="font-mono-tabular font-semibold text-[#1D6BFF]/85 truncate">
+                                {getTicketDisplayRegNo(primaryTicket)}
+                              </span>
+                              {(primaryTicket.cctNo || primaryTicket.wpNo) && (
+                                <span className="font-mono-tabular truncate">
+                                  {[
+                                    primaryTicket.cctNo,
+                                    primaryTicket.wpNo
+                                      ? primaryTicket.wpNo.toUpperCase().startsWith('WP')
+                                        ? primaryTicket.wpNo
+                                        : `WP ${primaryTicket.wpNo}`
+                                      : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </span>
+                              )}
+                            </>
                           )}
                         </div>
                       </div>
@@ -1233,8 +1260,15 @@ export function AdminSectionMonitoringView({
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap text-xs">
                         <span className="font-mono-tabular font-extrabold text-[#0B162C]">
-                          {t.assyNo} · {t.cctNo}
-                          {t.wpNo ? ` · ${t.wpNo}` : ''}
+                          {formatAssyCctWpSummary(t)}
+                        </span>
+                        {getTicketDocType(t) === 'fulfillment' && (
+                          <span className="text-[0.6rem] font-extrabold text-[#0F766E] bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded leading-none shrink-0">
+                            {DOC_TYPE_META.fulfillment.shortLabel}
+                          </span>
+                        )}
+                        <span className="font-mono-tabular text-[0.68rem] font-semibold text-[#1D6BFF]">
+                          {getTicketDisplayRegNo(t)}
                         </span>
                         <span className="text-[#CBD5E1]">·</span>
                         <span className={`font-bold uppercase tracking-wider text-[0.68rem] ${PRIORITY_META[t.priority].textClass}`}>
@@ -1277,8 +1311,15 @@ export function AdminSectionMonitoringView({
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center gap-2 flex-wrap text-xs">
                   <span className="font-mono-tabular text-sm sm:text-base font-extrabold text-white">
-                    {detailTicket.assyNo} · {detailTicket.cctNo}
-                    {detailTicket.wpNo ? ` · ${detailTicket.wpNo}` : ''}
+                    {formatAssyCctWpSummary(detailTicket)}
+                  </span>
+                  {getTicketDocType(detailTicket) === 'fulfillment' && (
+                    <span className="px-2 py-0.5 rounded-md bg-teal-500/35 border border-teal-200/45 text-teal-50 text-[0.65rem] font-extrabold uppercase">
+                      {DOC_TYPE_META.fulfillment.shortLabel}
+                    </span>
+                  )}
+                  <span className="font-mono-tabular text-[0.72rem] font-semibold text-indigo-100 bg-white/12 px-2 py-0.5 rounded border border-white/20">
+                    {getTicketDisplayRegNo(detailTicket)}
                   </span>
                   <span className="text-white/45">·</span>
                   <span className="bg-white/95 rounded-md px-1.5 py-0.5 inline-flex items-center shadow-2xs">
@@ -1388,7 +1429,8 @@ export function AdminSectionMonitoringView({
                           <span className="inline-flex items-center gap-1.5 font-mono-tabular font-bold truncate">
                             <span className={`w-2 h-2 rounded-full shrink-0 ${dotCls}`} />
                             <span>
-                              #{idx + 1} · {t.cctNo}
+                              #{idx + 1}
+                              {t.cctNo ? ` · ${t.cctNo}` : ''}
                               {t.wpNo ? ` · ${t.wpNo}` : ''}
                             </span>
                           </span>
@@ -1508,7 +1550,7 @@ export function AdminSectionMonitoringView({
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div>
                       <p className="text-xs font-extrabold uppercase tracking-wider text-[#0B162C]">
-                        Progres 9 Section ENG (Read-Only)
+                        Progres 10 Section ENG (Read-Only)
                       </p>
                       <p className="text-[0.72rem] text-[#64748B] mt-0.5">
                         {detailTicket.affectedSections.length > 0

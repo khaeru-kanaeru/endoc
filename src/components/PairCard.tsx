@@ -11,7 +11,14 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { Role, Ticket } from '../types/ngflow';
-import { FALLBACK_TAG, formatDateTime, PRIORITY_META } from '../utils/ngflow';
+import {
+  DOC_TYPE_META,
+  FALLBACK_TAG,
+  formatDateTime,
+  getTicketDisplayRegNo,
+  getTicketDocType,
+  PRIORITY_META,
+} from '../utils/ngflow';
 import { KebabMenu, KebabMenuGroup } from './KebabMenu';
 import { MailProgressStepper } from './MailProgressStepper';
 import { PicSectionRemarksCard } from './PicSectionRemarksCard';
@@ -183,15 +190,30 @@ export function PairCard({
               <span className="text-slate-300" aria-hidden="true">
                 /
               </span>
+              <span
+                title="No. Registrasi / Dokumen"
+                className="font-mono-tabular text-[0.65rem] font-bold text-slate-600 bg-white border border-slate-200 px-1.5 py-0.5 rounded leading-none"
+              >
+                {getTicketDisplayRegNo(ticket)}
+              </span>
+              {getTicketDocType(ticket) === 'fulfillment' && (
+                <span className="font-mono-tabular text-[0.62rem] font-extrabold text-teal-800 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded leading-none">
+                  {DOC_TYPE_META.fulfillment.shortLabel}
+                </span>
+              )}
               <span className="font-mono-tabular font-bold text-slate-900 text-[0.82rem]">
                 {ticket.assyNo}
               </span>
-              <span className="text-slate-300" aria-hidden="true">
-                ·
-              </span>
-              <span className="font-mono-tabular font-semibold text-slate-700">
-                {ticket.cctNo}
-              </span>
+              {ticket.cctNo && (
+                <>
+                  <span className="text-slate-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-mono-tabular font-semibold text-slate-700">
+                    {ticket.cctNo}
+                  </span>
+                </>
+              )}
               {ticket.wpNo && (
                 <>
                   <span className="text-slate-300" aria-hidden="true">

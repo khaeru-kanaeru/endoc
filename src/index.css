@@ -300,6 +300,9 @@
 .section-blade-slot:nth-child(9) {
   animation-delay: 600ms;
 }
+.section-blade-slot:nth-child(10) {
+  animation-delay: 670ms;
+}
 
 .section-blade-trigger {
   transform: translate3d(0, 0, 0);

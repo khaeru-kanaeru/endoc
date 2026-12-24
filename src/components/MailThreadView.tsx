@@ -30,10 +30,14 @@ import {
 } from '../types/ngflow';
 import {
   compressImageFile,
+  DOC_TYPE_META,
   extractTagsFromText,
   FALLBACK_TAG,
+  formatAssyCctWpSummary,
   formatDateTime,
   formatPhaseDateTime,
+  getTicketDisplayRegNo,
+  getTicketDocType,
   groupMessagesIntoRounds,
   PRIORITY_META,
   summarizeComplaintTitle,
@@ -381,15 +385,25 @@ export function MailThreadView({
               {summaryTitle}
             </h1>
             <div className="flex items-center gap-1.5 flex-wrap text-xs">
+              <span
+                title="No. Registrasi / Dokumen"
+                className="font-mono-tabular text-[0.68rem] font-extrabold text-white bg-black/20 border border-white/25 px-1.5 py-0.5 rounded leading-none whitespace-nowrap"
+              >
+                {getTicketDisplayRegNo(ticket)}
+              </span>
+
+              {getTicketDocType(ticket) === 'fulfillment' && (
+                <span className="font-mono-tabular text-[0.66rem] font-extrabold text-[#0B162C] bg-[#CCFBF1] border border-[#5EEAD4] px-1.5 py-0.5 rounded leading-none whitespace-nowrap">
+                  {DOC_TYPE_META.fulfillment.shortLabel}
+                </span>
+              )}
+
               <span className="font-mono-tabular text-[0.68rem] font-extrabold text-white bg-white/18 border border-white/25 px-1.5 py-0.5 rounded leading-none whitespace-nowrap">
                 Dept {ticket.prodDept}
               </span>
 
               <span className="font-mono-tabular font-extrabold text-white whitespace-nowrap">
-                {ticket.assyNo} · {ticket.cctNo}
-                {ticket.wpNo
-                  ? ` · ${ticket.wpNo.toUpperCase().startsWith('WP') ? ticket.wpNo : `WP ${ticket.wpNo}`}`
-                  : ''}
+                {formatAssyCctWpSummary(ticket)}
               </span>
 
               <span className="text-white/45 select-none">·</span>

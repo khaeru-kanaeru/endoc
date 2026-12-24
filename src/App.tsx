@@ -52,6 +52,7 @@ import {
   BackupPayload,
   CredentialSession,
   DateRangeFilter,
+  DocType,
   DraftItem,
   EngSectionId,
   LightboxState,
@@ -72,6 +73,7 @@ import {
 } from './types/ngflow';
 import {
   areAllAffectedSectionsClosed,
+  computeNextTicketSeqNo,
   DEFAULT_ENG_CODE,
   DEFAULT_MANAGER_CODE,
   DEFAULT_PIC_ENG_CODE,
@@ -83,10 +85,13 @@ import {
   DEFAULT_PROD_VCFP_CODE,
   DEFAULT_WORKSPACE_ID,
   ENG_SECTION_META,
+  ensureJigBoardAutoSelected,
   evaluateSectionPicAssignment,
   FALLBACK_TAG,
   formatCanonicalMpName,
+  formatTicketRegNo,
   generateEntityId,
+  getJigBoardLockInfo,
   getPicUserSections,
   getRoleDisplayLabel,
   getSectionAssignedPicKey,
@@ -392,6 +397,7 @@ export default function App() {
 
   // Inline Composer & Drafts State (Produksi)
   const [composeOpen, setComposeOpen] = useState(false);
+  const [composeDocType, setComposeDocType] = useState<DocType>('ng');
   const [activeDraft, setActiveDraft] = useState<DraftItem | null>(null);
   const [drafts, setDrafts] = useState<DraftItem[]>([]);
 
@@ -1892,6 +1898,7 @@ export default function App() {
           setDeleteConfirmRequest(null);
           setActiveView('mail');
           setActiveDraft(null);
+          setComposeDocType('ng');
           setComposeOpen(true);
         }
         return;
@@ -2008,6 +2015,7 @@ export default function App() {
       ) {
         e.preventDefault();
         setActiveDraft(null);
+        setComposeDocType('ng');
         setComposeOpen(true);
         return;
       }
@@ -2447,16 +2455,21 @@ export default function App() {
     [tickets, role, activeProdDept, prodDeptFilter]
   );
 
-  const handleStartCompose = useCallback((draft: DraftItem | null = null) => {
-    if (draft) {
-      setActiveView('mail');
-    }
-    setActiveDraft(draft);
-    setComposeOpen(true);
-  }, []);
+  const handleStartCompose = useCallback(
+    (draft: DraftItem | null = null, docType: DocType = 'ng') => {
+      if (draft) {
+        setActiveView('mail');
+      }
+      setActiveDraft(draft);
+      setComposeDocType(draft?.docType === 'fulfillment' ? 'fulfillment' : docType);
+      setComposeOpen(true);
+    },
+    []
+  );
 
   const handleCancelCompose = useCallback(() => {
     setComposeOpen(false);
+    setComposeDocType('ng');
     setActiveDraft(null);
   }, []);
 
@@ -2465,6 +2478,7 @@ export default function App() {
     (
       payload: {
         id?: string;
+        docType?: DocType;
         assyNo: string;
         cctNo: string;
         wpNo: string;
@@ -2483,6 +2497,7 @@ export default function App() {
       const nextDraft: DraftItem = {
         id: draftId,
         workspaceId,
+        docType: payload.docType === 'fulfillment' ? 'fulfillment' : 'ng',
         prodDept: activeProdDept || 'HA',
         assyNo: payload.assyNo,
         cctNo: payload.cctNo,
@@ -2604,6 +2619,7 @@ export default function App() {
     setActiveThreadId(null);
     setActiveThreadMessages([]);
     setComposeOpen(false);
+    setComposeDocType('ng');
     setActiveDraft(null);
     setDeleteConfirmRequest(null);
     setProdDeptFilter('all');
@@ -2654,6 +2670,7 @@ export default function App() {
   // Ticket & Thread Mutations
   const handleCreateTicket = async (
     payload: {
+      docType?: DocType;
       assyNo: string;
       cctNo: string;
       wpNo: string;
@@ -2668,12 +2685,25 @@ export default function App() {
     if (!session || !workspace || role !== 'produksi' || !activeProdDept) return;
     setMutating(true);
     try {
-      const { ticketId, prodPhotoId } = await createTicketInFirestore(
+      const now = Date.now();
+      const cleanDocType: DocType = payload.docType === 'fulfillment' ? 'fulfillment' : 'ng';
+      const nextSeqNo = computeNextTicketSeqNo(rawTickets, now);
+      const regNo = formatTicketRegNo({
+        seqNo: nextSeqNo,
+        prodDept: activeProdDept,
+        tags: payload.tags,
+        docType: cleanDocType,
+        reportedAtMs: now,
+      });
+      const { ticketId, prodPhotoId, regNo: savedRegNo } = await createTicketInFirestore(
         workspace.id,
         session.sessionId,
         session.code,
         {
           ...payload,
+          docType: cleanDocType,
+          regNo,
+          reportedAtMs: now,
           prodDept: activeProdDept,
         }
       );
@@ -2689,17 +2719,27 @@ export default function App() {
         });
       }
       setComposeOpen(false);
+      setComposeDocType('ng');
       setActiveDraft(null);
       setActiveView((prev) => (prev === 'grid' ? 'grid' : 'mail'));
       setActiveFolder('outbox');
       setSelectedTagFilter('ALL');
       setActiveThreadId(ticketId);
+      const docLabel = cleanDocType === 'fulfillment' ? 'Document Fullfillment' : 'Document NG';
       showToast(
-        `Pesan NG ${payload.assyNo} (Dept ${activeProdDept}) terkirim ke Kotak Masuk Engineering.`,
+        `${docLabel} ${payload.assyNo} (${savedRegNo}) terkirim ke Kotak Masuk Engineering.`,
         'success'
       );
-    } catch {
-      showToast('Gagal mengirim pesan NG. Periksa koneksi Anda.', 'error');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (/insufficient permissions|permission[-_ ]denied/i.test(msg)) {
+        showToast(
+          'Izin Firestore ditolak. Push/deploy ulang firestore.rules terbaru ke project Firebase endoc-106db (database default), lalu coba lagi.',
+          'error'
+        );
+      } else {
+        showToast('Gagal mengirim dokumen. Periksa koneksi Anda.', 'error');
+      }
     } finally {
       setMutating(false);
     }
@@ -2859,8 +2899,9 @@ export default function App() {
     sectionPicAssignments?: SectionPicAssignmentMap
   ) => {
     if (!session || !workspace || role !== 'engineering') return;
+    const effectiveSections = ensureJigBoardAutoSelected(selectedSections);
     setMutating(true);
-    if (areAllAffectedSectionsClosed(selectedSections, ticket.sectionStates)) {
+    if (areAllAffectedSectionsClosed(effectiveSections, ticket.sectionStates)) {
       localSelfSolvedTicketsRef.current.set(ticket.id, Date.now());
     }
     try {
@@ -2869,18 +2910,20 @@ export default function App() {
         ticket,
         session.code,
         adminPicName,
-        selectedSections,
+        effectiveSections,
         sectionPicAssignments
       );
       markEngTicketReadLocally(ticket.id, ticket.lastMessageAtMs || Date.now());
       if (adminPicName.trim()) {
         rememberSessionPic(adminPicName);
       }
+      const jigBoardAddedAutomatically =
+        effectiveSections.includes('JigBoard') && !selectedSections.includes('JigBoard');
       showToast(
         autoValidated
           ? `Filter section tersimpan — seluruh section sudah Close sehingga validasi otomatis terkirim ke Customer (${ticket.assyNo}).`
-          : selectedSections.length > 0
-            ? `${selectedSections.length} section terdampak tersimpan & dikirim ke antrean PIC ENG.`
+          : effectiveSections.length > 0
+            ? `${effectiveSections.length} section terdampak tersimpan & dikirim ke antrean PIC ENG${jigBoardAddedAutomatically ? ' (Jig Board otomatis ditambahkan).' : '.'}`
             : 'Filter section terdampak dikosongkan.',
         'success'
       );
@@ -2938,6 +2981,13 @@ export default function App() {
     }
   ) => {
     if (!session || !workspace || role !== 'pic_eng') return;
+    if (sectionId === 'JigBoard') {
+      const lockInfo = getJigBoardLockInfo(ticket);
+      if (lockInfo.locked) {
+        showToast(lockInfo.reason, 'warning');
+        return;
+      }
+    }
     const currentSecState = getTicketSectionState(ticket, sectionId);
     const assignEval = evaluateSectionPicAssignment(currentSecState, loggedInPicUser);
     if (assignEval.isIgnoredForCurrentPic) {
@@ -3623,6 +3673,7 @@ export default function App() {
           activeThreadTicket={activeThreadTicket}
           activeThreadMessages={activeThreadMessages}
           composeOpen={composeOpen}
+          composeDocType={composeDocType}
           activeDraft={activeDraft}
           assyHistory={assyHistory}
           cctHistory={cctHistory}

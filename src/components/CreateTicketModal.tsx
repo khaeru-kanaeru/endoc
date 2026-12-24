@@ -155,7 +155,7 @@ export function CreateTicketModal({
     const cleanText = rawText.trim();
 
     if (!cleanAssy || !cleanCct || !cleanPic || !cleanText) {
-      onShowToast('No. Assy, No. CCT, PIC Input, dan Deskripsi NG wajib diisi.', 'warning');
+      onShowToast('No. Assy, No.CCT/No Ujung/Posisi, PIC Input, dan Deskripsi NG wajib diisi.', 'warning');
       return;
     }
 
@@ -240,7 +240,7 @@ export function CreateTicketModal({
                 htmlFor="createCctNo"
                 className="block text-xs font-bold text-slate-900 mb-1"
               >
-                No. CCT <span className="text-red-600">*</span>
+                No.CCT/No Ujung/Posisi <span className="text-red-600">*</span>
               </label>
               <input
                 id="createCctNo"

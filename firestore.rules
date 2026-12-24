@@ -241,24 +241,24 @@ service cloud.firestore {
       match /tickets/{ticketId} {
         function isValidSectionList(listVal) {
           return listVal is list &&
-            listVal.size() <= 10 &&
+            listVal.size() <= 11 &&
             (
               listVal.size() == 0 ||
               listVal.hasOnly([
                 'Part List', 'WOS', 'PPCS', 'JointDrawing', 'HousingDrawing',
-                'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin', 'JigBoard'
+                'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin', 'JigBoard', 'CheckerBoard'
               ])
             );
         }
 
         function isValidSectionStatesMap(mapVal) {
           return mapVal is map &&
-            mapVal.size() <= 10 &&
+            mapVal.size() <= 11 &&
             (
               mapVal.size() == 0 ||
               mapVal.keys().hasOnly([
                 'Part List', 'WOS', 'PPCS', 'JointDrawing', 'HousingDrawing',
-                'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin', 'JigBoard'
+                'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin', 'JigBoard', 'CheckerBoard'
               ])
             );
         }
@@ -267,7 +267,7 @@ service cloud.firestore {
           let keys = data.keys();
           return keys.size() >= 24 &&
             keys.hasOnly([
-              'id', 'workspaceId', 'prodDept', 'assyNo', 'cctNo', 'wpNo', 'priority',
+              'id', 'workspaceId', 'prodDept', 'docType', 'regNo', 'assyNo', 'cctNo', 'wpNo', 'priority',
               'prodPic', 'rawText', 'hasProdPhoto', 'prodPhotoId',
               'status', 'tags', 'revisionNote', 'revisionReply', 'revisionRequestedBy', 'revisionRequestedAt',
               'engPic', 'engSolution', 'hasEngPhoto', 'engPhotoId',
@@ -282,10 +282,15 @@ service cloud.firestore {
         }
 
         function isValidTicketCore(data) {
+          let docTypeVal = data.get('docType', 'ng');
+          let regNoVal = data.get('regNo', '');
           return data.id == ticketId &&
             data.workspaceId == workspaceId &&
+            docTypeVal in ['ng', 'fulfillment'] &&
+            regNoVal is string && regNoVal.size() <= 100 &&
             data.assyNo is string && data.assyNo.size() >= 1 && data.assyNo.size() <= 60 &&
-            data.cctNo is string && data.cctNo.size() >= 1 && data.cctNo.size() <= 60 &&
+            data.cctNo is string && data.cctNo.size() <= 60 &&
+            (docTypeVal == 'fulfillment' || data.cctNo.size() >= 1) &&
             data.wpNo is string && data.wpNo.size() <= 40 &&
             data.priority in ['critical', 'high', 'normal'] &&
             data.prodPic is string && data.prodPic.size() >= 1 && data.prodPic.size() <= 80 &&
@@ -339,8 +344,8 @@ service cloud.firestore {
             data.get('unreadForEng', false) is bool &&
             data.get('isDeleted', false) is bool &&
             isOptEpoch(data.get('deletedAtMs', null)) &&
-            secList is list && secList.size() <= 10 &&
-            secMap is map && secMap.size() <= 10 &&
+            secList is list && secList.size() <= 11 &&
+            secMap is map && secMap.size() <= 11 &&
             isOptEpoch(data.get('affectedSectionsUpdatedAtMs', null)) &&
             secBy is string && secBy.size() <= 80 &&
             data.get('adminSectionMonitoringPending', false) is bool &&
@@ -348,14 +353,14 @@ service cloud.firestore {
         }
 
         function isValidTicket(data) {
-          return data.keys().size() <= 52 &&
+          return data.keys().size() <= 56 &&
             isValidTicketCore(data) &&
             isValidTicketDetails(data) &&
             isValidTicketMeta(data);
         }
 
         function isValidTicketUpdateBase(next, prev) {
-          return next.keys().size() <= 52 &&
+          return next.keys().size() <= 56 &&
             next.id == prev.id &&
             next.workspaceId == prev.workspaceId &&
             next.createdByUid == prev.createdByUid &&
@@ -472,7 +477,7 @@ service cloud.firestore {
           let prevStates = rawPrevStates is map ? rawPrevStates : {};
           return assigned.size() > 0 &&
             next.sectionStates is map &&
-            next.sectionStates.size() <= 10 &&
+            next.sectionStates.size() <= 11 &&
             next.sectionStates.diff(prevStates).affectedKeys().hasOnly(assigned) &&
             (
               // Standard PIC ENG section update (partial close / open / pending)
@@ -744,7 +749,7 @@ service cloud.firestore {
           let keys = data.keys();
           let validSections = [
             'Part List', 'WOS', 'PPCS', 'JointDrawing', 'HousingDrawing',
-            'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin', 'JigBoard'
+            'JigDrawing', 'DrawingVisual', 'JobStationACC', 'JobStationFin', 'JigBoard', 'CheckerBoard'
           ];
           return keys.hasAll([
               'id', 'workspaceId', 'name', 'nameKey', 'userCode',
@@ -765,7 +770,7 @@ service cloud.firestore {
               !('defaultSections' in data) ||
               (
                 data.defaultSections is list &&
-                data.defaultSections.size() <= 10 &&
+                data.defaultSections.size() <= 11 &&
                 (data.defaultSections.size() == 0 || data.defaultSections.hasOnly(validSections))
               )
             ) &&

@@ -6,6 +6,9 @@ import {
   ENG_SECTION_META,
   formatDateTime,
   formatPhaseDateTime,
+  getDocTypeLabel,
+  getTicketDisplayRegNo,
+  getTicketDocType,
   getTicketSectionState,
   groupMessagesIntoRounds,
   PRIORITY_META,
@@ -222,6 +225,9 @@ export function EnderReportModal({
   if (!open || !ticket) return null;
 
   const docNo = `ENDER-${ticket.prodDept}-${ticket.assyNo.replace(/[^a-zA-Z0-9_-]/g, '')}-${ticket.id.slice(-6).toUpperCase()}`;
+  const regNo = getTicketDisplayRegNo(ticket);
+  const docType = getTicketDocType(ticket);
+  const docTypeLabel = getDocTypeLabel(docType);
   const statusLabel =
     ticket.status === 'solved'
       ? 'SOLVED'
@@ -273,7 +279,7 @@ export function EnderReportModal({
                   Engineering NG Document Report (ENDER)
                 </h2>
                 <span className="font-mono-tabular text-[0.68rem] font-bold text-[#7DD3FC]">
-                  {docNo}
+                  {regNo}
                 </span>
               </div>
               <p className="text-[0.72rem] text-[#94A3B8] truncate">
@@ -345,7 +351,7 @@ export function EnderReportModal({
                     DOC NO.
                   </div>
                   <div className="col-span-8 px-2.5 py-1.5 font-mono-tabular font-bold text-[#0B162C] break-all">
-                    {docNo}
+                    {regNo}
                   </div>
                 </div>
                 <div className="grid grid-cols-12">
@@ -393,11 +399,26 @@ export function EnderReportModal({
                   {PROD_DEPT_META[ticket.prodDept]?.fullName || ticket.prodDept}
                 </div>
                 <div className="md:col-span-2 px-2.5 py-2 font-bold text-[0.68rem] text-[#475569] bg-[#F1F5F9]">
-                  ASSY / CCT / WP
+                  ASSY / NO.CCT/NO UJUNG/POSISI / WP
                 </div>
                 <div className="md:col-span-4 px-2.5 py-2 font-mono-tabular font-bold text-[#0B162C]">
-                  {ticket.assyNo} / {ticket.cctNo}
+                  {ticket.assyNo} / {ticket.cctNo || '-'}
                   {ticket.wpNo ? ` / WP ${ticket.wpNo}` : ''}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-[#94A3B8]">
+                <div className="md:col-span-2 px-2.5 py-2 font-bold text-[0.68rem] text-[#475569] bg-[#F1F5F9]">
+                  TIPE DOKUMEN
+                </div>
+                <div className={`md:col-span-4 px-2.5 py-2 font-bold ${docType === 'fulfillment' ? 'text-[#0F766E]' : 'text-[#C2410C]'}`}>
+                  {docTypeLabel}
+                </div>
+                <div className="md:col-span-2 px-2.5 py-2 font-bold text-[0.68rem] text-[#475569] bg-[#F1F5F9]">
+                  REF. LAPORAN
+                </div>
+                <div className="md:col-span-4 px-2.5 py-2 font-mono-tabular font-semibold text-[#475569] break-all">
+                  {docNo}
                 </div>
               </div>
 

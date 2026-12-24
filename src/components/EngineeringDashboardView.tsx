@@ -1246,7 +1246,7 @@ export function EngineeringDashboardView({
                       type="text"
                       value={tableQuery}
                       onChange={(e) => setTableQuery(e.target.value)}
-                      placeholder="Cari Assy, CCT, WP, kategori, PIC, solusi..."
+                      placeholder="Cari No. Reg, Assy, No.CCT/No Ujung/Posisi, WP, kategori, PIC, solusi..."
                       aria-label="Pencarian tabel laporan NG"
                       className="w-full h-9 pl-9 pr-8 text-xs text-[#0B162C] bg-white border border-[#D8E2F0] rounded-lg placeholder:text-[#64748B] focus:outline-none focus:border-[#1D6BFF] focus:ring-2 focus:ring-[#1D6BFF]/15 transition-all"
                     />

@@ -1,6 +1,7 @@
 import {
   AdminMonitoringStatus,
   DateRangeFilter,
+  DocType,
   DraftItem,
   ENG_SECTION_IDS,
   EngSectionId,
@@ -574,8 +575,16 @@ export function matchesSmartQuery(ticket: Ticket, query: string): boolean {
 
   const queryTokens = cleanQuery.split(' ').filter(Boolean);
 
+  const displayRegNo = getTicketDisplayRegNo(ticket);
+  const rawRegSeq = displayRegNo.split('/')[0]?.trim() || '';
+  const regSeqInt = /^\d+$/.test(rawRegSeq) ? String(Number.parseInt(rawRegSeq, 10)) : '';
+
   const combinedField = normalizeText(
     [
+      displayRegNo,
+      displayRegNo.replace(/\//g, ' '),
+      ticket.regNo || '',
+      ticket.docType === 'fulfillment' ? 'document fullfillment fulfillment doc' : 'document ng',
       ticket.prodDept || '',
       ticket.assyNo,
       ticket.cctNo,
@@ -594,14 +603,26 @@ export function matchesSmartQuery(ticket: Ticket, query: string): boolean {
   );
 
   const fieldWords = combinedField.split(' ').filter(Boolean);
+  const exactRegNo = normalizeText(displayRegNo);
+  const exactStoredRegNo = normalizeText(ticket.regNo || '');
   const exactAssy = normalizeText(ticket.assyNo);
   const exactCct = normalizeText(ticket.cctNo);
   const exactWp = normalizeText(ticket.wpNo || '');
 
   return queryTokens.every((qToken) => {
+    const isNumericToken = /^\d+$/.test(qToken);
+    if (isNumericToken && regSeqInt) {
+      const qInt = String(Number.parseInt(qToken, 10));
+      if (rawRegSeq === qToken || regSeqInt === qInt) {
+        return true;
+      }
+    }
+
     if (
+      (exactRegNo && (qToken.includes('/') || qToken.length >= 2) && exactRegNo.includes(qToken)) ||
+      (exactStoredRegNo && (qToken.includes('/') || qToken.length >= 2) && exactStoredRegNo.includes(qToken)) ||
       exactAssy.includes(qToken) ||
-      exactCct.includes(qToken) ||
+      (exactCct && exactCct.includes(qToken)) ||
       (exactWp && exactWp.includes(qToken))
     ) {
       return true;
@@ -865,7 +886,246 @@ export const ENG_SECTION_META: Record<
     shortTag: 'JIG Board',
     description: 'Pembuatan, modifikasi & verifikasi fisik papan JIG Board',
   },
+  CheckerBoard: {
+    id: 'CheckerBoard',
+    label: 'Checker Board',
+    shortTag: 'Checker Bd',
+    description: 'Pemeriksaan, setting & verifikasi fisik papan Checker Board',
+  },
 };
+
+export const APP_SHORT_NAME = 'ENDOC';
+
+export const DOC_TYPE_META: Record<
+  DocType,
+  {
+    id: DocType;
+    label: string;
+    shortLabel: string;
+    description: string;
+  }
+> = {
+  ng: {
+    id: 'ng',
+    label: 'Document NG',
+    shortLabel: 'Doc NG',
+    description: 'Laporan ketidaksesuaian / NG (Assy, No.CCT/No Ujung/Posisi, dan WP wajib diisi).',
+  },
+  fulfillment: {
+    id: 'fulfillment',
+    label: 'Document Fullfillment',
+    shortLabel: 'Fullfillment',
+    description: 'Permintaan pemenuhan dokumen (No.CCT/No Ujung/Posisi dan WP bersifat opsional).',
+  },
+};
+
+export function getTicketDocType(ticket?: Pick<Ticket, 'docType'> | null): DocType {
+  return ticket?.docType === 'fulfillment' ? 'fulfillment' : 'ng';
+}
+
+export function getDocTypeLabel(docType?: DocType | null): string {
+  return docType === 'fulfillment' ? 'Document Fullfillment' : 'Document NG';
+}
+
+export const JIG_BOARD_TRIGGER_SECTIONS: readonly EngSectionId[] = [
+  'DrawingVisual',
+  'JigDrawing',
+];
+
+export function hasJigBoardTriggerSection(sections: readonly EngSectionId[] | undefined): boolean {
+  if (!sections || sections.length === 0) return false;
+  return JIG_BOARD_TRIGGER_SECTIONS.some((sec) => sections.includes(sec));
+}
+
+export function ensureJigBoardAutoSelected(sections: readonly EngSectionId[]): EngSectionId[] {
+  const unique = new Set<EngSectionId>();
+  for (const s of sections) {
+    if (isValidEngSectionId(s)) {
+      unique.add(s);
+    }
+  }
+  if (JIG_BOARD_TRIGGER_SECTIONS.some((trigger) => unique.has(trigger))) {
+    unique.add('JigBoard');
+  }
+  return ENG_SECTION_IDS.filter((id) => unique.has(id));
+}
+
+export interface JigBoardLockInfo {
+  locked: boolean;
+  triggerSections: EngSectionId[];
+  closedTriggerSections: EngSectionId[];
+  pendingTriggerSections: EngSectionId[];
+  reason: string;
+}
+
+export function getJigBoardLockInfo(
+  ticket: Pick<Ticket, 'affectedSections' | 'sectionStates'> | null | undefined
+): JigBoardLockInfo {
+  if (!ticket) {
+    return {
+      locked: false,
+      triggerSections: [],
+      closedTriggerSections: [],
+      pendingTriggerSections: [],
+      reason: '',
+    };
+  }
+  const affected = ticket.affectedSections || [];
+  const triggerSections = JIG_BOARD_TRIGGER_SECTIONS.filter((sec) => affected.includes(sec));
+  if (triggerSections.length === 0) {
+    return {
+      locked: false,
+      triggerSections: [],
+      closedTriggerSections: [],
+      pendingTriggerSections: [],
+      reason: '',
+    };
+  }
+  const closedTriggerSections = triggerSections.filter(
+    (sec) => ticket.sectionStates?.[sec]?.status === 'close'
+  );
+  const pendingTriggerSections = triggerSections.filter(
+    (sec) => ticket.sectionStates?.[sec]?.status !== 'close'
+  );
+  const locked = closedTriggerSections.length === 0;
+  const labels = triggerSections.map((sec) => ENG_SECTION_META[sec].label).join(' / ');
+  const reason = locked
+    ? `Menunggu ${labels} berstatus CLOSE terlebih dahulu sebelum Jig Board dapat dikerjakan.`
+    : '';
+  return {
+    locked,
+    triggerSections,
+    closedTriggerSections,
+    pendingTriggerSections,
+    reason,
+  };
+}
+
+export function extractProblemCategorySegment(
+  tags: string[] | undefined,
+  prodDept: ProdDept,
+  docType: DocType = 'ng'
+): string {
+  const firstTag = (tags?.[0] || '').trim();
+  if (firstTag && firstTag !== FALLBACK_TAG) {
+    const colonIdx = firstTag.indexOf(':');
+    const rawGroup = (colonIdx >= 0 ? firstTag.slice(0, colonIdx) : firstTag).trim();
+    const upper = rawGroup.toUpperCase();
+    if (upper === 'HOUSING') return 'Housing';
+    if (upper === 'ASSEMBLING') return 'Assembling';
+    if (upper === 'PREPARATION' || upper === 'PP') return 'PP';
+    if (upper === 'DRAWING VISUAL' || upper === 'DRAWINGVISUAL') return 'DrawingVisual';
+    if (upper === 'JSACC') return 'JSAcc';
+    if (upper === 'JSFIN') return 'JSFin';
+    if (upper === 'CHECKER BOARD' || upper === 'CHECKERBOARD') return 'CheckerBoard';
+    if (upper === 'JIG BOARD' || upper === 'JIGBOARD') return 'JigBoard';
+    const sanitized = rawGroup
+      .replace(/[^a-zA-Z0-9-]+/g, '')
+      .slice(0, 18);
+    if (sanitized) return sanitized;
+  }
+  if (docType === 'fulfillment') return 'Fullfillment';
+  return prodDept;
+}
+
+export function computeNextTicketSeqNo(
+  existingTickets: Array<Pick<Ticket, 'regNo' | 'reportedAtMs'>>,
+  nowMs: number = Date.now()
+): number {
+  const ref = new Date(nowMs);
+  const targetMonth = ref.getMonth();
+  const targetYear = ref.getFullYear();
+  let maxSeq = 0;
+  let sameMonthCount = 0;
+
+  for (const t of existingTickets) {
+    if (!t.reportedAtMs) continue;
+    const d = new Date(t.reportedAtMs);
+    if (d.getMonth() !== targetMonth || d.getFullYear() !== targetYear) continue;
+    sameMonthCount += 1;
+    if (t.regNo) {
+      const m = /^(\d+)\//.exec(t.regNo.trim());
+      if (m) {
+        const num = Number.parseInt(m[1], 10);
+        if (Number.isFinite(num) && num > maxSeq) {
+          maxSeq = num;
+        }
+      }
+    }
+  }
+  return Math.max(maxSeq, sameMonthCount) + 1;
+}
+
+export function formatTicketRegNo(params: {
+  seqNo: number;
+  prodDept: ProdDept;
+  tags?: string[];
+  docType?: DocType;
+  reportedAtMs?: number;
+}): string {
+  const d = new Date(params.reportedAtMs || Date.now());
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = String(d.getFullYear());
+  const seq = String(Math.max(1, Math.floor(params.seqNo))).padStart(3, '0');
+  const category = extractProblemCategorySegment(
+    params.tags,
+    params.prodDept,
+    params.docType || 'ng'
+  );
+  return `${seq}/${params.prodDept}/${APP_SHORT_NAME}/${category}/${mm}/${yyyy}`.slice(0, 100);
+}
+
+function buildNumericFallbackSeq(id: string | undefined, reportedAtMs?: number): string {
+  const digitsOnly = (id || '').replace(/\D+/g, '');
+  let num = digitsOnly ? Number.parseInt(digitsOnly.slice(-6), 10) : 0;
+  if (!Number.isFinite(num) || num <= 0) {
+    let hash = 0;
+    const src = id || String(reportedAtMs || 1);
+    for (let i = 0; i < src.length; i++) {
+      hash = (hash * 31 + src.charCodeAt(i)) % 9999;
+    }
+    num = hash + 1;
+  }
+  return String(num).padStart(3, '0');
+}
+
+export function getTicketDisplayRegNo(
+  ticket: Pick<Ticket, 'regNo' | 'id' | 'prodDept' | 'tags' | 'docType' | 'reportedAtMs'>
+): string {
+  const numericSeqFallback = buildNumericFallbackSeq(ticket.id, ticket.reportedAtMs);
+  if (ticket.regNo && ticket.regNo.trim()) {
+    const trimmed = ticket.regNo.trim();
+    if (/^\d+\//.test(trimmed)) {
+      return trimmed;
+    }
+    const slashIdx = trimmed.indexOf('/');
+    if (slashIdx > 0) {
+      return `${numericSeqFallback}${trimmed.slice(slashIdx)}`;
+    }
+  }
+  const d = new Date(ticket.reportedAtMs || Date.now());
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = String(d.getFullYear());
+  const category = extractProblemCategorySegment(
+    ticket.tags,
+    ticket.prodDept,
+    ticket.docType || 'ng'
+  );
+  return `${numericSeqFallback}/${ticket.prodDept}/${APP_SHORT_NAME}/${category}/${mm}/${yyyy}`;
+}
+
+export function formatAssyCctWpSummary(
+  ticket: Pick<Ticket, 'assyNo' | 'cctNo' | 'wpNo'>,
+  separator = ' · '
+): string {
+  const parts: string[] = [];
+  if (ticket.assyNo) parts.push(ticket.assyNo);
+  if (ticket.cctNo) parts.push(ticket.cctNo);
+  if (ticket.wpNo) {
+    parts.push(ticket.wpNo.toUpperCase().startsWith('WP') ? ticket.wpNo : `WP ${ticket.wpNo}`);
+  }
+  return parts.join(separator);
+}
 
 export function isValidEngSectionId(value: unknown): value is EngSectionId {
   return typeof value === 'string' && (ENG_SECTION_IDS as readonly string[]).includes(value);
@@ -891,7 +1151,7 @@ export function normalizePicUserSections(
   if (result.length === 0 && fallbackSingle) {
     add(fallbackSingle);
   }
-  return result.slice(0, 10);
+  return result.slice(0, 11);
 }
 
 export function getPicUserSections(
@@ -1112,7 +1372,7 @@ export function getRoleDisplayLabel(role: Role): string {
 }
 
 const SECTION_PARENTHETICAL_RE =
-  /\s*\((?:pic\b|mp\b|section\b|sec\b|eng\b|wos\b|ppcs\b|part\s*list\b|joint\s*drawing\b|housing\s*drawing\b|jig\s*drawing\b|jig\s*board\b|drawing\s*visual\b|job\s*station)[^)]*\)/gi;
+  /\s*\((?:pic\b|mp\b|section\b|sec\b|eng\b|wos\b|ppcs\b|part\s*list\b|joint\s*drawing\b|housing\s*drawing\b|jig\s*drawing\b|jig\s*board\b|checker\s*board\b|drawing\s*visual\b|job\s*station)[^)]*\)/gi;
 
 const LEADING_ROLE_PREFIX_RE = /^(?:pic|mp)\s*[:.-]?\s+(?=[a-z0-9])/i;
 

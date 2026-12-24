@@ -36,12 +36,17 @@ import {
   ToastType,
 } from '../types/ngflow';
 import {
+  DOC_TYPE_META,
   ENG_SECTION_META,
   evaluateSectionPicAssignment,
   extractCanonicalPicEngNames,
+  formatAssyCctWpSummary,
   formatDateTime,
   formatPhaseDateTime,
+  getJigBoardLockInfo,
   getPicUserSections,
+  getTicketDisplayRegNo,
+  getTicketDocType,
   getTicketSectionState,
   matchesSmartQuery,
   PRIORITY_META,
@@ -100,6 +105,7 @@ const SECTION_BLADE_TITLE: Record<EngSectionId, string> = {
   JobStationACC: 'JOB STATION ACC',
   JobStationFin: 'JOB STATION FIN',
   JigBoard: 'JIG BOARD',
+  CheckerBoard: 'CHECKER BOARD',
 };
 
 export function PicEngPortal({
@@ -204,7 +210,7 @@ export function PicEngPortal({
     },
   ];
 
-  // Live module counts across the 9 sections strictly filtered by Admin ENG's affectedSections
+  // Live module counts across the 10 sections strictly filtered by Admin ENG's affectedSections
   const moduleStats = useMemo(() => {
     const map = new Map<
       EngSectionId,
@@ -320,6 +326,10 @@ export function PicEngPortal({
     const assign = evaluateSectionPicAssignment(st, loggedInPicUser);
     const isIgnored = assign.isIgnoredForCurrentPic;
     const isAssignedToMe = assign.isAssignedToMe;
+    const jigBoardLock = selectedSection === 'JigBoard' ? getJigBoardLockInfo(ticket) : null;
+    const isDepLocked = Boolean(jigBoardLock?.locked);
+    const docType = getTicketDocType(ticket);
+    const regNo = getTicketDisplayRegNo(ticket);
 
     return (
       <article
@@ -334,8 +344,8 @@ export function PicEngPortal({
           }
         }}
         className={`rounded-lg border p-3.5 space-y-2 cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D6BFF] ${
-          isIgnored
-            ? 'border-[#CBD5E1] bg-[#F8FAFD] opacity-80 hover:opacity-100 hover:border-[#94A3B8]'
+          isIgnored || isDepLocked
+            ? 'border-[#CBD5E1] bg-[#F8FAFD] opacity-85 hover:opacity-100 hover:border-[#94A3B8]'
             : 'border-[#D8E2F0] bg-white hover:border-[#1D6BFF]/60 hover:shadow-xs'
         }`}
       >
@@ -344,14 +354,14 @@ export function PicEngPortal({
             <span className="font-mono-tabular text-[0.62rem] font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded leading-none shrink-0">
               {ticket.prodDept}
             </span>
-            <span className="font-mono-tabular font-bold text-[#0B162C] truncate">
-              {ticket.assyNo} · {ticket.cctNo}
-            </span>
-            {ticket.wpNo && (
-              <span className="font-mono-tabular text-[#64748B] shrink-0">
-                · {ticket.wpNo.toUpperCase().startsWith('WP') ? ticket.wpNo : `WP ${ticket.wpNo}`}
+            {docType === 'fulfillment' && (
+              <span className="text-[0.62rem] font-extrabold text-[#0F766E] bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded leading-none shrink-0">
+                {DOC_TYPE_META.fulfillment.shortLabel}
               </span>
             )}
+            <span className="font-mono-tabular font-bold text-[#0B162C] truncate">
+              {formatAssyCctWpSummary(ticket)}
+            </span>
           </div>
           <span
             title={formatDateTime(st.closedAtMs || st.updatedAtMs || ticket.reportedAtMs)}
@@ -361,9 +371,20 @@ export function PicEngPortal({
           </span>
         </div>
 
+        <div className="font-mono-tabular text-[0.66rem] font-semibold text-[#64748B] truncate">
+          {regNo}
+        </div>
+
         <p className="text-[0.8125rem] font-semibold text-[#0B162C] leading-snug line-clamp-2 break-words">
           {title}
         </p>
+
+        {isDepLocked && jigBoardLock && (
+          <div className="flex items-start gap-1.5 text-[0.7rem] font-bold text-[#B45309] bg-amber-50 border border-amber-200/80 rounded-md px-2 py-1.5">
+            <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span className="leading-snug">{jigBoardLock.reason}</span>
+          </div>
+        )}
 
         {assign.hasSpecificPic && (
           <div className="flex items-center gap-1.5 text-[0.7rem] font-bold flex-wrap">
@@ -570,7 +591,7 @@ export function PicEngPortal({
             </div>
           </div>
         ) : !selectedSection ? (
-          /* SECTION UPRIGHT ELONGATED HEXAGON SELECTOR (SCOPED FOR ASSIGNED PIC USERS, ALL 9 FOR LINTAS SECTION) */
+          /* SECTION UPRIGHT ELONGATED HEXAGON SELECTOR (SCOPED FOR ASSIGNED PIC USERS, ALL 10 FOR LINTAS SECTION) */
           <div className="flex-1 w-full flex flex-col items-center justify-center pt-6 sm:pt-8 pb-4">
             <div className="w-full flex flex-col items-center">
               <div className="text-center space-y-1.5 mb-8 sm:mb-10 lg:mb-12">
@@ -596,7 +617,7 @@ export function PicEngPortal({
                   className={
                     isCompactBladeDeck
                       ? 'section-blade-deck w-full flex items-center justify-center flex-wrap sm:flex-nowrap gap-4 sm:gap-5 px-4 sm:px-8 pt-8 pb-16'
-                      : 'section-blade-deck w-full min-w-[960px] flex items-center justify-center gap-2 sm:gap-2.5 lg:gap-2.5 px-4 sm:px-8 lg:px-10 pt-8 pb-16'
+                      : 'section-blade-deck w-full min-w-[1040px] flex items-center justify-center gap-1.5 sm:gap-2 lg:gap-2.5 px-4 sm:px-6 lg:px-8 pt-8 pb-16'
                   }
                 >
                   {availableSectionIds.map((secId, idx) => {
@@ -740,7 +761,7 @@ export function PicEngPortal({
               <GeneralSearchBar
                 value={searchQuery}
                 onChange={setSearchQuery}
-                placeholder={`Cari umum di ${ENG_SECTION_META[selectedSection].label}: No Assy, CCT, WP, Dept (PP/HA/VCFP/Proto/HE-DOM), PIC, atau isi masalah...`}
+                placeholder={`Cari umum di ${ENG_SECTION_META[selectedSection].label}: No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, Dept (PP/HA/VCFP/Proto/HE-DOM), PIC, atau isi masalah...`}
                 ariaLabel={`Pencarian umum ${ENG_SECTION_META[selectedSection].label}`}
                 accent="blue"
                 resultHint={
@@ -826,17 +847,28 @@ export function PicEngPortal({
                       const assign = evaluateSectionPicAssignment(st, loggedInPicUser);
                       const isIgnored = assign.isIgnoredForCurrentPic;
                       const isAssignedToMe = assign.isAssignedToMe;
+                      const jigBoardLock =
+                        selectedSection === 'JigBoard' ? getJigBoardLockInfo(ticket) : null;
+                      const isDepLocked = Boolean(jigBoardLock?.locked);
+                      const docType = getTicketDocType(ticket);
+                      const regNo = getTicketDisplayRegNo(ticket);
 
                       const realStatusLabel =
                         st.status === 'close' ? 'Close' : st.status === 'pending' ? 'Pending' : 'Open';
-                      const statusLabel = isIgnored ? 'Ignored' : realStatusLabel;
+                      const statusLabel = isIgnored
+                        ? 'Ignored'
+                        : isDepLocked
+                          ? 'Menunggu'
+                          : realStatusLabel;
                       const statusTone = isIgnored
                         ? 'text-[#64748B]'
-                        : st.status === 'close'
-                          ? 'text-[#059669]'
-                          : st.status === 'pending'
-                            ? 'text-[#D97706]'
-                            : 'text-[#EA580C]';
+                        : isDepLocked
+                          ? 'text-[#B45309]'
+                          : st.status === 'close'
+                            ? 'text-[#059669]'
+                            : st.status === 'pending'
+                              ? 'text-[#D97706]'
+                              : 'text-[#EA580C]';
 
                       return (
                         <button
@@ -844,30 +876,45 @@ export function PicEngPortal({
                           type="button"
                           onClick={() => onSelectTaskTicketId(ticket.id)}
                           className={`w-full text-left px-4 sm:px-5 py-4 transition-colors cursor-pointer grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-center ${
-                            isIgnored
-                              ? 'bg-[#F8FAFD]/80 opacity-80 hover:opacity-100 hover:bg-[#EEF3FA]/70'
+                            isIgnored || isDepLocked
+                              ? 'bg-[#F8FAFD]/80 opacity-85 hover:opacity-100 hover:bg-[#EEF3FA]/70'
                               : 'hover:bg-[#F4F8FF]'
                           }`}
                         >
                           <div className="md:col-span-3 min-w-0">
-                            <div className="flex items-center gap-1.5 min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                               <span className="font-mono-tabular text-[0.62rem] font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded leading-none shrink-0">
                                 {ticket.prodDept}
                               </span>
+                              {docType === 'fulfillment' && (
+                                <span className="text-[0.62rem] font-extrabold text-[#0F766E] bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded leading-none shrink-0">
+                                  {DOC_TYPE_META.fulfillment.shortLabel}
+                                </span>
+                              )}
                               <span className="font-mono-tabular text-xs font-bold text-[#0B162C] truncate">
                                 {ticket.assyNo}
                               </span>
                             </div>
-                            <div className="font-mono-tabular text-[0.7rem] text-[#64748B] truncate mt-0.5">
-                              {ticket.cctNo}
-                              {ticket.wpNo ? ` · ${ticket.wpNo}` : ''}
+                            <div className="font-mono-tabular text-[0.68rem] font-semibold text-[#1D6BFF]/85 truncate mt-0.5">
+                              {regNo}
                             </div>
+                            {(ticket.cctNo || ticket.wpNo) && (
+                              <div className="font-mono-tabular text-[0.7rem] text-[#64748B] truncate">
+                                {[ticket.cctNo, ticket.wpNo].filter(Boolean).join(' · ')}
+                              </div>
+                            )}
                           </div>
 
                           <div className="md:col-span-5 min-w-0 space-y-0.5">
                             <p className="text-[0.84rem] font-semibold text-[#0B162C] truncate">
                               {title}
                             </p>
+                            {isDepLocked && jigBoardLock && (
+                              <p className="text-[0.72rem] font-semibold text-[#B45309] inline-flex items-center gap-1">
+                                <Lock className="w-3 h-3 shrink-0" />
+                                <span>{jigBoardLock.reason}</span>
+                              </p>
+                            )}
                             <div className="flex items-center gap-1.5 text-xs text-[#64748B] flex-wrap">
                               <span className={`font-semibold ${pMeta.textClass}`}>
                                 {pMeta.shortLabel}
@@ -909,11 +956,17 @@ export function PicEngPortal({
                               title={
                                 isIgnored
                                   ? `Status aktual di ${assign.assignedPicName}: ${realStatusLabel}`
-                                  : undefined
+                                  : isDepLocked && jigBoardLock
+                                    ? jigBoardLock.reason
+                                    : undefined
                               }
                               className={`text-xs font-bold inline-flex items-center gap-1 ${statusTone}`}
                             >
-                              {isIgnored && <EyeOff className="w-3.5 h-3.5 shrink-0" />}
+                              {isIgnored ? (
+                                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                              ) : isDepLocked ? (
+                                <Lock className="w-3.5 h-3.5 shrink-0" />
+                              ) : null}
                               <span>{statusLabel}</span>
                             </span>
                             {isIgnored && (

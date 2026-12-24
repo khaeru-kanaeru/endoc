@@ -12,7 +12,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Role, Ticket } from '../types/ngflow';
-import { formatAgingDuration, formatDateTime, PRIORITY_META } from '../utils/ngflow';
+import {
+  DOC_TYPE_META,
+  formatAgingDuration,
+  formatDateTime,
+  getTicketDisplayRegNo,
+  getTicketDocType,
+  PRIORITY_META,
+} from '../utils/ngflow';
 import { KebabMenu, KebabMenuGroup } from './KebabMenu';
 import { TicketStatusMarker } from './TicketStatusMarker';
 
@@ -100,8 +107,10 @@ export function QueueEntryList({
       {tickets.length > 0 && (
         <div className="hidden md:grid md:grid-cols-[28px_minmax(170px,1.4fr)_minmax(115px,0.9fr)_minmax(80px,0.6fr)_minmax(175px,1.2fr)_minmax(140px,1fr)_136px] gap-3 items-center px-4 py-2 bg-slate-50/90 border-b border-slate-200 text-xs font-semibold text-slate-500">
           <span className="sr-only">Toggle</span>
-          <span>Assy No</span>
-          <span>CCT</span>
+          <span>Assy No / No. Reg</span>
+          <span className="truncate" title="No.CCT/No Ujung/Posisi">
+            No.CCT/No Ujung/Posisi
+          </span>
           <span>WP</span>
           <span>Waktu</span>
           <span>From</span>
@@ -234,23 +243,37 @@ export function QueueEntryList({
                       </button>
 
                       {/* Mobile-only inline Assy/CCT/WP */}
-                      <div className="flex md:hidden items-center flex-wrap gap-x-1.5 gap-y-0.5 min-w-0 font-mono-tabular">
-                        <span
-                          className={`w-2 h-2 rounded-[2px] shrink-0 ${
-                            isNeedInfo ? 'bg-amber-500' : 'bg-orange-500'
-                          }`}
-                        />
-                        <span className="text-sm font-bold text-slate-900">{ticket.assyNo}</span>
-                        <span className="text-slate-300">/</span>
-                        <span className="text-xs font-semibold text-slate-700">{ticket.cctNo}</span>
-                        {ticket.wpNo && (
-                          <>
-                            <span className="text-slate-300">/</span>
-                            <span className="text-xs font-semibold text-blue-700">
-                              WP {ticket.wpNo}
+                      <div className="flex md:hidden flex-col gap-0.5 min-w-0 font-mono-tabular">
+                        <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5">
+                          <span
+                            className={`w-2 h-2 rounded-[2px] shrink-0 ${
+                              isNeedInfo ? 'bg-amber-500' : 'bg-orange-500'
+                            }`}
+                          />
+                          <span className="text-sm font-bold text-slate-900">{ticket.assyNo}</span>
+                          {ticket.cctNo && (
+                            <>
+                              <span className="text-slate-300">/</span>
+                              <span className="text-xs font-semibold text-slate-700">{ticket.cctNo}</span>
+                            </>
+                          )}
+                          {ticket.wpNo && (
+                            <>
+                              <span className="text-slate-300">/</span>
+                              <span className="text-xs font-semibold text-blue-700">
+                                WP {ticket.wpNo}
+                              </span>
+                            </>
+                          )}
+                          {getTicketDocType(ticket) === 'fulfillment' && (
+                            <span className="text-[0.62rem] font-extrabold text-teal-800 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded leading-none">
+                              {DOC_TYPE_META.fulfillment.shortLabel}
                             </span>
-                          </>
-                        )}
+                          )}
+                        </div>
+                        <span className="text-[0.65rem] font-semibold text-slate-500 truncate">
+                          {getTicketDisplayRegNo(ticket)}
+                        </span>
                       </div>
                     </div>
 
@@ -274,7 +297,7 @@ export function QueueEntryList({
                     </div>
                   </div>
 
-                  {/* Desktop Col 2: Status Color Square + Assy No */}
+                  {/* Desktop Col 2: Status Color Square + Assy No + Reg No */}
                   <div className="hidden md:flex items-center gap-2.5 min-w-0">
                     <span
                       className={`w-2.5 h-2.5 rounded-[3px] shrink-0 ${
@@ -282,14 +305,29 @@ export function QueueEntryList({
                       }`}
                       title={isNeedInfo ? 'Belum Solved · Perlu Info' : 'Belum Solved'}
                     />
-                    <span className="font-mono-tabular text-sm font-bold text-slate-900 truncate">
-                      {ticket.assyNo}
-                    </span>
+                    <div className="min-w-0 flex flex-col">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono-tabular text-sm font-bold text-slate-900 truncate">
+                          {ticket.assyNo}
+                        </span>
+                        {getTicketDocType(ticket) === 'fulfillment' && (
+                          <span className="font-mono-tabular text-[0.6rem] font-extrabold text-teal-800 bg-teal-50 border border-teal-200 px-1 py-0.5 rounded leading-none shrink-0">
+                            {DOC_TYPE_META.fulfillment.shortLabel}
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        title="No. Registrasi / Dokumen"
+                        className="font-mono-tabular text-[0.64rem] font-medium text-slate-500 truncate"
+                      >
+                        {getTicketDisplayRegNo(ticket)}
+                      </span>
+                    </div>
                   </div>
 
-                  {/* Desktop Col 3: CCT */}
+                  {/* Desktop Col 3: No.CCT/No Ujung/Posisi */}
                   <div className="hidden md:block font-mono-tabular text-xs font-semibold text-slate-700 truncate">
-                    {ticket.cctNo}
+                    {ticket.cctNo || <span className="text-slate-300">—</span>}
                   </div>
 
                   {/* Desktop Col 4: WP */}

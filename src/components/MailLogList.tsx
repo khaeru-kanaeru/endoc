@@ -15,7 +15,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Role, Ticket } from '../types/ngflow';
-import { formatAgingDuration, formatDateTime, PRIORITY_META } from '../utils/ngflow';
+import {
+  DOC_TYPE_META,
+  formatAgingDuration,
+  formatDateTime,
+  getTicketDisplayRegNo,
+  getTicketDocType,
+  PRIORITY_META,
+} from '../utils/ngflow';
 import { KebabMenu, KebabMenuGroup } from './KebabMenu';
 import { MailProgressStepper } from './MailProgressStepper';
 import { TicketStatusMarker } from './TicketStatusMarker';
@@ -132,7 +139,7 @@ export function MailLogList({
         <div className="hidden lg:grid lg:grid-cols-[28px_minmax(150px,1fr)_minmax(240px,1.7fr)_165px_minmax(145px,0.9fr)_110px] gap-3 items-center px-4 py-2 bg-slate-50/50 border-b border-slate-200 text-xs font-semibold text-slate-500">
           <span className="sr-only">Toggle</span>
           <span>{partyColumnLabel}</span>
-          <span>Assy · CCT · WP</span>
+          <span>No. Reg · Assy · No.CCT/No Ujung/Posisi · WP</span>
           <span>Progress</span>
           <span>Waktu</span>
           <span className="text-right">Aksi</span>
@@ -360,8 +367,22 @@ export function MailLogList({
                     </span>
                   </div>
 
-                  {/* Col 3: Subject (Assy · CCT · WP) + Meta Icons */}
-                  <div className="pl-7 lg:pl-0 flex items-center flex-wrap gap-x-1.5 gap-y-0.5 min-w-0">
+                  {/* Col 3: Subject (RegNo · Assy · No.CCT/No Ujung/Posisi · WP) + Meta Icons */}
+                  <div className="pl-7 lg:pl-0 flex flex-col gap-0.5 min-w-0">
+                    <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 min-w-0">
+                      <span
+                        title="No. Registrasi / Dokumen"
+                        className="font-mono-tabular text-[0.64rem] font-bold text-slate-500 bg-white/80 border border-slate-200 px-1.5 py-0.5 rounded leading-none"
+                      >
+                        {getTicketDisplayRegNo(ticket)}
+                      </span>
+                      {getTicketDocType(ticket) === 'fulfillment' && (
+                        <span className="font-mono-tabular text-[0.62rem] font-extrabold text-teal-800 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded leading-none">
+                          {DOC_TYPE_META.fulfillment.shortLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 min-w-0">
                     <span
                       className={`font-mono-tabular text-sm ${
                         isUnread ? 'font-extrabold text-slate-950' : 'font-semibold text-slate-600'
@@ -369,14 +390,18 @@ export function MailLogList({
                     >
                       {ticket.assyNo}
                     </span>
-                    <span className="text-slate-300">·</span>
-                    <span
-                      className={`font-mono-tabular text-xs ${
-                        isUnread ? 'font-bold text-slate-800' : 'font-normal text-slate-500'
-                      }`}
-                    >
-                      {ticket.cctNo}
-                    </span>
+                    {ticket.cctNo && (
+                      <>
+                        <span className="text-slate-300">·</span>
+                        <span
+                          className={`font-mono-tabular text-xs ${
+                            isUnread ? 'font-bold text-slate-800' : 'font-normal text-slate-500'
+                          }`}
+                        >
+                          {ticket.cctNo}
+                        </span>
+                      </>
+                    )}
                     {ticket.wpNo && (
                       <>
                         <span className="text-slate-300">·</span>
@@ -406,6 +431,7 @@ export function MailLogList({
                     {(ticket.hasProdPhoto || ticket.hasEngPhoto) && (
                       <ImageIcon className="w-3.5 h-3.5 text-slate-400 ml-0.5 shrink-0" />
                     )}
+                    </div>
                   </div>
 
                   {/* Col 4: 4-Dot GoFood/Package Progress Tracker */}

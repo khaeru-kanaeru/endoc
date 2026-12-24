@@ -26,6 +26,7 @@ import {
   AuditActorRole,
   BackupTicketRecord,
   CredentialSession,
+  DocType,
   EngSectionId,
   PicEngUser,
   ProdDept,
@@ -58,15 +59,19 @@ import {
   DEFAULT_PROD_PROTO_CODE,
   DEFAULT_PROD_VCFP_CODE,
   DEFAULT_WORKSPACE_ID,
+  ensureJigBoardAutoSelected,
   extractTagsFromText,
   FALLBACK_TAG,
   formatCanonicalMpName,
+  formatTicketRegNo,
   generateEntityId,
   generateFourDigitUserCode,
   generateSixDigitPin,
   generateWorkspaceId,
   getEngSectionLabel,
+  getJigBoardLockInfo,
   getSectionTaskStatusLabel,
+  getTicketDocType,
   groupMessagesIntoRounds,
   isValidEngSectionId,
   isValidProdDept,
@@ -446,7 +451,7 @@ async function recreateTicketAsPendingKeepingSubcollections(
 
   const nextSections = (
     overrides?.affectedSections ?? currentTicket.affectedSections ?? []
-  ).slice(0, 10);
+  ).slice(0, 11);
   const nextStates = sanitizeSectionStatesMap(
     nextSections,
     overrides?.sectionStates ?? currentTicket.sectionStates,
@@ -461,13 +466,20 @@ async function recreateTicketAsPendingKeepingSubcollections(
   const nextRawText = (overrides?.rawText ?? currentTicket.rawText).trim().slice(0, 2000) || '-';
   const nextProdPic = currentTicket.prodPic.trim().slice(0, 80) || 'Customer';
   const nextReportedAtMs = currentTicket.reportedAtMs || Date.now();
+  const nextDocType: DocType = getTicketDocType(currentTicket);
+  const nextRegNo = (currentTicket.regNo || '').trim().slice(0, 100);
 
   await setDoc(ticketRef, {
     id: currentTicket.id,
     workspaceId,
+    docType: nextDocType,
+    regNo: nextRegNo,
     prodDept: isValidProdDept(currentTicket.prodDept) ? currentTicket.prodDept : 'HA',
     assyNo: currentTicket.assyNo.slice(0, 60) || '-',
-    cctNo: currentTicket.cctNo.slice(0, 60) || '-',
+    cctNo:
+      nextDocType === 'fulfillment'
+        ? currentTicket.cctNo.slice(0, 60)
+        : currentTicket.cctNo.slice(0, 60) || '-',
     wpNo: currentTicket.wpNo.slice(0, 40),
     priority: overrides?.priority ?? currentTicket.priority,
     prodPic: nextProdPic,
@@ -595,7 +607,7 @@ function mapTicketDoc(data: DocumentData): Ticket {
       : null;
 
   const affectedSections: EngSectionId[] = Array.isArray(data.affectedSections)
-    ? Array.from(new Set(data.affectedSections.filter(isValidEngSectionId))).slice(0, 10)
+    ? Array.from(new Set(data.affectedSections.filter(isValidEngSectionId))).slice(0, 11)
     : [];
 
   const affectedSectionsUpdatedAtMs =
@@ -647,6 +659,8 @@ function mapTicketDoc(data: DocumentData): Ticket {
   return {
     id: String(data.id || ''),
     workspaceId: String(data.workspaceId || ''),
+    docType: data.docType === 'fulfillment' ? 'fulfillment' : 'ng',
+    regNo: typeof data.regNo === 'string' ? data.regNo : '',
     prodDept: isValidProdDept(data.prodDept) ? data.prodDept : 'HA',
     assyNo: String(data.assyNo || ''),
     cctNo: String(data.cctNo || ''),
@@ -2107,6 +2121,9 @@ export async function createTicketInFirestore(
   sessionId: string,
   actorCode: string,
   payload: {
+    docType?: DocType;
+    regNo?: string;
+    reportedAtMs?: number;
     prodDept: ProdDept;
     assyNo: string;
     cctNo: string;
@@ -2117,11 +2134,13 @@ export async function createTicketInFirestore(
     tags: string[];
     prodPhotoDataUrl: string | null;
   }
-): Promise<{ ticketId: string; prodPhotoId: string }> {
+): Promise<{ ticketId: string; prodPhotoId: string; regNo: string }> {
   const ticketId = generateEntityId('NG');
   const messageId = generateEntityId('MSG');
   const ticketPath = `workspaces/${workspaceId}/tickets/${ticketId}`;
-  const now = Date.now();
+  const now = typeof payload.reportedAtMs === 'number' && payload.reportedAtMs > 0
+    ? payload.reportedAtMs
+    : Date.now();
 
   let prodPhotoId = '';
   if (payload.prodPhotoDataUrl) {
@@ -2135,22 +2154,38 @@ export async function createTicketInFirestore(
     );
   }
 
+  const cleanDocType: DocType = payload.docType === 'fulfillment' ? 'fulfillment' : 'ng';
   const cleanDept: ProdDept = isValidProdDept(payload.prodDept) ? payload.prodDept : 'HA';
   const cleanTags =
     payload.tags.length > 0
       ? payload.tags.slice(0, 10).map((t) => t.trim().slice(0, 60)).filter(Boolean)
       : [FALLBACK_TAG];
   const cleanAssy = payload.assyNo.trim().slice(0, 60) || '-';
-  const cleanCct = payload.cctNo.trim().slice(0, 60) || '-';
+  const cleanCct =
+    cleanDocType === 'fulfillment'
+      ? payload.cctNo.trim().slice(0, 60)
+      : payload.cctNo.trim().slice(0, 60) || '-';
   const cleanWp = payload.wpNo.trim().slice(0, 40);
   const cleanRaw = payload.rawText.trim().slice(0, 2000) || '-';
   const cleanProdPic = payload.prodPic.trim().slice(0, 80) || 'Customer';
+  const cleanRegNo = (
+    payload.regNo?.trim() ||
+    formatTicketRegNo({
+      seqNo: 1,
+      prodDept: cleanDept,
+      tags: cleanTags,
+      docType: cleanDocType,
+      reportedAtMs: now,
+    })
+  ).slice(0, 100);
 
   const commitCreateBatch = async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId), {
       id: ticketId,
       workspaceId,
+      docType: cleanDocType,
+      regNo: cleanRegNo,
       prodDept: cleanDept,
       assyNo: cleanAssy,
       cctNo: cleanCct,
@@ -2231,11 +2266,11 @@ export async function createTicketInFirestore(
       action: 'ticket_created',
       actorRole: 'produksi',
       actorName: cleanProdPic,
-      summary: `Laporan NG dibuat untuk Assy ${cleanAssy} / CCT ${cleanCct}`,
+      summary: `${cleanDocType === 'fulfillment' ? 'Document Fullfillment' : 'Document NG'} dibuat (${cleanRegNo}) untuk Assy ${cleanAssy}${cleanCct ? ` / ${cleanCct}` : ''}`,
       detail: `Dept ${cleanDept} · Prioritas ${payload.priority.toUpperCase()} · Kategori: ${cleanTags.join(', ')}`,
       occurredAtMs: now,
     });
-    return { ticketId, prodPhotoId };
+    return { ticketId, prodPhotoId, regNo: cleanRegNo };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, ticketPath);
   }
@@ -2797,9 +2832,9 @@ export async function assignTicketAffectedSectionsInFirestore(
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
   const ticketRef = doc(db, 'workspaces', workspaceId, 'tickets', ticket.id);
   const now = Date.now();
-  const dedupedSections: EngSectionId[] = Array.from(
-    new Set(selectedSections.filter(isValidEngSectionId))
-  ).slice(0, 10);
+  const dedupedSections: EngSectionId[] = ensureJigBoardAutoSelected(
+    selectedSections.filter(isValidEngSectionId)
+  ).slice(0, 11);
 
   const nextSectionStates = sanitizeSectionStatesMap(
     dedupedSections,
@@ -3090,6 +3125,12 @@ export async function updatePicSectionTaskInFirestore(
 }> {
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
   const ticketRef = doc(db, 'workspaces', workspaceId, 'tickets', ticket.id);
+  if (sectionId === 'JigBoard') {
+    const lockInfo = getJigBoardLockInfo(ticket);
+    if (lockInfo.locked) {
+      throw new Error(lockInfo.reason);
+    }
+  }
   const prevState = ticket.sectionStates?.[sectionId] || createEmptySectionState(ticket.reportedAtMs);
   const now = Date.now();
 
@@ -3377,13 +3418,20 @@ export async function restoreDeletedTicketInFirestore(
   const targetStatus = ticket.status;
   const cleanTags = ticket.tags.length > 0 ? ticket.tags.slice(0, 10) : [FALLBACK_TAG];
 
+  const restoreDocType: DocType = getTicketDocType(ticket);
+  const restoreSections = (ticket.affectedSections || []).slice(0, 11);
   try {
     await setDoc(ticketRef, {
       id: ticket.id,
       workspaceId,
+      docType: restoreDocType,
+      regNo: (ticket.regNo || '').trim().slice(0, 100),
       prodDept: isValidProdDept(ticket.prodDept) ? ticket.prodDept : 'HA',
       assyNo: ticket.assyNo.slice(0, 60),
-      cctNo: ticket.cctNo.slice(0, 60),
+      cctNo:
+        restoreDocType === 'fulfillment'
+          ? ticket.cctNo.slice(0, 60)
+          : ticket.cctNo.slice(0, 60) || '-',
       wpNo: ticket.wpNo.slice(0, 40),
       priority: ticket.priority,
       prodPic: ticket.prodPic.slice(0, 80),
@@ -3416,9 +3464,9 @@ export async function restoreDeletedTicketInFirestore(
       unreadForEng: targetStatus === 'pending' ? ticket.unreadForEng : true,
       isDeleted: false,
       deletedAtMs: null,
-      affectedSections: (ticket.affectedSections || []).slice(0, 10),
+      affectedSections: restoreSections,
       sectionStates: sanitizeSectionStatesMap(
-        (ticket.affectedSections || []).slice(0, 10),
+        restoreSections,
         ticket.sectionStates,
         ticket.affectedSectionsUpdatedAtMs || ticket.reportedAtMs || Date.now()
       ),
@@ -3798,7 +3846,8 @@ export async function loadSampleTicketsInFirestore(
     // Commit ticket creation in 'pending' state + initial report message first,
     // then transition 'need_info' / 'solved' tickets via authorized updates so every
     // rule invariant holds across strict create guards.
-    for (const seed of seeds) {
+    for (let seedIdx = 0; seedIdx < seeds.length; seedIdx++) {
+      const seed = seeds[seedIdx];
       const ticketId = generateEntityId('NG');
       const ticketRef = doc(db, 'workspaces', workspaceId, 'tickets', ticketId);
       lastTicketPath = `workspaces/${workspaceId}/tickets/${ticketId}`;
@@ -3837,7 +3886,14 @@ export async function loadSampleTicketsInFirestore(
           ? validatedAtMs + 10 * 60 * 1000
           : null;
       const isPendingSeed = seed.status === 'pending';
-      const assignedSections = (seed.affectedSections || []).slice(0, 10);
+      const assignedSections = ensureJigBoardAutoSelected(seed.affectedSections || []).slice(0, 11);
+      const sampleRegNo = formatTicketRegNo({
+        seqNo: seedIdx + 1,
+        prodDept: seed.prodDept,
+        tags: seed.tags,
+        docType: 'ng',
+        reportedAtMs,
+      });
       const affectedSectionsUpdatedAtMs =
         assignedSections.length > 0 ? reportedAtMs + 8 * 60 * 1000 : null;
       const sectionStates: Partial<Record<EngSectionId, SectionTaskState>> = {};
@@ -3866,6 +3922,8 @@ export async function loadSampleTicketsInFirestore(
       createBatch.set(ticketRef, {
         id: ticketId,
         workspaceId,
+        docType: 'ng',
+        regNo: sampleRegNo,
         prodDept: seed.prodDept,
         assyNo: seed.assyNo,
         cctNo: seed.cctNo,
@@ -4098,12 +4156,15 @@ export async function importBackupTicketsToFirestore(
     // fallback to actorCode
   }
 
+  let seqCounter = 0;
   for (const item of records.slice(0, 100)) {
+    const docType: DocType = item.docType === 'fulfillment' ? 'fulfillment' : 'ng';
     const assyNo = String(item.assyNo || '').trim().slice(0, 60);
     const cctNo = String(item.cctNo || '').trim().slice(0, 60);
     const prodPic = String(item.prodPic || '').trim().slice(0, 80);
     const rawText = String(item.rawText || '').trim().slice(0, 2000);
-    if (!assyNo || !cctNo || !prodPic || !rawText) continue;
+    if (!assyNo || (docType !== 'fulfillment' && !cctNo) || !prodPic || !rawText) continue;
+    seqCounter += 1;
 
     const ticketId = sanitizeId(item.id, 'NG');
     let prodPhotoId = '';
@@ -4187,8 +4248,18 @@ export async function importBackupTicketsToFirestore(
     );
     const lastMessageAtMs = validatedAtMs || reportedAtMs;
     const importedSections: EngSectionId[] = Array.isArray(item.affectedSections)
-      ? Array.from(new Set(item.affectedSections.filter(isValidEngSectionId))).slice(0, 10)
+      ? ensureJigBoardAutoSelected(item.affectedSections.filter(isValidEngSectionId)).slice(0, 11)
       : [];
+    const importedRegNo = (
+      (typeof item.regNo === 'string' && item.regNo.trim()) ||
+      formatTicketRegNo({
+        seqNo: seqCounter,
+        prodDept: cleanDept,
+        tags,
+        docType,
+        reportedAtMs,
+      })
+    ).slice(0, 100);
     const importedSectionStates: Partial<Record<EngSectionId, SectionTaskState>> = {};
     for (const sec of importedSections) {
       const rawSec = item.sectionStates?.[sec];
@@ -4212,7 +4283,9 @@ export async function importBackupTicketsToFirestore(
       await setDoc(ticketRef, {
         id: ticketId,
         workspaceId,
-        prodDept: isValidProdDept(item.prodDept) ? item.prodDept : 'HA',
+        docType,
+        regNo: importedRegNo,
+        prodDept: cleanDept,
         assyNo,
         cctNo,
         wpNo: String(item.wpNo || '').trim().slice(0, 40),
@@ -4382,11 +4455,22 @@ export async function searchHistoryTicketsInFirestore(
   let fetchedPool: Ticket[] = [];
   let queryMode: 'targeted' | 'scoped' = 'scoped';
 
-  // 1. Try selective server-side equality queries first when search is an Assy/CCT code, tag, or priority
+  // 1. Try selective server-side equality queries first when search is a Reg No, Assy, or CCT code
   const isSingleCodeToken = Boolean(trimmed) && !/\s/.test(trimmed) && trimmed.length >= 3;
   if (isSingleCodeToken) {
     const upperToken = trimmed.toUpperCase();
-    const [assyMatches, cctMatches] = await Promise.all([
+    const isRegNoQuery = trimmed.includes('/');
+    const [regMatches, assyMatches, cctMatches] = await Promise.all([
+      isRegNoQuery
+        ? runSafeQuery(
+            query(
+              ticketsRef,
+              where('workspaceId', '==', workspaceId),
+              where('regNo', '==', trimmed),
+              limit(20)
+            )
+          )
+        : Promise.resolve(null),
       runSafeQuery(
         query(
           ticketsRef,
@@ -4406,6 +4490,7 @@ export async function searchHistoryTicketsInFirestore(
     ]);
 
     const mergedExact = new Map<string, Ticket>();
+    (regMatches || []).forEach((t) => mergedExact.set(t.id, t));
     (assyMatches || []).forEach((t) => mergedExact.set(t.id, t));
     (cctMatches || []).forEach((t) => mergedExact.set(t.id, t));
     if (mergedExact.size > 0) {

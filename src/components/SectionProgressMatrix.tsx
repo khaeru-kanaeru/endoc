@@ -24,6 +24,7 @@ export const SECTION_GRID_SHORT_LABEL: Record<EngSectionId, string> = {
   JobStationACC: 'JSA',
   JobStationFin: 'JSF',
   JigBoard: 'JIG BOARD',
+  CheckerBoard: 'CHKR BD',
 };
 
 export interface SectionMatrixCellData {
@@ -68,11 +69,11 @@ export function SectionProgressMatrix({
 }: SectionProgressMatrixProps) {
   return (
     <div
-      className={`mon-grid-strip grid grid-cols-9 ${
-        compact ? 'gap-[3px] px-1.5 py-0.5 min-w-0' : 'gap-1.5 px-2.5 py-1 min-w-[500px]'
+      className={`mon-grid-strip grid grid-cols-10 ${
+        compact ? 'gap-[3px] px-1.5 py-0.5 min-w-0' : 'gap-1.5 px-2.5 py-1 min-w-[540px]'
       } w-full`}
       role="group"
-      aria-label="Matriks Status 9 Section ENG"
+      aria-label="Matriks Status 10 Section ENG"
     >
       {ENG_SECTION_IDS.map((secId) => {
         const cell = cellsBySection[secId];

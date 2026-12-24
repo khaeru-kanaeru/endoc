@@ -6,8 +6,11 @@ import {
 } from '../services/firestoreService';
 import { ProdDept, Role, Ticket, TicketPriority } from '../types/ngflow';
 import {
+  DOC_TYPE_META,
   FALLBACK_TAG,
   formatPhaseDateTime,
+  getTicketDisplayRegNo,
+  getTicketDocType,
   PRIORITY_META,
   summarizeComplaintTitle,
 } from '../utils/ngflow';
@@ -95,7 +98,7 @@ export function HistorySearchModal({
       Boolean(qText.trim()) || priority !== 'all' || tag !== 'ALL';
 
     if (!hasCriteria) {
-      setErrorMsg('Masukkan kata kunci (No. Assy, CCT, WP, isi) atau pilih filter terlebih dahulu.');
+      setErrorMsg('Masukkan kata kunci (No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, isi) atau pilih filter terlebih dahulu.');
       inputRef.current?.focus();
       return;
     }
@@ -221,7 +224,7 @@ export function HistorySearchModal({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari No. Assy, CCT, WP, PIC, atau kata kunci solusi..."
+                placeholder="Cari No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, PIC, atau kata kunci solusi..."
                 className={`w-full pl-9 pr-28 py-2 text-xs font-medium border border-slate-300 rounded-xl bg-white text-slate-900 focus:outline-none ${accentFocus}`}
               />
               <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[0.62rem] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-md absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
@@ -349,7 +352,7 @@ export function HistorySearchModal({
               </p>
               <p className="text-xs text-slate-500 leading-relaxed">
                 Sistem hanya mengambil data dari server sesuai kata kunci atau filter yang Anda cari
-                (No. Assy, No. CCT, WP, kategori, atau isi solusi). Tekan{' '}
+                (No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, kategori, atau isi solusi). Tekan{' '}
                 <strong className="text-slate-700">Enter</strong> atau tombol{' '}
                 <strong className="text-slate-700">Cari History</strong> untuk mulai mencari.
               </p>
@@ -379,7 +382,7 @@ export function HistorySearchModal({
                 </div>
               ) : (
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Coba ubah kata kunci No. Assy/CCT, pilih kategori lain, atau periksa ejaan.
+                  Coba ubah kata kunci No. Reg/Assy/No.CCT/No Ujung/Posisi, pilih kategori lain, atau periksa ejaan.
                 </p>
               )}
             </div>
@@ -417,8 +420,20 @@ export function HistorySearchModal({
                   >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap text-xs">
+                        <span
+                          title="No. Registrasi / Dokumen"
+                          className="font-mono-tabular text-[0.65rem] font-bold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded leading-none"
+                        >
+                          {getTicketDisplayRegNo(ticket)}
+                        </span>
+                        {getTicketDocType(ticket) === 'fulfillment' && (
+                          <span className="font-mono-tabular text-[0.62rem] font-extrabold text-teal-800 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded leading-none">
+                            {DOC_TYPE_META.fulfillment.shortLabel}
+                          </span>
+                        )}
                         <span className="font-mono-tabular font-extrabold text-slate-900">
-                          {ticket.assyNo} · {ticket.cctNo}
+                          {ticket.assyNo}
+                          {ticket.cctNo ? ` · ${ticket.cctNo}` : ''}
                         </span>
                         {ticket.wpNo && (
                           <span className="font-mono-tabular text-slate-500">

@@ -4,15 +4,17 @@ import {
   ArrowLeft,
   Camera,
   ExternalLink,
+  FileCheck2,
   FileEdit,
   Paperclip,
   Save,
   Send,
   Trash2,
 } from 'lucide-react';
-import { DraftItem, ProdDept, Ticket, TicketPriority, ToastType } from '../types/ngflow';
+import { DocType, DraftItem, ProdDept, Ticket, TicketPriority, ToastType } from '../types/ngflow';
 import {
   compressImageFile,
+  DOC_TYPE_META,
   extractTagsFromText,
   FALLBACK_TAG,
   findDuplicateTickets,
@@ -33,6 +35,7 @@ export interface InlineComposePanelHandle {
 
 interface InlineComposePanelProps {
   prodDept: ProdDept;
+  defaultDocType?: DocType;
   activeDraft: DraftItem | null;
   draftsCount: number;
   existingTickets: Ticket[];
@@ -47,6 +50,7 @@ interface InlineComposePanelProps {
   onSaveDraft: (
     draftPayload: {
       id?: string;
+      docType?: DocType;
       assyNo: string;
       cctNo: string;
       wpNo: string;
@@ -62,6 +66,7 @@ interface InlineComposePanelProps {
   onInspectDuplicate: (ticketId: string) => void;
   onSubmitTicket: (
     payload: {
+      docType?: DocType;
       assyNo: string;
       cctNo: string;
       wpNo: string;
@@ -82,6 +87,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
   function InlineComposePanel(
     {
       prodDept,
+      defaultDocType = 'ng',
       activeDraft,
       draftsCount,
       existingTickets,
@@ -101,6 +107,9 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     },
     ref
   ) {
+    const [docType, setDocType] = useState<DocType>(
+      activeDraft?.docType === 'fulfillment' ? 'fulfillment' : defaultDocType
+    );
     const [assyNo, setAssyNo] = useState(activeDraft?.assyNo || '');
     const [cctNo, setCctNo] = useState(activeDraft?.cctNo || '');
     const [wpNo, setWpNo] = useState(activeDraft?.wpNo || '');
@@ -126,6 +135,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
+      setDocType(activeDraft?.docType === 'fulfillment' ? 'fulfillment' : defaultDocType);
       setAssyNo(activeDraft?.assyNo || '');
       setCctNo(activeDraft?.cctNo || '');
       setWpNo(activeDraft?.wpNo || '');
@@ -141,7 +151,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
         assyInputRef.current?.focus();
       }, 40);
       return () => window.clearTimeout(timer);
-    }, [activeDraft]);
+    }, [activeDraft, defaultDocType]);
 
     useEffect(() => {
       if (!activeDraft?.prodPic && defaultProdPic) {
@@ -204,10 +214,13 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       setDuplicateConfirmed(false);
     }, [assyNo, cctNo, openMatchesKey]);
 
+    const isFulfillment = docType === 'fulfillment';
+
     // Detect if user has entered or modified even a small amount of data
     const hasUnsavedInput = useMemo(() => {
       if (activeDraft) {
         return (
+          docType !== (activeDraft.docType === 'fulfillment' ? 'fulfillment' : 'ng') ||
           assyNo.trim() !== (activeDraft.assyNo || '').trim() ||
           cctNo.trim() !== (activeDraft.cctNo || '').trim() ||
           wpNo.trim() !== (activeDraft.wpNo || '').trim() ||
@@ -232,6 +245,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       );
     }, [
       activeDraft,
+      docType,
       assyNo,
       cctNo,
       wpNo,
@@ -246,6 +260,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     const buildDraftPayload = useCallback(
       () => ({
         id: activeDraft?.id,
+        docType,
         assyNo: assyNo.trim().slice(0, 60),
         cctNo: cctNo.trim().slice(0, 60),
         wpNo: wpNo.trim().slice(0, 40),
@@ -255,7 +270,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
         tags: computedTags,
         prodPhotoDataUrl: prodPhoto,
       }),
-      [activeDraft?.id, assyNo, cctNo, wpNo, priority, prodPic, rawText, computedTags, prodPhoto]
+      [activeDraft?.id, docType, assyNo, cctNo, wpNo, priority, prodPic, rawText, computedTags, prodPhoto]
     );
 
     const requestClose = useCallback(
@@ -331,17 +346,24 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       const cleanPic = prodPic.trim();
       const cleanText = rawText.trim();
 
-      if (!cleanAssy || !cleanCct || !cleanWp) {
-        onShowToast('No. Assy, No. CCT, dan WP wajib diisi.', 'warning');
+      if (!cleanAssy) {
+        onShowToast('No. Assy wajib diisi.', 'warning');
+        return;
+      }
+      if (!isFulfillment && (!cleanCct || !cleanWp)) {
+        onShowToast('No.CCT/No Ujung/Posisi dan WP wajib diisi untuk Document NG.', 'warning');
         return;
       }
       if (!cleanPic || !cleanText) {
-        onShowToast('PIC Pelapor dan Isi Pesan NG wajib diisi.', 'warning');
+        onShowToast(
+          `PIC Pelapor dan ${isFulfillment ? 'Detail Permintaan Fullfillment' : 'Isi Pesan NG'} wajib diisi.`,
+          'warning'
+        );
         return;
       }
       if (openMatches.length > 0 && !duplicateConfirmed) {
         onShowToast(
-          'Centang konfirmasi duplikat terlebih dahulu atau buka thread aktif Assy & CCT yang sama.',
+          'Centang konfirmasi duplikat terlebih dahulu atau buka thread aktif Assy & No.CCT/No Ujung/Posisi yang sama.',
           'warning'
         );
         return;
@@ -349,6 +371,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
 
       await onSubmitTicket(
         {
+          docType,
           assyNo: cleanAssy.slice(0, 60),
           cctNo: cleanCct.slice(0, 60),
           wpNo: cleanWp.slice(0, 40),
@@ -365,7 +388,13 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     return (
       <div className="h-full flex flex-col bg-white relative">
         {/* Colored Customer Composer Header */}
-        <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] text-white border-b border-[#C2410C]/30 flex items-center justify-between gap-3 flex-wrap shrink-0">
+        <div
+          className={`px-4 sm:px-5 py-3.5 text-white border-b flex items-center justify-between gap-3 flex-wrap shrink-0 transition-colors ${
+            isFulfillment
+              ? 'bg-gradient-to-r from-[#0F766E] via-[#0D9488] to-[#14B8A6] border-[#0F766E]/30'
+              : 'bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] border-[#C2410C]/30'
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -385,13 +414,14 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
               </kbd>
             </button>
             <span className="font-display text-base sm:text-xl font-extrabold text-white">
-              {activeDraft ? 'Lanjutkan Draf' : 'Report NG Document Baru'}
+              {activeDraft
+                ? `Lanjutkan Draf · ${DOC_TYPE_META[docType].shortLabel}`
+                : isFulfillment
+                  ? 'Input Document Fullfillment'
+                  : 'Input Document NG Baru'}
             </span>
             <span className="font-mono-tabular text-xs font-extrabold text-white bg-white/18 border border-white/25 px-2 py-0.5 rounded-md">
               Dept {deptMeta.code}
-            </span>
-            <span className="text-xs font-medium text-orange-100/95 hidden md:inline">
-              · Assy, CCT, dan WP wajib diisi
             </span>
           </div>
 
@@ -407,6 +437,49 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           </div>
         </div>
 
+        {/* Document Type Switcher (Document NG vs Document Fullfillment) */}
+        <div className="px-5 py-2.5 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-3 flex-wrap shrink-0">
+          <div
+            className="inline-flex items-center p-0.5 bg-white border border-[#D8E2F0] rounded-lg gap-0.5"
+            role="tablist"
+            aria-label="Pilih Jenis Dokumen Customer"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isFulfillment}
+              onClick={() => setDocType('ng')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                !isFulfillment
+                  ? 'bg-[#EA580C] text-white shadow-xs'
+                  : 'text-[#3B4B68] hover:bg-[#EEF3FA] hover:text-[#0B162C]'
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>Document NG</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isFulfillment}
+              onClick={() => setDocType('fulfillment')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                isFulfillment
+                  ? 'bg-[#0D9488] text-white shadow-xs'
+                  : 'text-[#3B4B68] hover:bg-[#EEF3FA] hover:text-[#0B162C]'
+              }`}
+            >
+              <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Document Fullfillment</span>
+            </button>
+          </div>
+          <span className="text-[11.5px] font-medium text-[#475569]">
+            {isFulfillment
+              ? 'No.CCT/No Ujung/Posisi dan WP bersifat opsional (tidak wajib diisi).'
+              : 'No. Assy, No.CCT/No Ujung/Posisi, dan WP wajib diisi.'}
+          </span>
+        </div>
+
         {/* Scrollable Email Composer Body */}
         <form
           onSubmit={handleSubmit}
@@ -414,17 +487,17 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           className="flex-1 overflow-y-auto p-5 space-y-4 flex flex-col bg-white"
         >
           {/* Mandatory Subject Codes: ASSY, CCT, WP */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label htmlFor="inlineAssyNo" className="text-xs font-bold text-slate-900">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.45fr_0.9fr] gap-3 items-end">
+            <div className="min-w-0 flex flex-col justify-end">
+              <div className="flex items-center justify-between gap-2 mb-1 min-h-[20px] whitespace-nowrap">
+                <label htmlFor="inlineAssyNo" className="text-xs font-bold text-slate-900 whitespace-nowrap truncate">
                   No. Assy <span className="text-red-600">*</span>
                 </label>
-                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
-                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400 shrink-0 whitespace-nowrap">
+                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none whitespace-nowrap">
                     Enter ↵
                   </kbd>
-                  <span>Lanjut</span>
+                  <span className="hidden xl:inline">Lanjut</span>
                 </span>
               </div>
               <HistoryFilterInput
@@ -440,16 +513,29 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
               />
             </div>
 
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label htmlFor="inlineCctNo" className="text-xs font-bold text-slate-900">
-                  No. CCT <span className="text-red-600">*</span>
+            <div className="min-w-0 flex flex-col justify-end">
+              <div className="flex items-center justify-between gap-2 mb-1 min-h-[20px] whitespace-nowrap">
+                <label
+                  htmlFor="inlineCctNo"
+                  className="text-xs font-bold text-slate-900 whitespace-nowrap truncate"
+                  title={
+                    isFulfillment
+                      ? 'No.CCT/No Ujung/Posisi (Opsional)'
+                      : 'No.CCT/No Ujung/Posisi (Wajib)'
+                  }
+                >
+                  No.CCT/No Ujung/Posisi{' '}
+                  {isFulfillment ? (
+                    <span className="text-[11px] font-medium text-slate-400">(Opsional)</span>
+                  ) : (
+                    <span className="text-red-600">*</span>
+                  )}
                 </label>
-                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
-                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400 shrink-0 whitespace-nowrap">
+                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none whitespace-nowrap">
                     Enter ↵
                   </kbd>
-                  <span>Lanjut</span>
+                  <span className="hidden xl:inline">Lanjut</span>
                 </span>
               </div>
               <HistoryFilterInput
@@ -459,22 +545,27 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                 onChange={setCctNo}
                 options={cctHistory}
                 maxLength={60}
-                required
+                required={!isFulfillment}
                 mono
                 onAfterSelect={() => wpInputRef.current?.focus()}
               />
             </div>
 
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label htmlFor="inlineWpNo" className="text-xs font-bold text-slate-900">
-                  WP <span className="text-red-600">*</span>
+            <div className="min-w-0 flex flex-col justify-end">
+              <div className="flex items-center justify-between gap-2 mb-1 min-h-[20px] whitespace-nowrap">
+                <label htmlFor="inlineWpNo" className="text-xs font-bold text-slate-900 whitespace-nowrap truncate">
+                  WP{' '}
+                  {isFulfillment ? (
+                    <span className="text-[11px] font-medium text-slate-400">(Opsional)</span>
+                  ) : (
+                    <span className="text-red-600">*</span>
+                  )}
                 </label>
-                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
-                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
+                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400 shrink-0 whitespace-nowrap">
+                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none whitespace-nowrap">
                     Enter ↵
                   </kbd>
-                  <span>Lanjut</span>
+                  <span className="hidden xl:inline">Lanjut</span>
                 </span>
               </div>
               <HistoryFilterInput
@@ -484,7 +575,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                 onChange={setWpNo}
                 options={wpHistory}
                 maxLength={40}
-                required
+                required={!isFulfillment}
                 mono
                 onAfterSelect={() => prodPicInputRef.current?.focus()}
               />
@@ -633,7 +724,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
             <div>
               <div className="flex items-center justify-between gap-2 mb-1">
                 <label htmlFor="inlineTagSelect" className="text-xs font-bold text-slate-900">
-                  Kategori NG ({deptMeta.code})
+                  {isFulfillment ? 'Kategori Dokumen' : 'Kategori NG'} ({deptMeta.code})
                 </label>
                 <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
                   <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
@@ -707,7 +798,8 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           <div className="flex-1 flex flex-col min-h-[150px]">
             <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
               <label htmlFor="inlineRawText" className="text-xs font-bold text-slate-900">
-                Isi Pesan / Keluhan NG <span className="text-red-600">*</span>
+                {isFulfillment ? 'Isi Pesan / Permintaan Fullfillment' : 'Isi Pesan / Keluhan NG'}{' '}
+                <span className="text-red-600">*</span>
               </label>
               <div className="flex items-center gap-3">
                 <span className="text-[0.72rem] font-semibold text-slate-500 truncate max-w-[260px]">
@@ -835,10 +927,20 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-4 py-2 text-xs font-bold text-white bg-[#EA580C] rounded-lg hover:bg-[#C2410C] disabled:opacity-60 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shadow-xs"
+                className={`px-4 py-2 text-xs font-bold text-white rounded-lg disabled:opacity-60 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shadow-xs ${
+                  isFulfillment
+                    ? 'bg-[#0D9488] hover:bg-[#0F766E]'
+                    : 'bg-[#EA580C] hover:bg-[#C2410C]'
+                }`}
               >
                 <Send className="w-4 h-4" />
-                <span>{submitting ? 'Mengirim...' : 'Kirim Pesan NG'}</span>
+                <span>
+                  {submitting
+                    ? 'Mengirim...'
+                    : isFulfillment
+                      ? 'Kirim Document Fullfillment'
+                      : 'Kirim Document NG'}
+                </span>
               </button>
             </div>
           </div>
@@ -878,7 +980,8 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                 <div className="px-5 py-3 bg-slate-50 border-b border-slate-100 text-xs space-y-1">
                   {(assyNo.trim() || cctNo.trim() || wpNo.trim()) && (
                     <div className="font-mono-tabular font-bold text-slate-800">
-                      {assyNo.trim() || '(Assy kosong)'} · {cctNo.trim() || '(CCT kosong)'}
+                      {DOC_TYPE_META[docType].shortLabel} · {assyNo.trim() || '(Assy kosong)'}
+                      {cctNo.trim() ? ` · ${cctNo.trim()}` : ''}
                       {wpNo.trim() ? ` · WP ${wpNo.trim()}` : ''}
                     </div>
                   )}

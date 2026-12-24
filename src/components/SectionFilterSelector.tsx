@@ -24,8 +24,10 @@ import {
 import {
   computeAdminMonitoringStatus,
   ENG_SECTION_META,
+  ensureJigBoardAutoSelected,
   formatPhaseDateTime,
   getPicUserSections,
+  hasJigBoardTriggerSection,
   normalizeMpNameKey,
 } from '../utils/ngflow';
 
@@ -463,6 +465,7 @@ export function SectionFilterSelector({
       JobStationACC: [],
       JobStationFin: [],
       JigBoard: [],
+      CheckerBoard: [],
     };
     for (const u of activePicUsers) {
       const sections = getPicUserSections(u);
@@ -506,13 +509,19 @@ export function SectionFilterSelector({
     ).length;
   }, [ticket.affectedSections, ticket.sectionStates]);
 
+  const jigBoardAutoLocked = hasJigBoardTriggerSection(selected);
+
   const toggleSection = (sectionId: EngSectionId) => {
     if (submitting) return;
-    setSelected((prev) =>
-      prev.includes(sectionId)
+    setSelected((prev) => {
+      if (sectionId === 'JigBoard' && prev.includes('JigBoard') && hasJigBoardTriggerSection(prev)) {
+        return prev;
+      }
+      const next = prev.includes(sectionId)
         ? prev.filter((item) => item !== sectionId)
-        : [...prev, sectionId]
-    );
+        : [...prev, sectionId];
+      return ensureJigBoardAutoSelected(next);
+    });
   };
 
   const handleSelectSectionPic = (sectionId: EngSectionId, matchedUser: PicEngUser | null) => {
@@ -529,13 +538,15 @@ export function SectionFilterSelector({
         picName: matchedUser.name,
       },
     }));
-    setSelected((prev) => (prev.includes(sectionId) ? prev : [...prev, sectionId]));
+    setSelected((prev) =>
+      ensureJigBoardAutoSelected(prev.includes(sectionId) ? prev : [...prev, sectionId])
+    );
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || !isDirty) return;
-    const orderedSelection = ENG_SECTION_IDS.filter((id) => selected.includes(id));
+    const orderedSelection = ensureJigBoardAutoSelected(selected);
     const cleanPic = adminPic.trim() || 'Admin ENG';
     const nextAssignments: SectionPicAssignmentMap = {};
     for (const secId of orderedSelection) {
@@ -606,15 +617,13 @@ export function SectionFilterSelector({
             disabled={submitting}
             onClick={() =>
               setSelected((prev) =>
-                Array.from(
-                  new Set<EngSectionId>([
-                    ...prev,
-                    'JointDrawing',
-                    'HousingDrawing',
-                    'JigDrawing',
-                    'DrawingVisual',
-                  ])
-                )
+                ensureJigBoardAutoSelected([
+                  ...prev,
+                  'JointDrawing',
+                  'HousingDrawing',
+                  'JigDrawing',
+                  'DrawingVisual',
+                ])
               )
             }
             className="px-2 py-1 text-[0.7rem] font-semibold text-[#334155] bg-[#F8FAFD] hover:bg-[#EFF6FF] hover:text-[#1D6BFF] border border-[#D8E2F0] rounded-md cursor-pointer whitespace-nowrap transition-colors disabled:opacity-50"
@@ -681,6 +690,7 @@ export function SectionFilterSelector({
               {ENG_SECTION_IDS.map((secId, index) => {
                 const meta = ENG_SECTION_META[secId];
                 const isChecked = selected.includes(secId);
+                const isJigBoardLockedOn = secId === 'JigBoard' && jigBoardAutoLocked;
                 const wasSaved = savedSet.has(secId);
                 const savedState = wasSaved ? ticket.sectionStates?.[secId] : undefined;
                 const currentAssigned = picAssignments[secId] || null;
@@ -753,6 +763,11 @@ export function SectionFilterSelector({
                         <div className="text-[0.68rem] text-[#64748B] leading-tight mt-0.5">
                           {meta.shortTag} · {sectionPics.length} PIC
                         </div>
+                        {isJigBoardLockedOn && (
+                          <div className="text-[0.65rem] font-bold text-[#1D6BFF] leading-snug mt-1">
+                            Otomatis dipilih selama Drawing Visual / Jig Drawing aktif
+                          </div>
+                        )}
                       </div>
                     </td>
 
@@ -886,12 +901,19 @@ export function SectionFilterSelector({
                         role="checkbox"
                         aria-checked={isChecked}
                         aria-label={`Pilih section ${meta.label}`}
-                        disabled={submitting}
+                        disabled={submitting || isJigBoardLockedOn}
+                        title={
+                          isJigBoardLockedOn
+                            ? 'Otomatis terpilih selama Drawing Visual atau Jig Drawing dipilih'
+                            : undefined
+                        }
                         onClick={(ev) => {
                           ev.stopPropagation();
                           toggleSection(secId);
                         }}
-                        className={`mx-auto w-5 h-5 rounded-md border-2 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 ${
+                        className={`mx-auto w-5 h-5 rounded-md border-2 flex items-center justify-center transition-colors disabled:opacity-65 ${
+                          isJigBoardLockedOn ? 'cursor-not-allowed' : 'cursor-pointer'
+                        } ${
                           isChecked
                             ? 'bg-[#1D6BFF] border-[#1D6BFF] text-white shadow-2xs'
                             : 'bg-white border-[#94A3B8] hover:border-[#1D6BFF]'

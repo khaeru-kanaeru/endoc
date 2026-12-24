@@ -951,8 +951,8 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
               onChange={onGlobalQueryChange}
               placeholder={
                 prodDeptFilter === 'all'
-                  ? 'Cari umum di semua departemen: No Assy, CCT, WP, PIC, kategori NG, atau isi pesan...'
-                  : `Cari umum di Dept ${prodDeptFilter}: No Assy, CCT, WP, PIC, kategori NG, atau isi pesan...`
+                  ? 'Cari umum di semua departemen: No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, PIC, kategori NG, atau isi pesan...'
+                  : `Cari umum di Dept ${prodDeptFilter}: No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, PIC, kategori NG, atau isi pesan...`
               }
               ariaLabel="Pencarian umum Admin Engineering"
               shortcutHint="/"

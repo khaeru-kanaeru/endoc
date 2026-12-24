@@ -2,8 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, CheckCircle2, Clock, Paperclip, Search, X } from 'lucide-react';
 import { Role, Ticket } from '../types/ngflow';
 import {
+  DOC_TYPE_META,
   FALLBACK_TAG,
+  formatAssyCctWpSummary,
   formatPhaseDateTime,
+  getTicketDisplayRegNo,
+  getTicketDocType,
   matchesSmartQuery,
   PRIORITY_META,
 } from '../utils/ngflow';
@@ -117,7 +121,7 @@ export function GlobalSearchModal({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari nama terminal, No. Assy, CCT, WP, keluhan, atau kata kunci solusi lama..."
+              placeholder="Cari No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, keluhan, atau kata kunci solusi lama..."
               className={`w-full pl-10 pr-10 py-2.5 text-sm border border-[#CBD8EC] rounded-xl bg-white text-slate-900 focus:outline-none transition-colors ${accentFocus}`}
             />
             {query && (
@@ -188,12 +192,22 @@ export function GlobalSearchModal({
                   }}
                   className="w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors cursor-pointer space-y-1.5"
                 >
-                  {/* Row 1: Assy · CCT · WP + Status + Date */}
+                  {/* Row 1: RegNo · Assy · No.CCT/No Ujung/Posisi · WP + Status + Date */}
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      <span
+                        title="No. Registrasi / Dokumen"
+                        className="font-mono-tabular text-[0.65rem] font-bold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded leading-none"
+                      >
+                        {getTicketDisplayRegNo(ticket)}
+                      </span>
+                      {getTicketDocType(ticket) === 'fulfillment' && (
+                        <span className="font-mono-tabular text-[0.62rem] font-extrabold text-teal-800 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded leading-none">
+                          {DOC_TYPE_META.fulfillment.shortLabel}
+                        </span>
+                      )}
                       <span className="font-mono-tabular text-xs font-extrabold text-slate-900">
-                        {ticket.assyNo} · {ticket.cctNo}
-                        {ticket.wpNo ? ` · WP ${ticket.wpNo}` : ''}
+                        {formatAssyCctWpSummary(ticket)}
                       </span>
                       <TicketStatusMarker status={ticket.status} />
                       <MessageDeliveryBadge ticket={ticket} role={role} variant="compact" />

@@ -25,12 +25,17 @@ import {
 } from '../types/ngflow';
 import {
   compressImageFile,
+  DOC_TYPE_META,
   ENG_SECTION_META,
   evaluateSectionPicAssignment,
+  formatAssyCctWpSummary,
   formatCanonicalMpName,
   formatDateTime,
   formatPhaseDateTime,
+  getJigBoardLockInfo,
   getPicUserSections,
+  getTicketDisplayRegNo,
+  getTicketDocType,
   getTicketSectionState,
   normalizeMpNameKey,
   PRIORITY_META,
@@ -122,7 +127,13 @@ export function PicSectionTaskModal({
     return evaluateSectionPicAssignment(getTicketSectionState(ticket, sectionId), loggedInPicUser);
   }, [ticket, sectionId, loggedInPicUser]);
 
+  const jigBoardLock = useMemo(() => {
+    if (!ticket || sectionId !== 'JigBoard') return null;
+    return getJigBoardLockInfo(ticket);
+  }, [ticket, sectionId]);
+  const isJigBoardDependencyLocked = Boolean(jigBoardLock?.locked);
   const isIgnoredLocked = modalAssignmentEval.isIgnoredForCurrentPic;
+  const isTaskActionLocked = isIgnoredLocked || isJigBoardDependencyLocked;
   const isAssignedSpecificallyToMe = modalAssignmentEval.isAssignedToMe;
 
   const hasHydratedPicUserRef = useRef(false);
@@ -313,9 +324,9 @@ export function PicSectionTaskModal({
     };
   }, [open, closeConfirmOpen, submitting]);
 
-  // Ctrl+V paste support for evidence photo (disabled when ignored/locked)
+  // Ctrl+V paste support for evidence photo (disabled when ignored or dependency-locked)
   useEffect(() => {
-    if (!open || isIgnoredLocked) return;
+    if (!open || isTaskActionLocked) return;
     const handlePaste = async (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -342,7 +353,7 @@ export function PicSectionTaskModal({
     };
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [open, isIgnoredLocked, onShowToast]);
+  }, [open, isTaskActionLocked, onShowToast]);
 
   if (!open || !ticket || !sectionId) return null;
 
@@ -509,7 +520,7 @@ export function PicSectionTaskModal({
   };
 
   const submitWithStatus = async (targetStatus: 'pending' | 'close') => {
-    if (submitting || isIgnoredLocked) return;
+    if (submitting || isTaskActionLocked) return;
     const validated = validateAndPreparePayload(targetStatus);
     if (!validated) {
       setCloseConfirmOpen(false);
@@ -539,7 +550,7 @@ export function PicSectionTaskModal({
   };
 
   const requestCloseConfirmation = () => {
-    if (submitting || isIgnoredLocked) return;
+    if (submitting || isTaskActionLocked) return;
     const validated = validateAndPreparePayload('close');
     if (!validated) return;
     setPicDropdownOpen(false);
@@ -548,7 +559,7 @@ export function PicSectionTaskModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isIgnoredLocked) return;
+    if (isTaskActionLocked) return;
     if (closeConfirmOpen) {
       void submitWithStatus('close');
       return;
@@ -557,7 +568,7 @@ export function PicSectionTaskModal({
   };
 
   const handlePendingButtonClick = () => {
-    if (submitting || isIgnoredLocked) return;
+    if (submitting || isTaskActionLocked) return;
     if (!pendingMode) {
       setPendingMode(true);
       window.requestAnimationFrame(() => pendingReasonInputRef.current?.focus());
@@ -601,11 +612,20 @@ export function PicSectionTaskModal({
               <span className="font-mono-tabular text-[0.68rem] font-extrabold text-[#E0F2FE] bg-white/12 border border-white/20 px-1.5 py-0.5 rounded leading-none">
                 Dept {ticket.prodDept}
               </span>
+              {getTicketDocType(ticket) === 'fulfillment' && (
+                <span className="px-2 py-0.5 text-[0.66rem] font-extrabold uppercase tracking-wider rounded-md bg-teal-500/35 border border-teal-200/45 text-teal-50">
+                  {DOC_TYPE_META.fulfillment.shortLabel}
+                </span>
+              )}
               <span className="font-mono-tabular text-sm sm:text-base font-extrabold text-white">
-                {ticket.assyNo} · {ticket.cctNo}
-                {ticket.wpNo ? ` · ${ticket.wpNo}` : ''}
+                {formatAssyCctWpSummary(ticket)}
               </span>
-              {isIgnoredLocked ? (
+              {isJigBoardDependencyLocked ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.68rem] font-extrabold uppercase tracking-wide border bg-amber-400/25 border-amber-200/50 text-amber-100">
+                  <Lock className="w-3 h-3" />
+                  <span>Menunggu Drawing Close</span>
+                </span>
+              ) : isIgnoredLocked ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.68rem] font-extrabold uppercase tracking-wide border bg-slate-500/35 border-slate-200/40 text-slate-100">
                   <EyeOff className="w-3 h-3" />
                   <span>Ignored · Khusus {modalAssignmentEval.assignedPicName}</span>
@@ -674,14 +694,32 @@ export function PicSectionTaskModal({
                   </span>
                 </div>
                 <div className="p-3.5 rounded-xl bg-white border border-slate-200/90 space-y-2.5">
-                  <div className="grid grid-cols-3 gap-2 pb-2.5 border-b border-slate-100 text-xs">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 text-xs flex-wrap">
+                    <span className="font-mono-tabular text-[0.72rem] font-bold text-[#1D6BFF]">
+                      {getTicketDisplayRegNo(ticket)}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[0.65rem] font-extrabold uppercase tracking-wide border ${
+                        getTicketDocType(ticket) === 'fulfillment'
+                          ? 'bg-teal-50 text-[#0F766E] border-teal-200'
+                          : 'bg-orange-50 text-[#C2410C] border-orange-200'
+                      }`}
+                    >
+                      {DOC_TYPE_META[getTicketDocType(ticket)].label}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pb-2.5 border-b border-slate-100 text-xs">
                     <div>
                       <div className="text-[0.65rem] font-semibold text-slate-400 uppercase">No. Assy</div>
                       <div className="font-mono-tabular font-extrabold text-slate-900">{ticket.assyNo}</div>
                     </div>
                     <div>
-                      <div className="text-[0.65rem] font-semibold text-slate-400 uppercase">No. CCT</div>
-                      <div className="font-mono-tabular font-extrabold text-slate-900">{ticket.cctNo}</div>
+                      <div className="text-[0.65rem] font-semibold text-slate-400 uppercase">
+                        No.CCT/No Ujung/Posisi
+                      </div>
+                      <div className="font-mono-tabular font-extrabold text-slate-900">
+                        {ticket.cctNo || '-'}
+                      </div>
                     </div>
                     <div>
                       <div className="text-[0.65rem] font-semibold text-slate-400 uppercase">WP</div>
@@ -690,7 +728,11 @@ export function PicSectionTaskModal({
                   </div>
 
                   <div className="space-y-1">
-                    <div className="text-[0.7rem] font-bold text-slate-500">Masalah Document NG:</div>
+                    <div className="text-[0.7rem] font-bold text-slate-500">
+                      {getTicketDocType(ticket) === 'fulfillment'
+                        ? 'Permintaan Document Fullfillment:'
+                        : 'Masalah Document NG:'}
+                    </div>
                     <p className="text-sm text-slate-900 whitespace-pre-wrap leading-relaxed break-words">
                       {ticket.rawText}
                     </p>
@@ -746,8 +788,67 @@ export function PicSectionTaskModal({
               )}
             </div>
 
-            {/* RIGHT: IGNORED READ-ONLY LOCK OR EDITABLE WORKFLOW */}
-            {isIgnoredLocked ? (
+            {/* RIGHT: JIG BOARD DEPENDENCY LOCK, IGNORED READ-ONLY LOCK, OR EDITABLE WORKFLOW */}
+            {isJigBoardDependencyLocked && jigBoardLock ? (
+              <div className="p-4 sm:p-5 space-y-4 bg-white flex flex-col">
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#92400E]">
+                    <Lock className="w-4 h-4 text-[#D97706] shrink-0" />
+                    <span>Antrean Jig Board Terkunci Sementara</span>
+                  </div>
+                  <p className="text-xs text-[#92400E]/95 leading-relaxed">
+                    {jigBoardLock.reason} Antrean sudah ditampilkan sejak difilter oleh Admin ENG
+                    agar tim Jig Board dapat memantau kesiapan lebih awal.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#F8FAFD] border border-[#D8E2F0] space-y-2.5 text-xs">
+                  <div className="text-[0.7rem] font-extrabold uppercase tracking-wider text-[#64748B]">
+                    Status Section Prasyarat (Minimal 1 Close)
+                  </div>
+                  <div className="space-y-2">
+                    {jigBoardLock.triggerSections.map((triggerSec) => {
+                      const trigState = getTicketSectionState(ticket, triggerSec);
+                      const isClosed = trigState.status === 'close';
+                      const isPend = trigState.status === 'pending';
+                      return (
+                        <div
+                          key={triggerSec}
+                          className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg bg-white border border-[#D8E2F0]"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#0B162C]">
+                              {ENG_SECTION_META[triggerSec].label}
+                            </div>
+                            <div className="text-[0.68rem] text-[#64748B] truncate">
+                              {trigState.picName || trigState.assignedPicName || 'Belum ada PIC'}
+                            </div>
+                          </div>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[0.68rem] font-extrabold uppercase border shrink-0 ${
+                              isClosed
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : isPend
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                  : 'bg-orange-50 text-orange-700 border-orange-200'
+                            }`}
+                          >
+                            {isClosed ? (
+                              <CheckCircle2 className="w-3 h-3" />
+                            ) : isPend ? (
+                              <PauseCircle className="w-3 h-3" />
+                            ) : (
+                              <Clock className="w-3 h-3" />
+                            )}
+                            <span>{isClosed ? 'Close' : isPend ? 'Pending' : 'Open'}</span>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ) : isIgnoredLocked ? (
               <div className="p-4 sm:p-5 space-y-4 bg-white flex flex-col">
                 <div className="p-4 rounded-xl bg-[#F8FAFD] border border-[#CBD5E1] space-y-2">
                   <div className="flex items-center gap-2 text-xs font-extrabold text-[#0B162C]">
@@ -1289,13 +1390,18 @@ export function PicSectionTaskModal({
               onClick={onClose}
               className="px-4 py-2 text-xs font-bold text-[#3B4B68] bg-white border border-[#CFDCEE] rounded-lg hover:bg-[#EEF3FA] hover:text-[#0B162C] cursor-pointer inline-flex items-center gap-2 transition-colors"
             >
-              <span>{isIgnoredLocked ? 'Tutup' : 'Batal'}</span>
+              <span>{isTaskActionLocked ? 'Tutup' : 'Batal'}</span>
               <kbd className="px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-bold text-[#64748B] bg-[#EEF3FA] border border-[#D8E2F0] rounded leading-none">
                 Esc
               </kbd>
             </button>
 
-            {isIgnoredLocked ? (
+            {isJigBoardDependencyLocked ? (
+              <span className="text-xs font-semibold text-[#B45309] inline-flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>Menunggu Drawing Visual / Jig Drawing berstatus Close</span>
+              </span>
+            ) : isIgnoredLocked ? (
               <span className="text-xs font-semibold text-[#64748B] inline-flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5 shrink-0" />
                 <span>Hanya {modalAssignmentEval.assignedPicName} yang dapat mengerjakan</span>
@@ -1387,8 +1493,7 @@ export function PicSectionTaskModal({
               <div className="p-3.5 rounded-xl bg-[#F8FAFD] border border-[#D8E2F0] space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="font-mono-tabular font-extrabold text-[#0B162C]">
-                    {ticket.assyNo} · {ticket.cctNo}
-                    {ticket.wpNo ? ` · ${ticket.wpNo}` : ''}
+                    {formatAssyCctWpSummary(ticket)}
                   </span>
                   <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[0.68rem]">
                     {sectionMeta.label}
