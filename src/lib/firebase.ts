@@ -130,6 +130,12 @@ export function handleFirestoreError(
 const CONN_PROBE_STORAGE_KEY = 'endoc_fs_conn_ok_v1';
 const CONN_PROBE_TTL_MS = 15 * 60 * 1000;
 let connectionProbeInFlight = false;
+let deferredProbeWaiting = false;
+let onlineRetryTimer: number | null = null;
+
+function isTabVisible(): boolean {
+  return typeof document === 'undefined' || document.visibilityState === 'visible';
+}
 
 function hasRecentHealthyProbe(): boolean {
   if (typeof window === 'undefined') return false;
@@ -152,8 +158,33 @@ function markHealthyProbe(): void {
   }
 }
 
+function clearHealthyProbe(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(CONN_PROBE_STORAGE_KEY);
+  } catch {
+    // sessionStorage unavailable
+  }
+}
+
+function scheduleProbeWhenVisible(): void {
+  if (typeof document === 'undefined' || deferredProbeWaiting) return;
+  deferredProbeWaiting = true;
+  const onVisible = () => {
+    if (document.visibilityState !== 'visible') return;
+    deferredProbeWaiting = false;
+    document.removeEventListener('visibilitychange', onVisible);
+    void testConnection();
+  };
+  document.addEventListener('visibilitychange', onVisible);
+}
+
 async function testConnection(isRetry = false, force = false): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
+  if (!isTabVisible()) {
+    scheduleProbeWhenVisible();
     return;
   }
   if (!isRetry && !force && hasRecentHealthyProbe()) {
@@ -168,10 +199,14 @@ async function testConnection(isRetry = false, force = false): Promise<void> {
     markHealthyProbe();
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
+      clearHealthyProbe();
       if (!isRetry) {
         await enableNetwork(db).catch(() => undefined);
         await new Promise((resolve) => setTimeout(resolve, 2500));
-        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        if (
+          isTabVisible() &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false)
+        ) {
           await testConnection(true, true);
         }
         return;
@@ -190,9 +225,20 @@ async function testConnection(isRetry = false, force = false): Promise<void> {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
-    void enableNetwork(db)
-      .then(() => testConnection(false, true))
-      .catch(() => undefined);
+    if (onlineRetryTimer !== null) {
+      window.clearTimeout(onlineRetryTimer);
+    }
+    // Wait briefly so Wi-Fi/DNS stabilizes after sleep or reconnection before opening Watch stream.
+    onlineRetryTimer = window.setTimeout(() => {
+      onlineRetryTimer = null;
+      if (!isTabVisible()) {
+        scheduleProbeWhenVisible();
+        return;
+      }
+      void enableNetwork(db)
+        .then(() => testConnection(false, true))
+        .catch(() => undefined);
+    }, 800);
   });
 }
 

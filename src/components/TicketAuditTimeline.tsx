@@ -87,14 +87,31 @@ export const TicketAuditTimeline: React.FC<TicketAuditTimelineProps> = ({
       ticket.deletedAtMs || 0,
       ticket.affectedSectionsUpdatedAtMs || 0,
       ticket.adminSectionMonitoringPending ? 1 : 0,
+      (ticket.adminSectionPendingNote || '').slice(0, 40),
       ticket.validatedAtMs || 0,
       secSig,
     ].join('|');
   }, [ticket]);
 
+  const [auditRefreshNonce, setAuditRefreshNonce] = useState(0);
+
   useEffect(() => {
     setPersistedLogs([]);
   }, [workspaceId, ticket.id]);
+
+  useEffect(() => {
+    if (!expanded || !workspaceId || !ticket.id) return;
+    const onAuditWritten = (event: Event) => {
+      const detail = (event as CustomEvent<{ workspaceId?: string; ticketId?: string }>).detail;
+      if (detail?.workspaceId === workspaceId && detail?.ticketId === ticket.id) {
+        setAuditRefreshNonce((n) => n + 1);
+      }
+    };
+    window.addEventListener('endoc:audit-written', onAuditWritten);
+    return () => {
+      window.removeEventListener('endoc:audit-written', onAuditWritten);
+    };
+  }, [expanded, workspaceId, ticket.id]);
 
   useEffect(() => {
     if (!expanded || !workspaceId || !ticket.id) {
@@ -118,7 +135,7 @@ export const TicketAuditTimeline: React.FC<TicketAuditTimelineProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [expanded, workspaceId, ticket.id, auditVersionKey]);
+  }, [expanded, workspaceId, ticket.id, auditVersionKey, auditRefreshNonce]);
 
   const timeline = useMemo(() => {
     const synthesized = synthesizeHistoricalAuditLogs(ticket, messages);

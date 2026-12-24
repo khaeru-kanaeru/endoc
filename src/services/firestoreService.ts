@@ -1564,6 +1564,17 @@ export async function fetchTicketAuditLogsVersioned(
   return promise;
 }
 
+export function invalidateAuditLogsCache(workspaceId: string, ticketId: string): void {
+  if (!workspaceId || !ticketId) return;
+  const cacheKey = `${workspaceId}:${ticketId}`;
+  auditLogsMemoryCache.delete(cacheKey);
+  const ledger = readVersionLedger(AUDIT_VERSION_STORAGE_KEY);
+  if (cacheKey in ledger) {
+    delete ledger[cacheKey];
+    safeWriteStorageJson(AUDIT_VERSION_STORAGE_KEY, ledger);
+  }
+}
+
 export async function recordTicketAuditLog(
   workspaceId: string,
   ticketId: string,
@@ -1598,6 +1609,12 @@ export async function recordTicketAuditLog(
       actorCode,
       createdAt: serverTimestamp(),
     });
+    invalidateAuditLogsCache(workspaceId, ticketId);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('endoc:audit-written', { detail: { workspaceId, ticketId } })
+      );
+    }
   } catch (error) {
     console.warn('Could not persist audit log entry:', entry.action, error);
   }

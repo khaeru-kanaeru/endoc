@@ -102,7 +102,28 @@ export function EnderReportModal({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, onClose]);
 
-  // Hydrate full thread messages & all attachment photos whenever modal opens for a ticket
+  const ticketEvidencePhotoKey = useMemo(() => {
+    if (!ticket) return '';
+    const ids: string[] = [];
+    if (ticket.hasProdPhoto && ticket.prodPhotoId) ids.push(ticket.prodPhotoId);
+    if (ticket.hasEngPhoto && ticket.engPhotoId) ids.push(ticket.engPhotoId);
+    (ticket.affectedSections || []).forEach((secId) => {
+      const st = getTicketSectionState(ticket, secId);
+      if (st.hasEvidence && st.evidencePhotoId) ids.push(st.evidencePhotoId);
+    });
+    return ids.sort().join('|');
+  }, [ticket]);
+
+  const photoCacheRef = React.useRef(photoCache);
+  photoCacheRef.current = photoCache;
+  const localPhotosRef = React.useRef(localPhotos);
+  localPhotosRef.current = localPhotos;
+
+  useEffect(() => {
+    setHydratedMessages([]);
+  }, [workspaceId, ticket?.id]);
+
+  // Hydrate full thread messages & all attachment photos whenever modal opens for a ticket or its media/messages update
   useEffect(() => {
     if (!open || !ticket || !workspaceId) return;
     let cancelled = false;
@@ -110,7 +131,7 @@ export function EnderReportModal({
     const runHydration = async () => {
       setHydrating(true);
       try {
-        let msgs =
+        const msgs =
           initialMessages && initialMessages.length > 0
             ? initialMessages
             : await fetchTicketMessagesVersioned(
@@ -133,7 +154,7 @@ export function EnderReportModal({
         });
 
         const missingIds = Array.from(photoIds).filter(
-          (pid) => !(pid in photoCache) && !(pid in localPhotos)
+          (pid) => !(pid in photoCacheRef.current) && !(pid in localPhotosRef.current)
         );
         if (missingIds.length > 0) {
           const entries = await Promise.all(
@@ -164,7 +185,15 @@ export function EnderReportModal({
     return () => {
       cancelled = true;
     };
-  }, [open, workspaceId, ticket?.id]);
+  }, [
+    open,
+    workspaceId,
+    ticket?.id,
+    ticket?.messageCount,
+    ticket?.lastMessageAtMs,
+    ticketEvidencePhotoKey,
+    initialMessages?.length,
+  ]);
 
   const mergedPhotoCache = useMemo(
     () => ({ ...photoCache, ...localPhotos }),

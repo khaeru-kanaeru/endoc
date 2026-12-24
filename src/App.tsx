@@ -825,10 +825,19 @@ export default function App() {
     if (cached) {
       setPicUsers(cached.users);
     }
+    const missingCurrentPic =
+      role === 'pic_eng' &&
+      Boolean(session?.picUserId) &&
+      (!cached || !cached.users.some((u) => u.id === session?.picUserId));
     const maxAgeMs =
       role === 'engineering' && activeView === 'pic_users' ? 60 * 1000 : 15 * 60 * 1000;
-    if (!cached || !cached.isFresh || (role === 'engineering' && activeView === 'pic_users')) {
-      fetchWorkspacePicUsersCached(workspaceId, { maxAgeMs })
+    if (
+      missingCurrentPic ||
+      !cached ||
+      !cached.isFresh ||
+      (role === 'engineering' && activeView === 'pic_users')
+    ) {
+      fetchWorkspacePicUsersCached(workspaceId, { maxAgeMs, force: missingCurrentPic })
         .then((users) => {
           if (!cancelled) {
             setPicUsers(users);
@@ -841,7 +850,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [sessionReady, workspaceId, role, activeView]);
+  }, [sessionReady, workspaceId, role, activeView, session?.picUserId]);
 
   // Lazy cached workspace members loader: fetched ONLY when the user opens WorkspaceModal (5-min cache)
   useEffect(() => {
