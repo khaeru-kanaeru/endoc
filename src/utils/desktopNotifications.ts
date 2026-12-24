@@ -204,7 +204,7 @@ export async function sendDesktopNotification(options: {
 
     const base = import.meta.env.BASE_URL || '/';
     const normalizedBase = base.endsWith('/') ? base : `${base}/`;
-    const iconUrl = `${normalizedBase}assets/endoc-favicon.png`;
+    const iconUrl = `${normalizedBase}assets/resolve-favicon.png`;
 
     if (reg && typeof reg.showNotification === 'function') {
       await reg.showNotification(options.title, {
@@ -229,7 +229,7 @@ export async function sendDesktopNotification(options: {
 
   const base = import.meta.env.BASE_URL || '/';
   const normalizedBase = base.endsWith('/') ? base : `${base}/`;
-  const iconUrl = `${normalizedBase}assets/endoc-favicon.png`;
+  const iconUrl = `${normalizedBase}assets/resolve-favicon.png`;
 
   try {
     const notif = new window.Notification(options.title, {

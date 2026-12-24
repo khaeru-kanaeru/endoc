@@ -231,7 +231,7 @@ export async function downloadPicUsersSummaryPdf(params: {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(29, 107, 255);
-      doc.text('ENDOC SYSTEM', pageWidth - marginX - 3, 19, { align: 'right' });
+      doc.text('RESOLVE SYSTEM', pageWidth - marginX - 3, 19, { align: 'right' });
     } else {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
@@ -381,7 +381,7 @@ export async function downloadPicUsersSummaryPdf(params: {
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      sanitizePdfText(`ENDOC - Resume User PIC ENG (${workspaceName})  |  Kode bersifat permanen`),
+      sanitizePdfText(`RESOLVE - Resume User PIC ENG (${workspaceName})  |  Kode bersifat permanen`),
       marginX,
       pageHeight - 8
     );
@@ -390,7 +390,7 @@ export async function downloadPicUsersSummaryPdf(params: {
     });
   }
 
-  const safeWs = workspaceName.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'ENDOC';
+  const safeWs = workspaceName.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'RESOLVE';
   const dateStamp = new Date(printedAtMs).toISOString().slice(0, 10);
   doc.save(`Resume-User-PIC-${safeWs}-${dateStamp}.pdf`);
 }
@@ -1563,7 +1563,7 @@ export async function downloadEnderReportPdf(params: {
     doc.setFontSize(7.2);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      sanitizePdfText(`ENDOC - Engineering NG Document Report (ENDER)  |  ${docNo}  |  ${workspaceName}`),
+      sanitizePdfText(`RESOLVE - Engineering NG Document Report (ENDER)  |  ${docNo}  |  ${workspaceName}`),
       marginX,
       pageHeight - 8
     );

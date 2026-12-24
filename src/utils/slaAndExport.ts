@@ -404,13 +404,13 @@ export function exportFilteredTicketsToCsv(
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
-  const cleanWs = (options.workspaceName || 'endoc')
+  const cleanWs = (options.workspaceName || 'resolve')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 24);
 
-  const filename = `ENDOC_${cleanWs}_${cleanScope}_${stamp}.csv`;
+  const filename = `RESOLVE_${cleanWs}_${cleanScope}_${stamp}.csv`;
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;

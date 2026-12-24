@@ -33,7 +33,7 @@ import {
   saveSlaConfig,
   sortTicketsByMode,
 } from '../utils/slaAndExport';
-import endocWordmarkImg from '../assets/endoc-wordmark.png';
+import resolveWordmarkImg from '../assets/resolve-wordmark.png';
 import { DesktopNotificationPermission } from '../utils/desktopNotifications';
 import { AppTheme } from '../utils/theme';
 import { AdminPicUsersView } from '../components/AdminPicUsersView';
@@ -362,7 +362,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
           ? '-fullfillment'
           : '';
     const { rowCount } = exportFilteredTicketsToCsv(listToExport, slaConfig, nowMs, {
-      workspaceName: workspace?.name || 'endoc',
+      workspaceName: workspace?.name || 'resolve',
       scopeLabel: `${baseScope}${docScope}`,
     });
     onShowToast(`Berhasil mengekspor ${rowCount} laporan NG ke CSV Excel.`, 'success');
@@ -534,15 +534,15 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
         isBoardViewportLocked ? 'xl:h-screen xl:overflow-hidden ' : ''
       }min-h-screen app-canvas flex flex-col`}
     >
-      {/* ENDOC HEADER */}
+      {/* RESOLVE HEADER */}
       <header className="sticky top-0 z-40 glass-header-eng text-[#0B162C] shrink-0">
         <div className="h-[2.5px] w-full endoc-gradient-bar" aria-hidden="true" />
         <div className="w-full px-4 sm:px-6 min-h-[60px] py-1.5 flex items-center justify-between gap-4">
           {/* Zone 1: Brand + Role */}
-          <div className="flex items-center gap-2.5 shrink-0" title="ENDOC — Engineering NG Document">
+          <div className="flex items-center gap-2.5 shrink-0" title="RESOLVE — Report & Engineering Solution Verification">
             <img
-              src={endocWordmarkImg}
-              alt="ENDOC"
+              src={resolveWordmarkImg}
+              alt="RESOLVE"
               className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
             />
             <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />

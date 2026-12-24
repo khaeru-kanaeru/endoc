@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { FALLBACK_TAG, normalizeAssyKey, PROD_DEPT_META } from '../utils/ngflow';
 import { loadSlaConfig } from '../utils/slaAndExport';
-import endocWordmarkImg from '../assets/endoc-wordmark.png';
+import resolveWordmarkImg from '../assets/resolve-wordmark.png';
 import { DesktopNotificationPermission } from '../utils/desktopNotifications';
 import { AppTheme } from '../utils/theme';
 import { AdminSectionMonitoringView } from '../components/AdminSectionMonitoringView';
@@ -421,16 +421,16 @@ export function ProductionPortal(props: ProductionPortalProps) {
         activeView === 'grid' || activeView === 'monitoring' ? 'lg:h-screen lg:overflow-hidden ' : ''
       }min-h-screen app-canvas flex flex-col`}
     >
-      {/* ENDOC HEADER */}
+      {/* RESOLVE HEADER */}
       <header className="sticky top-0 z-40 glass-header-prod text-[#0B162C] shrink-0">
         <div className="h-[2.5px] w-full endoc-gradient-bar" aria-hidden="true" />
         <div className="w-full px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           {/* Zone 1: Brand + Role + Active Dept */}
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex items-center gap-2.5 shrink-0" title="ENDOC — Engineering NG Document">
+            <div className="flex items-center gap-2.5 shrink-0" title="RESOLVE — Report & Engineering Solution Verification">
               <img
-                src={endocWordmarkImg}
-                alt="ENDOC"
+                src={resolveWordmarkImg}
+                alt="RESOLVE"
                 className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
               />
               <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />

@@ -155,7 +155,7 @@ export function PicUsersPdfModal({
               <div className="px-4 py-3 flex items-start justify-between gap-4 border-b border-[#0B162C] bg-[#F8FAFD]">
                 <div className="space-y-1">
                   <div className="font-mono-tabular text-[0.65rem] font-bold tracking-widest text-[#1D6BFF]">
-                    ENDOC · CONTROLLED PERSONNEL DIRECTORY
+                    RESOLVE · CONTROLLED PERSONNEL DIRECTORY
                   </div>
                   <h3 className="font-display text-lg sm:text-xl font-extrabold text-[#0B162C] tracking-tight">
                     RESUME DAFTAR USER PIC ENG &amp; KODE LOGIN
@@ -243,7 +243,7 @@ export function PicUsersPdfModal({
             )}
 
             <div className="pt-2 border-t border-[#CBD5E1] flex items-center justify-between text-[0.7rem] text-[#64748B] font-mono-tabular">
-              <span>ENDOC · Daftar User PIC ENG ({workspaceName})</span>
+              <span>RESOLVE · Daftar User PIC ENG ({workspaceName})</span>
               <span>Format A4 Siap Cetak PDF</span>
             </div>
           </div>

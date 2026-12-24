@@ -894,7 +894,7 @@ export const ENG_SECTION_META: Record<
   },
 };
 
-export const APP_SHORT_NAME = 'ENDOC';
+export const APP_SHORT_NAME = 'RESOLVE';
 
 export const DOC_TYPE_META: Record<
   DocType,

@@ -752,7 +752,7 @@ function mapThreadMessageDoc(data: DocumentData): ThreadMessage {
 function mapWorkspaceDoc(data: DocumentData): Workspace {
   return {
     id: String(data.id || ''),
-    name: String(data.name || 'Tim Pabrik ENDOC'),
+    name: String(data.name || 'Tim Pabrik RESOLVE'),
     prodCode: String(data.prodCode || ''),
     prodCodePP: String(data.prodCodePP || ''),
     prodCodeHA: String(data.prodCodeHA || ''),
@@ -1855,7 +1855,7 @@ async function syncPersonalPicCredential(
       code: fullCode,
       workspaceId,
       role: 'pic_eng',
-      workspaceName: (workspaceName || 'ENDOC Workspace').trim().slice(0, 80),
+      workspaceName: (workspaceName || 'RESOLVE Workspace').trim().slice(0, 80),
       picUserId,
       actorCode,
       createdAt: serverTimestamp(),
@@ -1909,7 +1909,7 @@ export async function createPicEngUserInFirestore(
     });
     await syncPersonalPicCredential(
       workspaceId,
-      payload.workspaceName || 'ENDOC Workspace',
+      payload.workspaceName || 'RESOLVE Workspace',
       actorCode,
       picUserId,
       userCode

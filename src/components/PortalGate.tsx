@@ -7,7 +7,7 @@ import {
   Loader2,
   RotateCcw,
 } from 'lucide-react';
-import endocWordmarkImg from '../assets/endoc-wordmark.png';
+import resolveWordmarkImg from '../assets/resolve-wordmark.png';
 import { AppTheme } from '../utils/theme';
 import { ThemeSwitcher } from './ThemeSwitcher';
 
@@ -169,7 +169,7 @@ export function PortalGate({
         className="pointer-events-none fixed inset-x-0 top-0 h-[360px] bg-[radial-gradient(ellipse_70%_55%_at_50%_-10%,rgba(29,107,255,0.11),rgba(0,198,255,0.05)_48%,transparent_75%)]"
       />
 
-      {/* Precision ENDOC Brand Accent Line */}
+      {/* Precision RESOLVE Brand Accent Line */}
       <div className="h-[3px] w-full endoc-gradient-bar shrink-0 relative z-20" aria-hidden="true" />
 
       {/* Header */}
@@ -177,13 +177,13 @@ export function PortalGate({
         <div className="max-w-[1200px] w-full mx-auto flex items-center justify-between gap-6">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src={endocWordmarkImg}
-              alt="ENDOC"
+              src={resolveWordmarkImg}
+              alt="RESOLVE"
               className="h-6 sm:h-7 w-auto object-contain shrink-0 select-none"
             />
             <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />
             <span className="text-xs sm:text-sm font-medium text-[#3B4B68] truncate">
-              Engineering NG Document
+              Report &amp; Engineering Solution Verification
             </span>
           </div>
 
@@ -205,15 +205,28 @@ export function PortalGate({
       {/* Main Layout */}
       <main className="flex-1 flex items-center justify-center px-6 sm:px-10 py-10 lg:py-16 relative z-10">
         <div className="max-w-[1200px] w-full grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
-          {/* Left Column: Clean Headline & Role/Purpose Overview */}
-          <section className="lg:col-span-7 space-y-10">
-            <h1
-              className="font-display text-4xl sm:text-5xl lg:text-[3.35rem] font-bold text-[#0B162C] leading-[1.08] tracking-tight"
-              style={{ textWrap: 'balance' }}
-            >
-              Satu ruang kerja presisi untuk{' '}
-              <span className="endoc-gradient-text">laporan &amp; validasi</span> temuan NG.
-            </h1>
+          {/* Left Column: Hero RESOLVE Wordmark, Headline & Role Overview */}
+          <section className="lg:col-span-7 space-y-8">
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <img
+                  src={resolveWordmarkImg}
+                  alt="RESOLVE"
+                  className="resolve-hero-wordmark h-12 sm:h-16 lg:h-[4.5rem] w-auto max-w-full object-contain select-none"
+                />
+                <p className="text-xs sm:text-sm font-semibold tracking-[0.08em] uppercase text-[#3B4B68]">
+                  Report &amp; Engineering Solution Verification
+                </p>
+              </div>
+
+              <h1
+                className="font-display text-3xl sm:text-4xl lg:text-[2.85rem] font-bold text-[#0B162C] leading-[1.12] tracking-tight"
+                style={{ textWrap: 'balance' }}
+              >
+                Satu ruang kerja presisi untuk{' '}
+                <span className="endoc-gradient-text">laporan &amp; validasi</span> temuan NG.
+              </h1>
+            </div>
 
             {/* Clean 4-Role Overview */}
             <div className="border-t border-[#D8E2F0] pt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-y-6 sm:gap-x-0 lg:divide-x lg:divide-[#D8E2F0]">

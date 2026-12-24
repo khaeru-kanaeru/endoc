@@ -147,7 +147,7 @@ export function ReportNgEdgeDock({ onOpen }: ReportNgEdgeDockProps) {
               </p>
             </div>
             <div className="text-[0.68rem] font-mono-tabular text-[#7DD3FC] font-semibold">
-              ENDOC · Customer
+              RESOLVE · Customer
             </div>
           </div>
         </div>

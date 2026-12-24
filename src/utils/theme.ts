@@ -15,7 +15,7 @@ export const APP_THEMES: readonly ThemeMeta[] = [
     id: 'light',
     label: 'Terang (Default)',
     shortLabel: 'Terang',
-    description: 'Tema presisi ENDOC terang',
+    description: 'Tema presisi RESOLVE terang',
     swatches: ['#F4F7FC', '#1D6BFF', '#0B162C'],
   },
   {

@@ -1634,14 +1634,14 @@ export default function App() {
 
     if (overflowCount > 0 && desktopNotifEnabled && livePermission === 'granted') {
       void sendDesktopNotification({
-        title: `ENDOC · +${overflowCount} Notifikasi Baru Lainnya`,
+        title: `RESOLVE · +${overflowCount} Notifikasi Baru Lainnya`,
         body:
           role === 'pic_eng' && watchedPicSections.length > 0
             ? `Ada ${unsentEvents.length} job baru masuk ke section ${watchedPicSections
                 .map((s) => ENG_SECTION_META[s].label)
                 .join(', ')}.`
             : `Ada ${unsentEvents.length} pembaruan baru di portal ${getRoleDisplayLabel(role)}.`,
-        tag: `endoc-${role}-overflow-${Date.now()}`,
+        tag: `resolve-${role}-overflow-${Date.now()}`,
         requireInteraction: true,
       });
     }
@@ -2236,7 +2236,7 @@ export default function App() {
   // Dynamic browser tab title with live unread inbox count
   useEffect(() => {
     if (!session || !workspace) {
-      document.title = 'ENDOC (Engineering NG Document)';
+      document.title = 'RESOLVE — Report & Engineering Solution Verification';
       return;
     }
     if (role === 'pic_eng') {
@@ -2257,17 +2257,17 @@ export default function App() {
                 .join(' + ');
         document.title =
           openSecCount > 0
-            ? `(${openSecCount}) ${secLabel} · ENDOC · PIC ENG`
-            : `${secLabel} · ENDOC · PIC ENG`;
+            ? `(${openSecCount}) ${secLabel} · RESOLVE · PIC ENG`
+            : `${secLabel} · RESOLVE · PIC ENG`;
         return;
       }
       document.title = loggedInPicUser
-        ? `ENDOC · PIC ENG · ${loggedInPicUser.name}`
-        : 'ENDOC (Engineering NG Document) · Portal PIC ENG';
+        ? `RESOLVE · PIC ENG · ${loggedInPicUser.name}`
+        : 'RESOLVE — Report & Engineering Solution Verification · Portal PIC ENG';
       return;
     }
     if (role === 'manager') {
-      document.title = 'ENDOC · Manager (Read-Only)';
+      document.title = 'RESOLVE · Manager (Read-Only)';
       return;
     }
     const roleLabel =
@@ -2276,8 +2276,8 @@ export default function App() {
         : getRoleDisplayLabel(role);
     document.title =
       inboxUnreadCount > 0
-        ? `(${inboxUnreadCount}) Kotak Masuk · ENDOC (Engineering NG Document) · ${roleLabel}`
-        : `ENDOC (Engineering NG Document) · Portal ${roleLabel}`;
+        ? `(${inboxUnreadCount}) Kotak Masuk · RESOLVE · ${roleLabel}`
+        : `RESOLVE — Report & Engineering Solution Verification · Portal ${roleLabel}`;
   }, [session, workspace, role, activeProdDept, loggedInPicUser, inboxUnreadCount, watchedPicSections, activeTickets]);
 
   const handleToggleDesktopNotification = useCallback(async () => {
@@ -2312,7 +2312,7 @@ export default function App() {
                 .join(', ')}.`
             : 'Pilih section Anda untuk menerima notifikasi setiap ada job baru masuk ke section tersebut.';
         sendDesktopNotification({
-          title: `Notifikasi Desktop ENDOC (${getRoleDisplayLabel(role)}) Aktif`,
+          title: `Notifikasi Desktop RESOLVE (${getRoleDisplayLabel(role)}) Aktif`,
           body:
             role === 'engineering'
               ? 'Anda akan menerima notifikasi setiap ada pesan baru dari Customer atau problem yang auto-close oleh PIC ENG.'
@@ -3376,7 +3376,7 @@ export default function App() {
       );
 
       const payload: BackupPayload = {
-        app: 'ENDOC Dokumen Customer-Engineering',
+        app: 'RESOLVE — Report & Engineering Solution Verification',
         exportedAt: new Date().toISOString(),
         workspaceName: workspace.name,
         tickets: exportRecords,

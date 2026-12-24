@@ -12,7 +12,7 @@ import {
 } from '../utils/ngflow';
 import { loadSlaConfig } from '../utils/slaAndExport';
 import { AppTheme } from '../utils/theme';
-import endocWordmarkImg from '../assets/endoc-wordmark.png';
+import resolveWordmarkImg from '../assets/resolve-wordmark.png';
 import { AdminSectionMonitoringView } from '../components/AdminSectionMonitoringView';
 import { EnderReportModal } from '../components/EnderReportModal';
 import { EngineeringDashboardView } from '../components/EngineeringDashboardView';
@@ -137,15 +137,15 @@ export function ManagerPortal({
         isBoardViewportLocked ? 'xl:h-screen xl:overflow-hidden ' : ''
       }min-h-screen app-canvas flex flex-col`}
     >
-      {/* ENDOC HEADER — Strictly Read-Only Manager Portal */}
+      {/* RESOLVE HEADER — Strictly Read-Only Manager Portal */}
       <header className="sticky top-0 z-40 glass-header-eng text-[#0B162C] shrink-0">
         <div className="h-[2.5px] w-full endoc-gradient-bar" aria-hidden="true" />
         <div className="w-full px-4 sm:px-6 min-h-[60px] py-1.5 flex items-center justify-between gap-4">
           {/* Zone 1: Brand + Manager Role */}
-          <div className="flex items-center gap-2.5 shrink-0" title="ENDOC — Portal Manager (Read-Only)">
+          <div className="flex items-center gap-2.5 shrink-0" title="RESOLVE — Portal Manager (Read-Only)">
             <img
-              src={endocWordmarkImg}
-              alt="ENDOC"
+              src={resolveWordmarkImg}
+              alt="RESOLVE"
               className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
             />
             <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />

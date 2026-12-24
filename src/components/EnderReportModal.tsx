@@ -892,7 +892,7 @@ export function EnderReportModal({
             {/* DOCUMENT FOOTER */}
             <div className="pt-2 border-t border-[#CBD5E1] flex items-center justify-between text-[0.7rem] text-[#64748B] font-mono-tabular flex-wrap gap-2">
               <span>
-                ENDOC · Engineering NG Document Report (ENDER) · {docNo}
+                RESOLVE · Engineering NG Document Report (ENDER) · {docNo}
               </span>
               <span>Dokumen Terkendali · Siap Cetak A4 Multi-Halaman</span>
             </div>
