@@ -521,9 +521,9 @@ export function EngineeringDashboardView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap max-w-full">
           <div
-            className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5"
+            className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 max-w-full overflow-x-auto no-scrollbar"
             role="tablist"
             aria-label="Mode Dashboard Admin ENG"
           >
@@ -559,7 +559,7 @@ export function EngineeringDashboardView({
           </div>
 
           <div
-            className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5"
+            className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 max-w-full overflow-x-auto no-scrollbar"
             role="tablist"
             aria-label="Rentang waktu dashboard"
           >
@@ -730,10 +730,10 @@ export function EngineeringDashboardView({
                 </div>
 
                 {(onProdDeptFilterChange || onDocTypeFilterChange) && (
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap max-w-full">
                     {onProdDeptFilterChange && (
                       <div
-                        className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-white gap-0.5"
+                        className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-white gap-0.5 max-w-full overflow-x-auto no-scrollbar"
                         role="tablist"
                         aria-label="Filter Departemen Customer"
                       >
@@ -776,7 +776,7 @@ export function EngineeringDashboardView({
 
                     {onDocTypeFilterChange && (
                       <div
-                        className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-white gap-0.5"
+                        className="inline-flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-white gap-0.5 max-w-full overflow-x-auto no-scrollbar"
                         role="tablist"
                         aria-label="Filter Jenis Dokumen Dashboard"
                       >

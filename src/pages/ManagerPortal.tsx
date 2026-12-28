@@ -140,16 +140,16 @@ export function ManagerPortal({
       {/* RESOLVE HEADER — Strictly Read-Only Manager Portal */}
       <header className="sticky top-0 z-40 glass-header-eng text-[#0B162C] shrink-0">
         <div className="h-[2.5px] w-full endoc-gradient-bar" aria-hidden="true" />
-        <div className="w-full px-4 sm:px-6 min-h-[60px] py-1.5 flex items-center justify-between gap-4">
+        <div className="w-full px-3 sm:px-6 min-h-[54px] sm:min-h-[60px] py-1.5 flex items-center justify-between gap-2 sm:gap-4">
           {/* Zone 1: Brand + Manager Role */}
-          <div className="flex items-center gap-2.5 shrink-0" title="RESOLVE — Portal Manager (Read-Only)">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0" title="RESOLVE — Portal Manager (Read-Only)">
             <img
               src={resolveWordmarkImg}
               alt="RESOLVE"
-              className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
+              className="h-4 sm:h-5 w-auto object-contain shrink-0 select-none"
             />
             <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />
-            <span className="font-display text-sm sm:text-[0.95rem] font-bold text-[#0D9488] whitespace-nowrap">
+            <span className="font-display text-xs sm:text-[0.95rem] font-bold text-[#0D9488] whitespace-nowrap">
               Manager
             </span>
             <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.62rem] font-extrabold uppercase tracking-wider bg-[#EEF3FA] text-[#3B4B68] border border-[#D8E2F0]">
@@ -158,9 +158,9 @@ export function ManagerPortal({
             </span>
           </div>
 
-          {/* Zone 2: ONLY Monitoring & Dashboard Admin ENG */}
+          {/* Zone 2: Desktop Navigation (mobile uses fixed bottom bar) */}
           <nav
-            className="flex items-center gap-2.5 overflow-x-auto py-0.5"
+            className="hidden md:flex items-center gap-2.5 overflow-x-auto no-scrollbar py-0.5"
             aria-label="Navigasi Portal Manager"
           >
             <div
@@ -208,17 +208,17 @@ export function ManagerPortal({
           </nav>
 
           {/* Zone 3: Theme + Sign Out */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
 
             <button
               type="button"
               onClick={onSignOut}
               title="Keluar Portal Manager"
-              className="h-8 px-2.5 text-xs font-semibold text-[#3B4B68] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#D8E2F0] hover:border-red-200 rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex h-8 px-2.5 text-xs font-semibold text-[#3B4B68] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#D8E2F0] hover:border-red-200 rounded-lg cursor-pointer items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">Keluar</span>
+              <span className="hidden md:inline">Keluar</span>
             </button>
 
             <KebabMenu
@@ -248,7 +248,7 @@ export function ManagerPortal({
 
       {/* MAIN CONTENT AREA */}
       <main
-        className={`w-full px-4 sm:px-6 py-4 flex-1 min-h-0 flex flex-col ${
+        className={`w-full px-3 sm:px-6 py-3 sm:py-4 pb-[76px] md:pb-4 flex-1 min-h-0 flex flex-col ${
           isBoardViewportLocked ? 'xl:overflow-hidden' : ''
         }`}
       >
@@ -294,6 +294,51 @@ export function ManagerPortal({
           />
         )}
       </main>
+
+      {/* FIXED MOBILE BOTTOM NAVIGATION BAR (MANAGER) */}
+      <nav
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 mobile-bottom-nav px-3 pt-1.5"
+        aria-label="Navigasi Mobile Manager"
+      >
+        <div className="grid grid-cols-2 gap-2 items-center">
+          <button
+            type="button"
+            onClick={() => onChangeView('monitoring')}
+            className={`min-h-[48px] rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-colors cursor-pointer ${
+              effectiveView === 'monitoring'
+                ? 'bg-[#0F766E] text-white shadow-xs'
+                : 'text-[#64748B] bg-[#EEF3FA]/70'
+            }`}
+          >
+            <Layers className="w-4 h-4 shrink-0" />
+            <span>Monitoring</span>
+            {monitoringPendingCount > 0 && (
+              <span
+                className={`font-mono-tabular text-[0.68rem] font-extrabold px-1.5 py-0.5 rounded ${
+                  effectiveView === 'monitoring'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#0F766E]/10 text-[#0F766E]'
+                }`}
+              >
+                {monitoringPendingCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeView('dashboard')}
+            className={`min-h-[48px] rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-colors cursor-pointer ${
+              effectiveView === 'dashboard'
+                ? 'bg-[#0F766E] text-white shadow-xs'
+                : 'text-[#64748B] bg-[#EEF3FA]/70'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4 shrink-0" />
+            <span>Dashboard</span>
+          </button>
+        </div>
+      </nav>
 
       {/* READ-ONLY ENDER PDF REPORT PREVIEW */}
       <EnderReportModal

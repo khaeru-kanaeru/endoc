@@ -148,7 +148,7 @@ export function PortalGate({
         onChange={(e) => handleDigitChange(idx, e.target.value)}
         onKeyDown={(e) => handleDigitKeyDown(idx, e)}
         onPaste={handlePaste}
-        className={`h-14 w-full text-center font-mono-tabular text-xl font-bold rounded-lg border transition-all duration-150 focus:outline-none ${
+        className={`h-12 sm:h-14 w-full text-center font-mono-tabular text-lg sm:text-xl font-bold rounded-lg border transition-all duration-150 focus:outline-none ${
           errorMessage
             ? 'bg-red-50 border-[#DC2626] text-[#991B1B] ring-2 ring-[#DC2626]/15'
             : isFocused
@@ -173,22 +173,22 @@ export function PortalGate({
       <div className="h-[3px] w-full endoc-gradient-bar shrink-0 relative z-20" aria-hidden="true" />
 
       {/* Header */}
-      <header className="bg-white/90 backdrop-blur-md border-b border-[#D8E2F0] px-6 sm:px-10 h-16 flex items-center shrink-0 relative z-20">
-        <div className="max-w-[1200px] w-full mx-auto flex items-center justify-between gap-6">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="bg-white/90 backdrop-blur-md border-b border-[#D8E2F0] px-4 sm:px-10 h-14 sm:h-16 flex items-center shrink-0 relative z-20">
+        <div className="max-w-[1200px] w-full mx-auto flex items-center justify-between gap-3 sm:gap-6">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <img
               src={resolveWordmarkImg}
               alt="RESOLVE"
-              className="h-6 sm:h-7 w-auto object-contain shrink-0 select-none"
+              className="h-5 sm:h-7 w-auto object-contain shrink-0 select-none"
             />
-            <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />
-            <span className="text-xs sm:text-sm font-medium text-[#3B4B68] truncate">
+            <span className="hidden xs:inline sm:inline h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline text-xs sm:text-sm font-medium text-[#3B4B68] truncate">
               Report &amp; Engineering Solution Verification
             </span>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <div className="hidden sm:flex items-center gap-3 text-xs font-semibold text-[#64748B] whitespace-nowrap">
+            <div className="hidden md:flex items-center gap-3 text-xs font-semibold text-[#64748B] whitespace-nowrap">
               <span className="text-[#EA580C]">Customer</span>
               <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
               <span className="text-[#1D6BFF]">Admin ENG</span>
@@ -203,24 +203,24 @@ export function PortalGate({
       </header>
 
       {/* Main Layout */}
-      <main className="flex-1 flex items-center justify-center px-6 sm:px-10 py-10 lg:py-16 relative z-10">
-        <div className="max-w-[1200px] w-full grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
-          {/* Left Column: Hero RESOLVE Wordmark, Headline & Role Overview */}
-          <section className="lg:col-span-7 space-y-8">
-            <div className="space-y-4">
-              <div className="space-y-2">
+      <main className="flex-1 flex items-center justify-center px-4 sm:px-10 py-6 sm:py-10 lg:py-16 pb-safe relative z-10">
+        <div className="max-w-[1200px] w-full grid grid-cols-1 lg:grid-cols-12 gap-7 sm:gap-10 lg:gap-16 items-center">
+          {/* Left Column: Hero RESOLVE Wordmark, Headline & Role Overview (desktop) */}
+          <section className="lg:col-span-7 space-y-6 sm:space-y-8">
+            <div className="space-y-3 sm:space-y-4">
+              <div className="space-y-1.5 sm:space-y-2">
                 <img
                   src={resolveWordmarkImg}
                   alt="RESOLVE"
-                  className="resolve-hero-wordmark h-12 sm:h-16 lg:h-[4.5rem] w-auto max-w-full object-contain select-none"
+                  className="resolve-hero-wordmark h-10 sm:h-16 lg:h-[4.5rem] w-auto max-w-full object-contain select-none"
                 />
-                <p className="text-xs sm:text-sm font-semibold tracking-[0.08em] uppercase text-[#3B4B68]">
+                <p className="text-[0.68rem] sm:text-sm font-semibold tracking-[0.08em] uppercase text-[#3B4B68]">
                   Report &amp; Engineering Solution Verification
                 </p>
               </div>
 
               <h1
-                className="font-display text-3xl sm:text-4xl lg:text-[2.85rem] font-bold text-[#0B162C] leading-[1.12] tracking-tight"
+                className="font-display text-2xl sm:text-4xl lg:text-[2.85rem] font-bold text-[#0B162C] leading-[1.15] tracking-tight"
                 style={{ textWrap: 'balance' }}
               >
                 Satu ruang kerja presisi untuk{' '}
@@ -228,9 +228,9 @@ export function PortalGate({
               </h1>
             </div>
 
-            {/* Clean 4-Role Overview */}
-            <div className="border-t border-[#D8E2F0] pt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-y-6 sm:gap-x-0 lg:divide-x lg:divide-[#D8E2F0]">
-              <div className="lg:pr-4 space-y-1.5">
+            {/* Clean 4-Role Overview — Desktop placement inside left column */}
+            <div className="hidden lg:grid border-t border-[#D8E2F0] pt-6 grid-cols-4 gap-y-6 gap-x-0 divide-x divide-[#D8E2F0]">
+              <div className="pr-4 space-y-1.5">
                 <div className="font-mono-tabular text-xs font-bold text-[#EA580C]">01</div>
                 <div className="font-display text-sm font-bold text-[#0B162C]">
                   Customer
@@ -240,7 +240,7 @@ export function PortalGate({
                 </p>
               </div>
 
-              <div className="lg:px-4 space-y-1.5">
+              <div className="px-4 space-y-1.5">
                 <div className="font-mono-tabular text-xs font-bold text-[#1D6BFF]">02</div>
                 <div className="font-display text-sm font-bold text-[#0B162C]">Admin ENG</div>
                 <p className="text-xs text-[#64748B] leading-relaxed">
@@ -248,7 +248,7 @@ export function PortalGate({
                 </p>
               </div>
 
-              <div className="lg:px-4 space-y-1.5">
+              <div className="px-4 space-y-1.5">
                 <div className="font-mono-tabular text-xs font-bold text-[#4338CA]">03</div>
                 <div className="font-display text-sm font-bold text-[#0B162C]">PIC ENG</div>
                 <p className="text-xs text-[#64748B] leading-relaxed">
@@ -256,7 +256,7 @@ export function PortalGate({
                 </p>
               </div>
 
-              <div className="lg:pl-4 space-y-1.5">
+              <div className="pl-4 space-y-1.5">
                 <div className="font-mono-tabular text-xs font-bold text-[#0F766E]">04</div>
                 <div className="font-display text-sm font-bold text-[#0B162C]">Manager</div>
                 <p className="text-xs text-[#64748B] leading-relaxed">
@@ -266,14 +266,14 @@ export function PortalGate({
             </div>
           </section>
 
-          {/* Right Column: Dominant Focal Anchor — Precision ENDOC Access Card */}
+          {/* Right Column: Dominant Focal Anchor — Precision RESOLVE Access Card */}
           <section className="lg:col-span-5 flex justify-center lg:justify-end">
             <div className="w-full max-w-[440px] endoc-modal-frame rounded-xl overflow-hidden">
               {/* Signature Logo Gradient Accent Strip */}
               <div className="h-[3px] w-full endoc-gradient-bar" aria-hidden="true" />
 
               {/* Midnight Navy Header Bar */}
-              <div className="bg-[#0B162C] text-white px-7 py-3.5 flex items-center justify-between gap-3">
+              <div className="bg-[#0B162C] text-white px-5 sm:px-7 py-3 sm:py-3.5 flex items-center justify-between gap-3">
                 <span className="text-xs font-semibold tracking-wide text-white/95">
                   Akses Portal
                 </span>
@@ -282,9 +282,9 @@ export function PortalGate({
                 </span>
               </div>
 
-              <form onSubmit={handleLoginSubmit} className="p-7 sm:p-8 space-y-6 bg-white">
-                <div className="space-y-1.5">
-                  <h2 className="font-display text-2xl font-bold text-[#0B162C] leading-tight">
+              <form onSubmit={handleLoginSubmit} className="p-5 sm:p-8 space-y-5 sm:space-y-6 bg-white">
+                <div className="space-y-1">
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0B162C] leading-tight">
                     Masukkan Kode Akses
                   </h2>
                   <p className="text-xs sm:text-[13px] text-[#64748B] leading-relaxed">
@@ -375,6 +375,34 @@ export function PortalGate({
                   )}
                 </button>
               </form>
+            </div>
+          </section>
+
+          {/* Mobile/Tablet 4-Role Overview — placed neatly below the PIN card */}
+          <section className="lg:hidden border-t border-[#D8E2F0] pt-5 grid grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <div className="font-mono-tabular text-[0.7rem] font-bold text-[#EA580C]">01 · Customer</div>
+              <p className="text-[0.72rem] text-[#64748B] leading-relaxed">
+                Laporkan temuan NG &amp; Fullfillment, balas klarifikasi, dan pantau validasi.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <div className="font-mono-tabular text-[0.7rem] font-bold text-[#1D6BFF]">02 · Admin ENG</div>
+              <p className="text-[0.72rem] text-[#64748B] leading-relaxed">
+                Validasi laporan lintas dept, tetapkan section terdampak, dan kelola PIC.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <div className="font-mono-tabular text-[0.7rem] font-bold text-[#4338CA]">03 · PIC ENG</div>
+              <p className="text-[0.72rem] text-[#64748B] leading-relaxed">
+                Tangani perbaikan dokumen per modul section dan unggah foto evidence.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <div className="font-mono-tabular text-[0.7rem] font-bold text-[#0F766E]">04 · Manager</div>
+              <p className="text-[0.72rem] text-[#64748B] leading-relaxed">
+                Pantau Monitoring Section dan Dashboard performa ENG lintas dept.
+              </p>
             </div>
           </section>
         </div>

@@ -257,7 +257,7 @@ export function EnderReportModal({
   return (
     <div
       data-ender-open="true"
-      className="fixed inset-0 z-75 bg-[#0B162C]/70 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-5"
+      className="fixed inset-0 z-75 bg-[#0B162C]/70 backdrop-blur-[2px] flex items-center justify-center p-0 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label={`Pratinjau Dokumen ENDER ${ticket.assyNo}`}
@@ -265,7 +265,7 @@ export function EnderReportModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-6xl max-h-[94vh] bg-[#E2E8F0] rounded-xl overflow-hidden endoc-modal-frame flex flex-col animate-modal-enter"
+        className="w-full max-w-6xl h-[100dvh] sm:h-auto sm:max-h-[94vh] bg-[#E2E8F0] rounded-none sm:rounded-xl overflow-hidden endoc-modal-frame flex flex-col animate-modal-enter"
       >
         {/* MODAL ACTION BAR */}
         <div className="px-5 py-3.5 bg-[#0B162C] text-white border-b border-[#1E335A] flex items-center justify-between gap-3 flex-wrap shrink-0">

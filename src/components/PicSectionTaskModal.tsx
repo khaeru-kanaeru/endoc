@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -41,6 +40,7 @@ import {
   PRIORITY_META,
   summarizeComplaintTitle,
 } from '../utils/ngflow';
+import { PhotoCaptureControls } from './PhotoCaptureControls';
 
 interface PicSectionTaskModalProps {
   open: boolean;
@@ -101,7 +101,6 @@ export function PicSectionTaskModal({
   const [keepExistingEvidence, setKeepExistingEvidence] = useState(true);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const picInputRef = useRef<HTMLInputElement>(null);
   const picComboboxRef = useRef<HTMLDivElement>(null);
   const picComboboxInputRef = useRef<HTMLInputElement>(null);
@@ -368,19 +367,6 @@ export function PicSectionTaskModal({
       : null;
   const effectiveEvidenceSrc = evidencePreview || savedEvidenceSrc;
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const compressed = await compressImageFile(file);
-      setEvidencePreview(compressed);
-      setKeepExistingEvidence(false);
-    } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Gagal memproses gambar evidence.', 'error');
-    }
-  };
-
   const selectedRegisteredUser =
     activePicUsers.find((u) => u.id === selectedPicUserId) || null;
 
@@ -590,7 +576,7 @@ export function PicSectionTaskModal({
 
   return (
     <div
-      className="fixed inset-0 z-80 bg-[#0B162C]/55 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-5 overflow-hidden"
+      className="fixed inset-0 z-80 bg-[#0B162C]/55 backdrop-blur-[2px] flex items-center justify-center p-0 sm:p-5 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label={`Detail Section ${sectionMeta.label} · ${ticket.assyNo}`}
@@ -600,10 +586,10 @@ export function PicSectionTaskModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl max-h-[92vh] bg-white rounded-xl overflow-hidden endoc-modal-frame flex flex-col animate-modal-enter"
+        className="w-full h-[100dvh] sm:h-auto sm:max-w-5xl sm:max-h-[92vh] bg-white rounded-none sm:rounded-xl overflow-hidden endoc-modal-frame flex flex-col animate-modal-enter"
       >
         {/* Rich Colored Top Modal Header */}
-        <div className="px-5 py-3.5 bg-gradient-to-r from-[#0B162C] via-[#153166] to-[#1D6BFF] text-white border-b border-[#0B162C]/30 flex items-center justify-between gap-3 flex-wrap shrink-0">
+        <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-gradient-to-r from-[#0B162C] via-[#153166] to-[#1D6BFF] text-white border-b border-[#0B162C]/30 flex items-center justify-between gap-2.5 shrink-0">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="px-2.5 py-0.5 text-[0.7rem] font-extrabold uppercase tracking-wider rounded-md bg-white/15 border border-white/25 text-white">
@@ -1305,15 +1291,19 @@ export function PicSectionTaskModal({
                     <Paperclip className="w-3.5 h-3.5 text-[#1D6BFF]" />
                     <span>Foto Evidence Penyelesaian</span>
                   </span>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="text-xs font-bold text-[#1D6BFF] hover:text-[#0B162C] cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>{effectiveEvidenceSrc ? 'Ganti Evidence' : 'Upload / Paste (Ctrl+V)'}</span>
-                    </button>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <PhotoCaptureControls
+                      hasPhoto={Boolean(effectiveEvidenceSrc)}
+                      disabled={submitting}
+                      accent="blue"
+                      variant="compact"
+                      onPhotoCaptured={(compressed) => {
+                        setEvidencePreview(compressed);
+                        setKeepExistingEvidence(false);
+                        onShowToast('Foto evidence dikompres & siap disimpan.', 'success');
+                      }}
+                      onError={(msg) => onShowToast(msg, 'error')}
+                    />
                     {effectiveEvidenceSrc && (
                       <button
                         type="button"
@@ -1321,7 +1311,7 @@ export function PicSectionTaskModal({
                           setEvidencePreview(null);
                           setKeepExistingEvidence(false);
                         }}
-                        className="text-xs font-bold text-red-600 hover:underline cursor-pointer inline-flex items-center gap-1"
+                        className="min-h-[38px] sm:min-h-0 px-2 py-1 text-xs font-bold text-red-600 hover:underline cursor-pointer inline-flex items-center gap-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Hapus</span>
@@ -1329,14 +1319,6 @@ export function PicSectionTaskModal({
                     )}
                   </div>
                 </div>
-
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
 
                 {effectiveEvidenceSrc ? (
                   <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 border border-slate-200/80">
@@ -1383,15 +1365,15 @@ export function PicSectionTaskModal({
           </div>
 
           {/* Bottom Footer Action Bar */}
-          <div className="px-5 py-3 bg-[#F4F7FC] border-t border-[#D8E2F0] flex items-center justify-between gap-3 flex-wrap shrink-0">
+          <div className="px-4 sm:px-5 py-3 pb-safe bg-[#F4F7FC] border-t border-[#D8E2F0] flex items-center justify-between gap-2.5 flex-wrap shrink-0">
             <button
               type="button"
               disabled={submitting}
               onClick={onClose}
-              className="px-4 py-2 text-xs font-bold text-[#3B4B68] bg-white border border-[#CFDCEE] rounded-lg hover:bg-[#EEF3FA] hover:text-[#0B162C] cursor-pointer inline-flex items-center gap-2 transition-colors"
+              className="min-h-[42px] sm:min-h-0 px-3.5 sm:px-4 py-2 text-xs font-bold text-[#3B4B68] bg-white border border-[#CFDCEE] rounded-lg hover:bg-[#EEF3FA] hover:text-[#0B162C] cursor-pointer inline-flex items-center gap-2 transition-colors"
             >
               <span>{isTaskActionLocked ? 'Tutup' : 'Batal'}</span>
-              <kbd className="px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-bold text-[#64748B] bg-[#EEF3FA] border border-[#D8E2F0] rounded leading-none">
+              <kbd className="hidden sm:inline-flex px-1.5 py-0.5 text-[0.62rem] font-mono-tabular font-bold text-[#64748B] bg-[#EEF3FA] border border-[#D8E2F0] rounded leading-none">
                 Esc
               </kbd>
             </button>
@@ -1407,12 +1389,12 @@ export function PicSectionTaskModal({
                 <span>Hanya {modalAssignmentEval.assignedPicName} yang dapat mengerjakan</span>
               </span>
             ) : (
-            <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="flex items-center gap-2 flex-1 sm:flex-none justify-end">
               <button
                 type="button"
                 disabled={submitting}
                 onClick={handlePendingButtonClick}
-                className={`px-4 py-2 text-xs font-extrabold rounded-lg cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50 transition-all shadow-xs ${
+                className={`min-h-[42px] sm:min-h-0 px-3.5 sm:px-4 py-2 text-xs font-extrabold rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-50 transition-all shadow-xs ${
                   pendingMode
                     ? 'bg-gradient-to-b from-[#F59E0B] to-[#D97706] text-white border border-[#B45309] hover:brightness-105'
                     : 'bg-[#FFFBEB] text-[#B45309] border border-[#F59E0B] hover:bg-[#FEF3C7]'
@@ -1431,7 +1413,7 @@ export function PicSectionTaskModal({
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-5 py-2 text-xs font-extrabold text-white bg-gradient-to-b from-[#10B981] via-[#059669] to-[#047857] border border-[#047857] hover:brightness-105 rounded-lg cursor-pointer inline-flex items-center gap-2 disabled:opacity-50 transition-all shadow-[0_2px_8px_-1px_rgba(5,150,105,0.4)]"
+                className="min-h-[42px] sm:min-h-0 flex-1 sm:flex-none justify-center px-4 sm:px-5 py-2 text-xs font-extrabold text-white bg-gradient-to-b from-[#10B981] via-[#059669] to-[#047857] border border-[#047857] hover:brightness-105 rounded-lg cursor-pointer inline-flex items-center gap-2 disabled:opacity-50 transition-all shadow-[0_2px_8px_-1px_rgba(5,150,105,0.4)]"
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{submitting ? 'Menyimpan...' : 'Close Section'}</span>

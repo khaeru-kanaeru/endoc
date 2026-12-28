@@ -439,22 +439,40 @@ export function PicEngPortal({
       {/* RESOLVE HEADER */}
       <header className="sticky top-0 z-40 glass-header-eng text-[#0B162C] shrink-0">
         <div className="h-[2.5px] w-full endoc-gradient-bar" aria-hidden="true" />
-        <div className="w-full px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex items-center gap-2.5 min-w-0" title="RESOLVE — Report & Engineering Solution Verification">
+        <div className="w-full px-3 sm:px-6 h-13 sm:h-14 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            {selectedSection && canSwitchSections && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectSection(null);
+                  onSelectTaskTicketId(null);
+                  setSearchQuery('');
+                  setPriorityFilter('all');
+                  setStatusTab('all');
+                }}
+                title="Ganti Section"
+                aria-label="Ganti Section"
+                className="sm:hidden h-8 w-8 text-white bg-[#0B162C] active:bg-[#1D6BFF] rounded-lg cursor-pointer inline-flex items-center justify-center shrink-0 transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0" title="RESOLVE — Report & Engineering Solution Verification">
               <img
                 src={resolveWordmarkImg}
                 alt="RESOLVE"
-                className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
+                className="h-4 sm:h-5 w-auto object-contain shrink-0 select-none"
               />
               <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />
-              <span className="font-display text-sm sm:text-[0.95rem] font-bold text-[#0B162C] whitespace-nowrap">
+              <span className="font-display text-xs sm:text-[0.95rem] font-bold text-[#0B162C] whitespace-nowrap">
                 PIC ENG
               </span>
               {selectedSection && (
                 <>
-                  <span className="text-[#CBD5E1] select-none" aria-hidden="true">/</span>
-                  <span className="text-xs sm:text-sm font-bold text-[#1D6BFF] truncate">
+                  <span className="hidden sm:inline text-[#CBD5E1] select-none" aria-hidden="true">/</span>
+                  <span className="hidden sm:inline text-xs sm:text-sm font-bold text-[#1D6BFF] truncate">
                     {ENG_SECTION_META[selectedSection].label}
                   </span>
                 </>
@@ -471,7 +489,7 @@ export function PicEngPortal({
                   setPriorityFilter('all');
                   setStatusTab('all');
                 }}
-                className="h-9 px-3.5 text-xs font-bold text-white bg-[#0B162C] hover:bg-[#1D6BFF] rounded-lg cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors shadow-xs"
+                className="hidden sm:inline-flex h-9 px-3.5 text-xs font-bold text-white bg-[#0B162C] hover:bg-[#1D6BFF] rounded-lg cursor-pointer items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors shadow-xs"
               >
                 <ArrowLeft className="w-4 h-4 shrink-0" />
                 <span>Ganti Section</span>
@@ -479,7 +497,7 @@ export function PicEngPortal({
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {loggedInPicUser && (
               <div
                 title={`Masuk dengan kode pribadi 00${loggedInPicUser.userCode}`}
@@ -507,7 +525,7 @@ export function PicEngPortal({
                     : 'Pilih Section terlebih dahulu untuk menerima notifikasi job masuk'
                 }
                 aria-label="Notifikasi Job Baru Section"
-                className={`h-8 px-2.5 rounded-lg border cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 text-xs font-semibold ${
+                className={`h-8 w-8 lg:w-auto px-0 lg:px-2.5 rounded-lg border cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 text-xs font-semibold ${
                   notificationPermission === 'granted' && desktopNotifEnabled && hasWatchedNotifSection
                     ? 'bg-[#059669] border-[#059669] text-white hover:bg-[#047857]'
                     : 'bg-white border-[#D8E2F0] text-[#3B4B68] hover:bg-[#EEF3FA] hover:text-[#0B162C]'
@@ -532,10 +550,10 @@ export function PicEngPortal({
               type="button"
               onClick={onSignOut}
               title="Keluar Portal PIC ENG"
-              className="h-8 px-2.5 text-xs font-semibold text-[#3B4B68] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#D8E2F0] hover:border-red-200 rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex h-8 px-2.5 text-xs font-semibold text-[#3B4B68] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#D8E2F0] hover:border-red-200 rounded-lg cursor-pointer items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">Keluar</span>
+              <span className="hidden md:inline">Keluar</span>
             </button>
 
             <KebabMenu
@@ -546,6 +564,22 @@ export function PicEngPortal({
             />
           </div>
         </div>
+        {loggedInPicUser && (
+          <div className="sm:hidden px-3 pb-2 flex items-center justify-between gap-2 text-[0.72rem]">
+            <span className="inline-flex items-center gap-1.5 font-bold text-[#0B162C] truncate">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#1D6BFF] shrink-0" />
+              <span className="truncate">{loggedInPicUser.name}</span>
+              <span className="font-mono-tabular text-[0.68rem] text-[#1D6BFF]">
+                00{loggedInPicUser.userCode}
+              </span>
+            </span>
+            {selectedSection && (
+              <span className="font-bold text-[#1D6BFF] shrink-0">
+                {ENG_SECTION_META[selectedSection].shortTag}
+              </span>
+            )}
+          </div>
+        )}
       </header>
 
       {syncError && (
@@ -565,15 +599,20 @@ export function PicEngPortal({
 
       {/* MAIN CONTENT */}
       <main
-        className={`w-full px-4 sm:px-6 py-4 flex-1 min-h-0 flex flex-col ${
+        className={`w-full px-3 sm:px-6 py-3 sm:py-4 pb-safe flex-1 min-h-0 flex flex-col ${
           selectedSection && boardLayout === 'kanban' ? 'lg:overflow-hidden' : ''
         }`}
       >
         {loading ? (
           <div className="flex-1 w-full flex items-center justify-center py-6">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 w-full lg:hidden">
+              {availableSectionIds.map((secId) => (
+                <div key={secId} className="h-28 rounded-xl glass-panel animate-pulse" />
+              ))}
+            </div>
             <div
-              className={`w-full flex items-center justify-center px-4 sm:px-8 lg:px-12 ${
-                isCompactBladeDeck ? 'gap-4 sm:gap-5 flex-wrap sm:flex-nowrap' : 'gap-2 sm:gap-2.5 lg:gap-3'
+              className={`hidden lg:flex w-full items-center justify-center px-8 lg:px-12 ${
+                isCompactBladeDeck ? 'gap-5 flex-nowrap' : 'gap-2.5 lg:gap-3'
               }`}
             >
               {availableSectionIds.map((secId) => (
@@ -581,8 +620,8 @@ export function PicEngPortal({
                   key={secId}
                   className={
                     isCompactBladeDeck
-                      ? 'relative w-[170px] sm:w-[210px] lg:w-[230px] max-w-[240px] flex-none h-[420px] sm:h-[490px] lg:h-[540px]'
-                      : 'relative flex-1 min-w-[96px] sm:min-w-[116px] max-w-[190px] h-[460px] sm:h-[520px] lg:h-[580px]'
+                      ? 'relative w-[210px] lg:w-[230px] max-w-[240px] flex-none h-[490px] lg:h-[540px]'
+                      : 'relative flex-1 min-w-[116px] max-w-[190px] h-[520px] lg:h-[580px]'
                   }
                 >
                   <div className="section-blade-bg opacity-60 animate-pulse" />
@@ -591,16 +630,16 @@ export function PicEngPortal({
             </div>
           </div>
         ) : !selectedSection ? (
-          /* SECTION UPRIGHT ELONGATED HEXAGON SELECTOR (SCOPED FOR ASSIGNED PIC USERS, ALL 10 FOR LINTAS SECTION) */
-          <div className="flex-1 w-full flex flex-col items-center justify-center pt-6 sm:pt-8 pb-4">
+          /* SECTION SELECTOR: 2-COL TOUCH GRID ON MOBILE/TABLET + UPRIGHT BLADE DECK ON DESKTOP */
+          <div className="flex-1 w-full flex flex-col items-center lg:justify-center pt-3 sm:pt-6 lg:pt-8 pb-6">
             <div className="w-full flex flex-col items-center">
-              <div className="text-center space-y-1.5 mb-8 sm:mb-10 lg:mb-12">
-                <p className="font-mono-tabular text-[0.72rem] font-semibold tracking-widest text-[#1D6BFF]">
+              <div className="text-center space-y-1.5 mb-5 sm:mb-8 lg:mb-12">
+                <p className="font-mono-tabular text-[0.68rem] sm:text-[0.72rem] font-semibold tracking-widest text-[#1D6BFF]">
                   {loggedInPicUser
                     ? `MODUL SECTION ENGINEERING · ${loggedInPicUser.name.toUpperCase()}`
                     : 'MODUL SECTION ENGINEERING'}
                 </p>
-                <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-[#0B162C]">
+                <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-bold text-[#0B162C]">
                   Pilih <span className="endoc-gradient-text">Section</span>
                 </h1>
                 {loggedInPicUser && (
@@ -612,12 +651,77 @@ export function PicEngPortal({
                 )}
               </div>
 
-              <div className="w-full overflow-x-auto overflow-y-visible">
+              {/* MOBILE & TABLET 2-3 COLUMN TOUCH CARD GRID */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 w-full max-w-3xl lg:hidden">
+                {availableSectionIds.map((secId, idx) => {
+                  const orderNum = String(idx + 1).padStart(2, '0');
+                  const meta = ENG_SECTION_META[secId];
+                  const stats = moduleStats.get(secId) || {
+                    open: 0,
+                    pending: 0,
+                    close: 0,
+                    ignored: 0,
+                    total: 0,
+                    criticalOpen: 0,
+                  };
+                  const activeCount = stats.open + stats.pending;
+
+                  return (
+                    <button
+                      key={secId}
+                      type="button"
+                      onClick={() => onSelectSection(secId)}
+                      className="group text-left p-3.5 rounded-xl bg-white/95 border border-[#D8E2F0] active:scale-[0.98] hover:border-[#1D6BFF] shadow-[0_2px_10px_rgba(11,22,44,0.06)] transition-all cursor-pointer flex flex-col justify-between gap-2.5 min-h-[116px]"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-mono-tabular text-xs font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded-md leading-none">
+                          {orderNum}
+                        </span>
+                        {stats.criticalOpen > 0 ? (
+                          <span className="font-mono-tabular text-[0.65rem] font-extrabold text-white bg-[#DC2626] px-1.5 py-0.5 rounded-md leading-none">
+                            {stats.criticalOpen} Kritis
+                          </span>
+                        ) : activeCount > 0 ? (
+                          <span className="font-mono-tabular text-[0.65rem] font-extrabold text-[#EA580C] bg-[#FFF7ED] border border-[#FDBA74] px-1.5 py-0.5 rounded-md leading-none">
+                            {activeCount} Aktif
+                          </span>
+                        ) : (
+                          <span className="font-mono-tabular text-[0.65rem] font-bold text-[#64748B]">
+                            0 Aktif
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="font-display text-[0.92rem] font-bold text-[#0B162C] leading-tight group-hover:text-[#1D6BFF] transition-colors">
+                          {meta.label}
+                        </p>
+                        <p className="text-[0.68rem] text-[#64748B] line-clamp-2 leading-snug">
+                          {meta.description}
+                        </p>
+                      </div>
+
+                      <div className="pt-2 border-t border-[#E6EDF7] flex items-center gap-2 text-[0.65rem] font-mono-tabular font-semibold text-[#5A6E8C]">
+                        <span className={stats.open > 0 ? 'text-[#EA580C] font-bold' : ''}>
+                          Open {stats.open}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className={stats.pending > 0 ? 'text-[#D97706] font-bold' : ''}>
+                          Pend {stats.pending}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* DESKTOP UPRIGHT HEXAGON BLADE DECK */}
+              <div className="hidden lg:block w-full overflow-x-auto overflow-y-visible">
                 <div
                   className={
                     isCompactBladeDeck
-                      ? 'section-blade-deck w-full flex items-center justify-center flex-wrap sm:flex-nowrap gap-4 sm:gap-5 px-4 sm:px-8 pt-8 pb-16'
-                      : 'section-blade-deck w-full min-w-[1040px] flex items-center justify-center gap-1.5 sm:gap-2 lg:gap-2.5 px-4 sm:px-6 lg:px-8 pt-8 pb-16'
+                      ? 'section-blade-deck w-full flex items-center justify-center flex-nowrap gap-5 px-8 pt-8 pb-16'
+                      : 'section-blade-deck w-full min-w-[1040px] flex items-center justify-center gap-2 lg:gap-2.5 px-6 lg:px-8 pt-8 pb-16'
                   }
                 >
                   {availableSectionIds.map((secId, idx) => {
@@ -629,8 +733,8 @@ export function PicEngPortal({
                         key={secId}
                         className={
                           isCompactBladeDeck
-                            ? 'section-blade-slot relative w-[180px] sm:w-[215px] lg:w-[235px] max-w-[240px] flex-none h-[440px] sm:h-[500px] lg:h-[560px] z-1 hover:z-30 focus-within:z-30'
-                            : 'section-blade-slot relative flex-1 min-w-[96px] sm:min-w-[110px] max-w-[180px] h-[500px] sm:h-[570px] lg:h-[630px] xl:h-[670px] z-1 hover:z-30 focus-within:z-30'
+                            ? 'section-blade-slot relative w-[215px] lg:w-[235px] max-w-[240px] flex-none h-[500px] lg:h-[560px] z-1 hover:z-30 focus-within:z-30'
+                            : 'section-blade-slot relative flex-1 min-w-[110px] max-w-[180px] h-[570px] lg:h-[630px] xl:h-[670px] z-1 hover:z-30 focus-within:z-30'
                         }
                       >
                         <button
@@ -640,13 +744,13 @@ export function PicEngPortal({
                           className="section-blade-trigger group relative w-full h-full focus:outline-none cursor-pointer"
                         >
                           <div className="section-blade-bg" aria-hidden="true" />
-                          <div className="section-blade-content pointer-events-none relative z-10 w-full h-full flex flex-col items-center justify-between py-11 sm:py-12 lg:py-14 overflow-hidden select-none">
-                            <span className="text-[2rem] sm:text-[2.45rem] lg:text-[2.95rem] font-black leading-none tracking-tight text-white tabular-nums transition-transform duration-300 ease-out group-hover:scale-105 shrink-0">
+                          <div className="section-blade-content pointer-events-none relative z-10 w-full h-full flex flex-col items-center justify-between py-12 lg:py-14 overflow-hidden select-none">
+                            <span className="text-[2.45rem] lg:text-[2.95rem] font-black leading-none tracking-tight text-white tabular-nums transition-transform duration-300 ease-out group-hover:scale-105 shrink-0">
                               {orderNum}
                             </span>
 
                             <div className="flex-1 min-h-0 flex items-end justify-center w-full pt-3 overflow-hidden">
-                              <span className="section-blade-vertical-title font-display text-[1.95rem] sm:text-[2.3rem] lg:text-[2.6rem] xl:text-[2.95rem] font-black tracking-[-0.01em] whitespace-nowrap leading-[0.86] text-left">
+                              <span className="section-blade-vertical-title font-display text-[2.3rem] lg:text-[2.6rem] xl:text-[2.95rem] font-black tracking-[-0.01em] whitespace-nowrap leading-[0.86] text-left">
                                 {verticalTitle}
                               </span>
                             </div>
@@ -661,15 +765,15 @@ export function PicEngPortal({
           </div>
         ) : (
           /* SECTION WORKSPACE: CLEAN LIST (DEFAULT) OR 3-COLUMN KANBAN */
-          <div className="flex-1 min-h-0 flex flex-col gap-3.5 w-full">
+          <div className="flex-1 min-h-0 flex flex-col gap-3 sm:gap-3.5 w-full">
             {/* Section Header & Prominent Action Controls */}
-            <div className="flex items-end justify-between gap-4 flex-wrap pb-3 border-b border-[#D8E2F0] shrink-0">
+            <div className="flex items-end justify-between gap-3 sm:gap-4 flex-wrap pb-3 border-b border-[#D8E2F0] shrink-0">
               <div className="flex items-center gap-3 flex-wrap">
                 <div>
-                  <p className="font-mono-tabular text-[0.7rem] font-semibold text-[#1D6BFF]">
+                  <p className="font-mono-tabular text-[0.68rem] sm:text-[0.7rem] font-semibold text-[#1D6BFF]">
                     ANTREAN SECTION PIC ENG
                   </p>
-                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B162C] leading-tight">
+                  <h1 className="font-display text-xl sm:text-3xl font-bold text-[#0B162C] leading-tight">
                     {ENG_SECTION_META[selectedSection].label}
                   </h1>
                 </div>
@@ -683,7 +787,7 @@ export function PicEngPortal({
                       setPriorityFilter('all');
                       setStatusTab('all');
                     }}
-                    className="h-9 px-3.5 text-xs font-bold text-[#0B162C] bg-white hover:bg-[#0B162C] hover:text-white border-2 border-[#0B162C]/20 hover:border-[#0B162C] rounded-xl cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shadow-xs"
+                    className="hidden sm:inline-flex h-9 px-3.5 text-xs font-bold text-[#0B162C] bg-white hover:bg-[#0B162C] hover:text-white border-2 border-[#0B162C]/20 hover:border-[#0B162C] rounded-xl cursor-pointer items-center gap-1.5 whitespace-nowrap transition-colors shadow-xs"
                   >
                     <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                     <span>Ganti Section</span>

@@ -79,7 +79,7 @@ export function GlobalSearchModal({
 
   return (
     <div
-      className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs z-120 flex items-start justify-center p-4 sm:pt-14"
+      className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs z-120 flex items-start justify-center p-0 sm:p-4 sm:pt-14"
       role="dialog"
       aria-modal="true"
       aria-labelledby="globalSearchTitle"
@@ -87,7 +87,7 @@ export function GlobalSearchModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white border border-[#CFDCEE] rounded-2xl w-full max-w-3xl max-h-[82vh] flex flex-col overflow-hidden shadow-2xl animate-modal-enter">
+      <div className="bg-white border border-[#CFDCEE] rounded-none sm:rounded-2xl w-full max-w-3xl h-[100dvh] sm:h-auto sm:max-h-[82vh] flex flex-col overflow-hidden shadow-2xl animate-modal-enter">
         {/* Colored Top Header Strip */}
         <div
           className={`px-5 py-3.5 text-white flex items-center justify-between gap-3 shrink-0 ${

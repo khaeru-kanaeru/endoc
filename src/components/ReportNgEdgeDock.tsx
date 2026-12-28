@@ -84,7 +84,7 @@ export function ReportNgEdgeDock({ onOpen }: ReportNgEdgeDockProps) {
 
   return (
     <div
-      className="fixed right-0 top-[130px] h-[calc(100vh-152px)] min-h-[340px] max-h-[880px] z-40 pointer-events-none select-none flex items-stretch"
+      className="hidden md:flex fixed right-0 top-[130px] h-[calc(100vh-152px)] min-h-[340px] max-h-[880px] z-40 pointer-events-none select-none items-stretch"
       aria-label="Dock Report NG Document Baru"
     >
       {/* Outer periodic peek wrapper stays pointer-events-none so offscreen width never blocks page controls */}

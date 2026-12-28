@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Camera,
   Check,
   ChevronDown,
   ChevronRight,
@@ -27,6 +26,7 @@ import {
   PRIORITY_META,
   TAG_RULES,
 } from '../utils/ngflow';
+import { PhotoCaptureControls } from './PhotoCaptureControls';
 import { PicSectionRemarksCard } from './PicSectionRemarksCard';
 import { ValidationStampBadge } from './ValidationStampBadge';
 
@@ -88,7 +88,6 @@ export function EngineeringValidationModal({
   const [keepExistingPhoto, setKeepExistingPhoto] = useState(true);
   const [showEarlierRounds, setShowEarlierRounds] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const picConfirmInputRef = useRef<HTMLInputElement>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -312,19 +311,6 @@ export function EngineeringValidationModal({
     });
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const compressed = await compressImageFile(file);
-      setPhotoPreview(compressed);
-      setKeepExistingPhoto(false);
-    } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Gagal memproses gambar.', 'error');
-    }
-  };
-
   // Validate body and open separate floating PIC confirmation modal
   const handleOpenPicConfirm = (e: React.FormEvent) => {
     e.preventDefault();
@@ -386,14 +372,14 @@ export function EngineeringValidationModal({
   return (
     <>
       <div
-        className="fixed inset-0 bg-[#0B162C]/60 backdrop-blur-[2px] z-120 flex flex-col p-2 sm:p-4 lg:p-5 overflow-hidden"
+        className="fixed inset-0 bg-[#0B162C]/60 backdrop-blur-[2px] z-120 flex flex-col p-0 sm:p-4 lg:p-5 overflow-hidden"
         role="dialog"
         aria-modal="true"
         aria-labelledby="engValidationComparisonTitle"
       >
-        <div className="w-full h-full max-w-[1680px] mx-auto bg-white rounded-xl overflow-hidden endoc-modal-frame animate-modal-enter flex flex-col">
+        <div className="w-full h-[100dvh] sm:h-full max-w-[1680px] mx-auto bg-white rounded-none sm:rounded-xl overflow-hidden endoc-modal-frame animate-modal-enter flex flex-col">
           {/* Rich Colored Top Full-Screen Header Bar */}
-          <div className="px-5 py-3.5 bg-gradient-to-r from-[#0B162C] via-[#153166] to-[#1D6BFF] text-white border-b border-[#0B162C]/30 flex items-center justify-between gap-3 flex-wrap shrink-0">
+          <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-gradient-to-r from-[#0B162C] via-[#153166] to-[#1D6BFF] text-white border-b border-[#0B162C]/30 flex items-center justify-between gap-2.5 shrink-0">
             <div className="flex items-center gap-2.5 flex-wrap min-w-0">
               <span className="px-2.5 py-1 text-[0.7rem] font-extrabold uppercase tracking-wider text-white bg-white/15 border border-white/25 rounded-md inline-flex items-center gap-1.5">
                 <Maximize2 className="w-3.5 h-3.5 text-[#93C5FD]" />
@@ -873,20 +859,24 @@ export function EngineeringValidationModal({
 
                 {/* Compact Engineering Attachment Preview */}
                 <div className="pt-3 border-t border-blue-200/50 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
                     <span className="font-bold text-blue-950 inline-flex items-center gap-1.5">
                       <Paperclip className="w-3.5 h-3.5 text-blue-600" />
                       Lampiran Engineering
                     </span>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="text-xs font-bold text-slate-700 hover:text-blue-700 cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Camera className="w-3.5 h-3.5" />
-                        {effectiveEngPhotoSrc ? 'Ganti Foto' : 'Tambah Foto (Ctrl+V)'}
-                      </button>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <PhotoCaptureControls
+                        hasPhoto={Boolean(effectiveEngPhotoSrc)}
+                        disabled={submitting}
+                        accent="blue"
+                        variant="compact"
+                        onPhotoCaptured={(compressed) => {
+                          setPhotoPreview(compressed);
+                          setKeepExistingPhoto(false);
+                          onShowToast('Foto lampiran Engineering dikompres & siap dikirim.', 'success');
+                        }}
+                        onError={(msg) => onShowToast(msg, 'error')}
+                      />
                       {effectiveEngPhotoSrc && (
                         <button
                           type="button"
@@ -894,7 +884,7 @@ export function EngineeringValidationModal({
                             setPhotoPreview(null);
                             setKeepExistingPhoto(false);
                           }}
-                          className="text-xs font-bold text-red-600 hover:underline cursor-pointer inline-flex items-center gap-1"
+                          className="min-h-[38px] sm:min-h-0 px-2 py-1 text-xs font-bold text-red-600 hover:underline cursor-pointer inline-flex items-center gap-1"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           Hapus
@@ -947,17 +937,8 @@ export function EngineeringValidationModal({
               </div>
             </div>
 
-            {/* hidden file input for Engineering photo */}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleFileChange}
-              className="hidden"
-            />
-
             {/* Bottom Action Bar */}
-            <div className="px-5 py-3.5 bg-[#F8FAFD] border-t border-[#D8E2F0] flex items-center justify-between gap-3 flex-wrap shrink-0">
+            <div className="px-4 sm:px-5 py-3 pb-safe bg-[#F8FAFD] border-t border-[#D8E2F0] flex items-center justify-between gap-2.5 shrink-0">
               <button
                 type="button"
                 disabled={submitting}
@@ -965,7 +946,7 @@ export function EngineeringValidationModal({
                   setPicConfirmOpen(false);
                   onClose();
                 }}
-                className="px-4 py-2 text-xs font-semibold text-[#3B4B68] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer transition-colors"
+                className="min-h-[42px] sm:min-h-0 px-4 py-2 text-xs font-semibold text-[#3B4B68] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer transition-colors"
               >
                 Batal
               </button>
@@ -973,7 +954,7 @@ export function EngineeringValidationModal({
               <button
                 type="submit"
                 disabled={submitting || !body.trim()}
-                className={`px-5 py-2.5 text-xs font-bold text-white rounded-lg cursor-pointer inline-flex items-center gap-2 disabled:opacity-50 transition-colors whitespace-nowrap shadow-xs ${
+                className={`min-h-[42px] sm:min-h-0 flex-1 sm:flex-none justify-center px-5 py-2.5 text-xs font-bold text-white rounded-lg cursor-pointer inline-flex items-center gap-2 disabled:opacity-50 transition-colors whitespace-nowrap shadow-xs ${
                   isNeedInfoAction
                     ? 'bg-[#D97706] hover:bg-[#B45309]'
                     : 'bg-[#1D6BFF] hover:bg-[#1557D0]'

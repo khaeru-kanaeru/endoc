@@ -2,7 +2,6 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo
 import {
   AlertTriangle,
   ArrowLeft,
-  Camera,
   ExternalLink,
   FileCheck2,
   FileEdit,
@@ -26,6 +25,7 @@ import {
   PROD_DEPT_NG_CATEGORIES,
 } from '../utils/ngflow';
 import { HistoryFilterInput } from './HistoryFilterInput';
+import { PhotoCaptureControls } from './PhotoCaptureControls';
 import { TicketStatusMarker } from './TicketStatusMarker';
 
 export interface InlineComposePanelHandle {
@@ -132,7 +132,6 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     const prodPicInputRef = useRef<HTMLInputElement>(null);
     const tagSelectRef = useRef<HTMLSelectElement>(null);
     const rawTextareaRef = useRef<HTMLTextAreaElement>(null);
-    const fileInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
       setDocType(activeDraft?.docType === 'fulfillment' ? 'fulfillment' : defaultDocType);
@@ -317,19 +316,6 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       pendingAfterCloseRef.current = null;
     };
 
-    const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const compressed = await compressImageFile(file);
-        setProdPhoto(compressed);
-        onShowToast('Foto bukti Customer dikompres & dilampirkan.', 'success');
-      } catch (err) {
-        onShowToast(err instanceof Error ? err.message : 'Gagal memproses foto.', 'error');
-      }
-      e.target.value = '';
-    };
-
     const handleClickSaveDraft = () => {
       if (!assyNo.trim() && !cctNo.trim() && !wpNo.trim() && !rawText.trim() && !prodPhoto) {
         onShowToast('Isi minimal satu kolom sebelum menyimpan ke Draf.', 'warning');
@@ -438,9 +424,9 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
         </div>
 
         {/* Document Type Switcher (Document NG vs Document Fullfillment) */}
-        <div className="px-5 py-2.5 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-3 flex-wrap shrink-0">
+        <div className="px-4 sm:px-5 py-2.5 bg-[#F8FAFD] border-b border-[#D8E2F0] flex items-center justify-between gap-2.5 flex-wrap shrink-0">
           <div
-            className="inline-flex items-center p-0.5 bg-white border border-[#D8E2F0] rounded-lg gap-0.5"
+            className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center p-0.5 bg-white border border-[#D8E2F0] rounded-lg gap-0.5"
             role="tablist"
             aria-label="Pilih Jenis Dokumen Customer"
           >
@@ -449,7 +435,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
               role="tab"
               aria-selected={!isFulfillment}
               onClick={() => setDocType('ng')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                 !isFulfillment
                   ? 'bg-[#EA580C] text-white shadow-xs'
                   : 'text-[#3B4B68] hover:bg-[#EEF3FA] hover:text-[#0B162C]'
@@ -463,7 +449,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
               role="tab"
               aria-selected={isFulfillment}
               onClick={() => setDocType('fulfillment')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                 isFulfillment
                   ? 'bg-[#0D9488] text-white shadow-xs'
                   : 'text-[#3B4B68] hover:bg-[#EEF3FA] hover:text-[#0B162C]'
@@ -484,7 +470,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
         <form
           onSubmit={handleSubmit}
           autoComplete="off"
-          className="flex-1 overflow-y-auto p-5 space-y-4 flex flex-col bg-white"
+          className="flex-1 overflow-y-auto p-4 sm:p-5 pb-safe space-y-4 flex flex-col bg-white"
         >
           {/* Mandatory Subject Codes: ASSY, CCT, WP */}
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.45fr_0.9fr] gap-3 items-end">
@@ -841,32 +827,16 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                 </span>
               )}
             </div>
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => fileInputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  fileInputRef.current?.click();
-                }
+            <PhotoCaptureControls
+              hasPhoto={Boolean(prodPhoto)}
+              disabled={submitting}
+              accent={isFulfillment ? 'teal' : 'orange'}
+              variant="zone"
+              onPhotoCaptured={(compressed) => {
+                setProdPhoto(compressed);
+                onShowToast('Foto bukti Customer dikompres & dilampirkan.', 'success');
               }}
-              className="border border-dashed border-slate-300 rounded-lg bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:border-orange-600 hover:bg-orange-50/40 transition-colors"
-            >
-              <span className="text-xs text-slate-700 inline-flex items-center gap-2">
-                <Camera className="w-4 h-4 text-slate-500 shrink-0" />
-                <span>Pilih foto bukti atau tempel langsung (Ctrl+V)</span>
-              </span>
-              <span className="text-xs font-semibold text-slate-800 px-2.5 py-1 bg-white border border-slate-200 rounded-md">
-                Lampirkan
-              </span>
-            </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleFileChange}
-              className="hidden"
+              onError={(msg) => onShowToast(msg, 'error')}
             />
 
             {prodPhoto && (
@@ -875,13 +845,13 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                   src={prodPhoto}
                   alt="Preview Lampiran Bukti"
                   referrerPolicy="no-referrer"
-                  className="block max-h-[140px] max-w-full object-contain"
+                  className="block max-h-[160px] max-w-full object-contain"
                 />
                 <button
                   type="button"
                   onClick={() => setProdPhoto(null)}
                   title="Hapus lampiran"
-                  className="absolute top-1.5 right-1.5 bg-slate-900/90 text-white border border-white/25 w-5.5 h-5.5 rounded-full text-xs cursor-pointer flex items-center justify-center hover:bg-red-600"
+                  className="absolute top-1.5 right-1.5 bg-slate-900/90 text-white border border-white/25 w-7 h-7 sm:w-6 sm:h-6 rounded-full text-sm cursor-pointer flex items-center justify-center hover:bg-red-600"
                 >
                   &times;
                 </button>
@@ -890,13 +860,13 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           </div>
 
           {/* Footer Action Bar */}
-          <div className="pt-3 border-t border-[#D8E2F0] flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2">
+          <div className="pt-3 border-t border-[#D8E2F0] flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-2 justify-between sm:justify-start">
               <button
                 type="button"
                 onClick={handleClickSaveDraft}
                 disabled={submitting}
-                className="px-3.5 py-2 text-xs font-semibold text-[#0B162C] bg-[#F8FAFD] border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                className="min-h-[42px] sm:min-h-0 flex-1 sm:flex-none justify-center px-3.5 py-2 text-xs font-semibold text-[#0B162C] bg-[#F8FAFD] border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
               >
                 <FileEdit className="w-4 h-4 text-[#D97706]" />
                 <span>{activeDraft ? 'Perbarui Draf' : 'Simpan ke Draf'}</span>
@@ -907,7 +877,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                   type="button"
                   onClick={() => onDeleteDraft(activeDraft.id)}
                   disabled={submitting}
-                  className="px-3 py-2 text-xs font-semibold text-[#DC2626] hover:underline cursor-pointer inline-flex items-center gap-1"
+                  className="min-h-[42px] sm:min-h-0 px-3 py-2 text-xs font-semibold text-[#DC2626] hover:underline cursor-pointer inline-flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Hapus Draf
@@ -920,14 +890,14 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                 type="button"
                 onClick={() => requestClose(onCancel)}
                 disabled={submitting}
-                className="px-4 py-2 text-xs font-semibold text-[#3B4B68] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer transition-colors"
+                className="min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-semibold text-[#3B4B68] bg-white border border-[#D8E2F0] rounded-lg hover:bg-[#EEF3FA] cursor-pointer transition-colors"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className={`px-4 py-2 text-xs font-bold text-white rounded-lg disabled:opacity-60 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shadow-xs ${
+                className={`min-h-[44px] sm:min-h-0 flex-1 sm:flex-none justify-center px-4 py-2 text-xs font-bold text-white rounded-lg disabled:opacity-60 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shadow-xs ${
                   isFulfillment
                     ? 'bg-[#0D9488] hover:bg-[#0F766E]'
                     : 'bg-[#EA580C] hover:bg-[#C2410C]'

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  Camera,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -44,6 +43,7 @@ import {
 } from '../utils/ngflow';
 import { evaluateTicketSla } from '../utils/slaAndExport';
 import { MailProgressStepper } from './MailProgressStepper';
+import { PhotoCaptureControls } from './PhotoCaptureControls';
 import { PicSectionRemarksCard } from './PicSectionRemarksCard';
 import { SectionFilterSelector } from './SectionFilterSelector';
 import { TicketAuditTimeline } from './TicketAuditTimeline';
@@ -124,7 +124,6 @@ export function MailThreadView({
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [keepExistingProdPhoto, setKeepExistingProdPhoto] = useState(true);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const replyTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const rounds = useMemo(() => groupMessagesIntoRounds(ticket, messages), [ticket, messages]);
@@ -267,19 +266,6 @@ export function MailThreadView({
     setPriority(ticket.priority);
     setPhotoPreview(null);
     setKeepExistingProdPhoto(true);
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const compressed = await compressImageFile(file);
-      setPhotoPreview(compressed);
-      setKeepExistingProdPhoto(false);
-    } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Gagal memproses gambar.', 'error');
-    }
   };
 
   const handleSubmitProdReply = async (e: React.FormEvent) => {
@@ -456,7 +442,7 @@ export function MailThreadView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 self-center">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap shrink-0 self-start sm:self-center">
           {!isTrashed && role === 'engineering' && onOpenEnderModal && (
             <button
               type="button"
@@ -864,22 +850,16 @@ export function MailThreadView({
 
                                 <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <button
-                                      type="button"
-                                      onClick={() => fileInputRef.current?.click()}
-                                      className="px-2.5 py-1 text-[0.72rem] font-semibold text-slate-700 bg-slate-50 border border-slate-200/90 rounded-lg hover:bg-slate-100 cursor-pointer inline-flex items-center gap-1"
-                                    >
-                                      <Camera className="w-3.5 h-3.5 text-slate-500" />
-                                      <span>
-                                        {effectiveProdComposerPhotoSrc ? 'Ganti Foto' : 'Foto (Ctrl+V)'}
-                                      </span>
-                                    </button>
-                                    <input
-                                      ref={fileInputRef}
-                                      type="file"
-                                      accept="image/*"
-                                      onChange={handleFileChange}
-                                      className="hidden"
+                                    <PhotoCaptureControls
+                                      hasPhoto={Boolean(effectiveProdComposerPhotoSrc)}
+                                      disabled={submitting}
+                                      accent="orange"
+                                      variant="compact"
+                                      onPhotoCaptured={(compressed) => {
+                                        setPhotoPreview(compressed);
+                                        setKeepExistingProdPhoto(false);
+                                      }}
+                                      onError={(msg) => onShowToast(msg, 'error')}
                                     />
 
                                     {!isProdInputLocked && (
@@ -1414,24 +1394,16 @@ export function MailThreadView({
 
                 <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white/85 border border-slate-200/90 rounded-xl hover:bg-white cursor-pointer inline-flex items-center gap-1.5"
-                    >
-                      <Camera className="w-3.5 h-3.5 text-slate-500" />
-                      <span>
-                        {effectiveProdComposerPhotoSrc
-                          ? 'Ganti Foto (Ctrl+V)'
-                          : 'Lampiran Foto (Ctrl+V)'}
-                      </span>
-                    </button>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={handleFileChange}
-                      className="hidden"
+                    <PhotoCaptureControls
+                      hasPhoto={Boolean(effectiveProdComposerPhotoSrc)}
+                      disabled={submitting}
+                      accent="orange"
+                      variant="compact"
+                      onPhotoCaptured={(compressed) => {
+                        setPhotoPreview(compressed);
+                        setKeepExistingProdPhoto(false);
+                      }}
+                      onError={(msg) => onShowToast(msg, 'error')}
                     />
 
                     {(!isProdInputLocked || isSolved) && (
@@ -1566,7 +1538,7 @@ export function MailThreadView({
         </div>
 
         {/* Right Side Vertical Phase Timeline (Fase Waktu Vertikal) */}
-        <aside className="w-full lg:w-[138px] xl:w-[148px] lg:h-full shrink-0 border-t lg:border-t-0 lg:border-l border-[#D8E2F0] bg-[#F8FAFD] flex flex-col overflow-y-auto">
+        <aside className="w-full lg:w-[138px] xl:w-[148px] lg:h-full shrink-0 border-t lg:border-t-0 lg:border-l border-[#D8E2F0] bg-[#F8FAFD] flex flex-col overflow-y-auto pb-safe lg:pb-0">
           <MailProgressStepper ticket={ticket} messages={messages} variant="vertical" />
         </aside>
       </div>

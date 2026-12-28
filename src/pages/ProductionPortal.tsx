@@ -424,29 +424,29 @@ export function ProductionPortal(props: ProductionPortalProps) {
       {/* RESOLVE HEADER */}
       <header className="sticky top-0 z-40 glass-header-prod text-[#0B162C] shrink-0">
         <div className="h-[2.5px] w-full endoc-gradient-bar" aria-hidden="true" />
-        <div className="w-full px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+        <div className="w-full px-3 sm:px-6 h-13 sm:h-14 flex items-center justify-between gap-2 sm:gap-4">
           {/* Zone 1: Brand + Role + Active Dept */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex items-center gap-2.5 shrink-0" title="RESOLVE — Report & Engineering Solution Verification">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0" title="RESOLVE — Report & Engineering Solution Verification">
               <img
                 src={resolveWordmarkImg}
                 alt="RESOLVE"
-                className="h-[18px] sm:h-5 w-auto object-contain shrink-0 select-none"
+                className="h-4 sm:h-5 w-auto object-contain shrink-0 select-none"
               />
               <span className="h-4 w-px bg-[#D8E2F0] shrink-0" aria-hidden="true" />
-              <span className="font-display text-sm sm:text-[0.95rem] font-bold text-[#EA580C] whitespace-nowrap">
+              <span className="hidden xs:inline sm:inline font-display text-xs sm:text-[0.95rem] font-bold text-[#EA580C] whitespace-nowrap">
                 Customer
               </span>
-              <span className="text-[#CBD5E1] select-none" aria-hidden="true">/</span>
+              <span className="hidden xs:inline sm:inline text-[#CBD5E1] select-none" aria-hidden="true">/</span>
               <span className={`font-mono-tabular text-xs sm:text-sm font-extrabold whitespace-nowrap ${activeDeptMeta.accentClass}`}>
                 Dept {activeDeptMeta.code}
               </span>
             </div>
           </div>
 
-          {/* Zone 2: Clean Navigation */}
+          {/* Zone 2: Clean Desktop Navigation (mobile uses fixed bottom bar) */}
           <nav
-            className="flex items-center gap-2 sm:gap-6 h-full"
+            className="hidden md:flex items-center gap-6 h-full"
             aria-label="Navigasi Portal Customer"
           >
             <button
@@ -521,12 +521,13 @@ export function ProductionPortal(props: ProductionPortalProps) {
           </nav>
 
           {/* Zone 3: Search Modal + Report NG CTA + Utilities */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => onOpenGlobalSearch('')}
               title="Cari global Assy, terminal, solusi lama (Ctrl+K)"
-              className="h-8 px-2.5 sm:px-3 rounded-lg bg-[#F8FAFD] hover:bg-[#EEF3FA] border border-[#D8E2F0] text-[#0B162C] transition-colors cursor-pointer inline-flex items-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0"
+              aria-label="Cari Cepat"
+              className="h-8 w-8 md:w-auto px-0 md:px-3 rounded-lg bg-[#F8FAFD] hover:bg-[#EEF3FA] border border-[#D8E2F0] text-[#0B162C] transition-colors cursor-pointer inline-flex items-center justify-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <Search className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
               <span className="hidden md:inline">Cari Cepat</span>
@@ -535,7 +536,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
               </kbd>
             </button>
 
-            <div className="inline-flex items-center gap-1.5 shrink-0">
+            <div className="hidden md:inline-flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => onStartCompose(null, 'ng')}
@@ -592,7 +593,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
               type="button"
               onClick={onSignOut}
               title="Keluar Portal Customer"
-              className="h-8 px-2.5 text-xs font-semibold text-[#3B4B68] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#D8E2F0] hover:border-red-200 rounded-lg cursor-pointer inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex h-8 px-2.5 text-xs font-semibold text-[#3B4B68] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#D8E2F0] hover:border-red-200 rounded-lg cursor-pointer items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden lg:inline">Keluar</span>
@@ -634,12 +635,12 @@ export function ProductionPortal(props: ProductionPortalProps) {
       {/* WORKSPACE TOOLBAR (Folder Tabs + Compact Filters) */}
       {activeView !== 'monitoring' && (
       <div className="glass-subbar shrink-0">
-        <div className="w-full px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="w-full px-3 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-2.5 sm:gap-3 flex-wrap">
           {activeView === 'mail' ? (
-            <div className="flex items-center gap-3 flex-wrap flex-1 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-3 flex-wrap flex-1 min-w-0">
               {/* Midnight Navy Segmented Folder Switch */}
               <div
-                className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 overflow-x-auto shrink-0"
+                className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 max-w-full overflow-x-auto no-scrollbar shrink-0"
                 role="tablist"
                 aria-label="Folder Pesan Customer"
               >
@@ -811,12 +812,12 @@ export function ProductionPortal(props: ProductionPortalProps) {
 
           {/* MAIN CONTENT AREA */}
           <main
-            className={`w-full pl-4 sm:pl-6 py-4 flex-1 min-h-0 flex flex-col gap-3 ${
+            className={`w-full pl-3 sm:pl-6 py-3 sm:py-4 pb-[76px] md:pb-4 flex-1 min-h-0 flex flex-col gap-3 ${
               activeView === 'grid' || activeView === 'monitoring' ? 'lg:overflow-hidden ' : ''
             }${
               !loading && !composeOpen && !activeThreadTicket
-                ? 'pr-16 sm:pr-[78px]'
-                : 'pr-4 sm:pr-6'
+                ? 'pr-3 sm:pr-6 md:pr-[78px]'
+                : 'pr-3 sm:pr-6'
             }`}
           >
             {/* FULL-WIDTH GOOGLE-STYLE GENERAL SEARCH BAR DIRECTLY ABOVE CARD CONTAINER */}
@@ -840,7 +841,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
 
             {loading ? (
               <div className="flex flex-col flex-1">
-                <div className="h-[calc(100vh-204px)] min-h-[420px] glass-panel rounded-xl animate-pulse" />
+                <div className="h-[calc(100dvh-230px)] lg:h-[calc(100vh-204px)] min-h-[360px] glass-panel rounded-xl animate-pulse" />
               </div>
             ) : activeView === 'mail' ? (
               <div
@@ -853,7 +854,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
                   className={`glass-panel rounded-xl overflow-hidden flex-col min-w-0 ${
                     hasOpenRightPane
                       ? 'hidden lg:flex w-full lg:w-[290px] xl:w-[320px] lg:shrink-0 lg:h-[calc(100vh-204px)] min-h-[400px]'
-                      : 'flex w-full h-[calc(100vh-204px)] min-h-[400px]'
+                      : 'flex w-full h-[calc(100dvh-230px)] lg:h-[calc(100vh-204px)] min-h-[360px]'
                   }`}
                 >
                   <MailSidebarList
@@ -951,7 +952,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
             activeThreadTicket &&
             !composeOpen && (
             <div
-              className="fixed inset-0 z-60 bg-[#0B162C]/55 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-5"
+              className="fixed inset-0 z-60 bg-[#0B162C]/55 backdrop-blur-[2px] flex items-center justify-center p-0 sm:p-5"
               role="dialog"
               aria-modal="true"
               aria-label={`Detail Pesan ${activeThreadTicket.assyNo}`}
@@ -959,7 +960,7 @@ export function ProductionPortal(props: ProductionPortalProps) {
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-6xl h-[90vh] max-h-[900px] min-h-[480px] endoc-modal-frame rounded-xl overflow-hidden flex flex-col animate-modal-enter"
+                className="w-full max-w-6xl h-[100dvh] sm:h-[90vh] sm:max-h-[900px] sm:min-h-[480px] endoc-modal-frame rounded-none sm:rounded-xl overflow-hidden flex flex-col animate-modal-enter"
               >
                 <MailThreadView
                   ticket={activeThreadTicket}
@@ -982,9 +983,91 @@ export function ProductionPortal(props: ProductionPortalProps) {
             </div>
           )}
 
-          {/* FLOATING RIGHT-EDGE DOCKED REPORT NG DOCUMENT CARD */}
+          {/* FLOATING RIGHT-EDGE DOCKED REPORT NG DOCUMENT CARD (DESKTOP) */}
           {!loading && !composeOpen && !activeThreadTicket && (
             <ReportNgEdgeDock onOpen={() => guardComposeThen(() => onStartCompose(null, 'ng'))} />
+          )}
+
+          {/* FIXED MOBILE BOTTOM NAVIGATION BAR (THUMB-ZONE) */}
+          {!composeOpen && !(activeView === 'mail' && hasOpenRightPane) && !activeThreadTicket && (
+            <nav
+              className="md:hidden fixed bottom-0 inset-x-0 z-40 mobile-bottom-nav px-1.5 pt-1.5"
+              aria-label="Navigasi Mobile Customer"
+            >
+              <div className="grid grid-cols-5 gap-1 items-center">
+                <button
+                  type="button"
+                  onClick={() =>
+                    guardComposeThen(() => {
+                      onChangeView('mail');
+                      if (activeView === 'mail') {
+                        onCancelCompose();
+                        onCloseThread();
+                      }
+                    })
+                  }
+                  className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[0.65rem] font-bold transition-colors cursor-pointer ${
+                    activeView === 'mail'
+                      ? 'text-[#EA580C] bg-[#FFF7ED]'
+                      : 'text-[#64748B]'
+                  }`}
+                >
+                  <div className="relative">
+                    <Mail className="w-4.5 h-4.5" />
+                    {inboxUnreadCount > 0 && (
+                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#EA580C] text-white text-[0.58rem] font-mono-tabular font-extrabold flex items-center justify-center">
+                        {inboxUnreadCount > 99 ? '99+' : inboxUnreadCount}
+                      </span>
+                    )}
+                  </div>
+                  <span>Mail</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => guardComposeThen(() => onChangeView('grid'))}
+                  className={`min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[0.65rem] font-bold transition-colors cursor-pointer ${
+                    activeView === 'grid'
+                      ? 'text-[#EA580C] bg-[#FFF7ED]'
+                      : 'text-[#64748B]'
+                  }`}
+                >
+                  <LayoutGrid className="w-4.5 h-4.5" />
+                  <span>Board</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => guardComposeThen(() => onChangeView('monitoring'))}
+                  className={`min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[0.65rem] font-bold transition-colors cursor-pointer ${
+                    activeView === 'monitoring'
+                      ? 'text-[#EA580C] bg-[#FFF7ED]'
+                      : 'text-[#64748B]'
+                  }`}
+                >
+                  <Layers className="w-4.5 h-4.5" />
+                  <span>Monitor</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onStartCompose(null, 'ng')}
+                  className="min-h-[48px] rounded-xl bg-[#EA580C] active:bg-[#C2410C] text-white flex flex-col items-center justify-center gap-0.5 text-[0.65rem] font-bold shadow-[0_2px_8px_rgba(234,88,12,0.28)] cursor-pointer"
+                >
+                  <Plus className="w-4.5 h-4.5" />
+                  <span>Doc NG</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onStartCompose(null, 'fulfillment')}
+                  className="min-h-[48px] rounded-xl bg-[#0D9488] active:bg-[#0F766E] text-white flex flex-col items-center justify-center gap-0.5 text-[0.65rem] font-bold shadow-[0_2px_8px_rgba(13,148,136,0.25)] cursor-pointer"
+                >
+                  <FileCheck2 className="w-4.5 h-4.5" />
+                  <span>Fullfill</span>
+                </button>
+              </div>
+            </nav>
           )}
 
           {/* SMOOTH SLIDE-IN / SLIDE-OUT REPORT NG DOCUMENT MODAL DRAWER */}
@@ -1007,11 +1090,11 @@ export function ProductionPortal(props: ProductionPortalProps) {
               />
 
               <div
-                className={`relative w-full max-w-[920px] h-full p-2 sm:p-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+                className={`relative w-full max-w-[920px] h-full p-0 sm:p-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
                   composeDrawerVisible ? 'translate-x-0' : 'translate-x-full'
                 }`}
               >
-                <div className="endoc-modal-frame rounded-xl h-full overflow-hidden bg-white">
+                <div className="endoc-modal-frame rounded-none sm:rounded-xl h-full overflow-hidden bg-white">
                   <InlineComposePanel
                     ref={composePanelRef}
                     prodDept={activeProdDept}

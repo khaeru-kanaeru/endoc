@@ -769,10 +769,10 @@ export function AdminSectionMonitoringView({
           </h2>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap flex-1 justify-end min-w-[260px]">
+        <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap flex-1 justify-start sm:justify-end min-w-0">
           {!customerDept && onProdDeptFilterChange && (
             <div
-              className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 shrink-0"
+              className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 max-w-full overflow-x-auto no-scrollbar shrink-0"
               role="tablist"
               aria-label="Filter Departemen Customer Monitoring"
             >
@@ -815,7 +815,7 @@ export function AdminSectionMonitoringView({
 
           {!customerDept && onDocTypeFilterChange && (
             <div
-              className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 shrink-0"
+              className="flex items-center p-0.5 rounded-lg border border-[#D8E2F0] bg-[#EEF3FA]/80 gap-0.5 max-w-full overflow-x-auto no-scrollbar shrink-0"
               role="tablist"
               aria-label="Filter Jenis Dokumen Monitoring"
             >
@@ -1279,7 +1279,7 @@ export function AdminSectionMonitoringView({
       {/* UNASSIGNED REPORTS MODAL */}
       {unassignedModalOpen && (
         <div
-          className="fixed inset-0 z-70 bg-[#0B162C]/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-70 bg-[#0B162C]/55 backdrop-blur-[2px] flex items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Report Belum Difilter Section"
@@ -1287,7 +1287,7 @@ export function AdminSectionMonitoringView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[82vh] bg-white rounded-xl overflow-hidden endoc-modal-frame flex flex-col animate-modal-enter"
+            className="w-full max-w-2xl h-[100dvh] sm:h-auto sm:max-h-[82vh] bg-white rounded-none sm:rounded-xl overflow-hidden endoc-modal-frame flex flex-col animate-modal-enter"
           >
             <div className="px-5 py-4 bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#F97316] text-white border-b border-[#C2410C]/30 flex items-center justify-between gap-3 shrink-0">
               <div>
@@ -1366,7 +1366,7 @@ export function AdminSectionMonitoringView({
       {/* DETAIL MONITORING SECTION MODAL (UNIQUE ASSY + MERGED PROBLEMS) */}
       {detailGroup && detailTicket && (
         <div
-          className="fixed inset-0 z-70 bg-[#0B162C]/60 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-5"
+          className="fixed inset-0 z-70 bg-[#0B162C]/60 backdrop-blur-[2px] flex items-center justify-center p-0 sm:p-5"
           role="dialog"
           aria-modal="true"
           aria-label={`Monitoring Section ${detailGroup.assyNo}`}
@@ -1374,7 +1374,7 @@ export function AdminSectionMonitoringView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-4xl max-h-[90vh] bg-white rounded-xl overflow-hidden endoc-modal-frame flex flex-col animate-modal-enter"
+            className="w-full max-w-4xl h-[100dvh] sm:h-auto sm:max-h-[90vh] bg-white rounded-none sm:rounded-xl overflow-hidden endoc-modal-frame flex flex-col animate-modal-enter"
           >
             {/* Colored Indigo Modal Header */}
             <div className="px-5 py-4 bg-gradient-to-r from-[#1E1B4B] via-[#312E81] to-[#4338CA] text-white border-b border-[#1E1B4B]/30 flex items-center justify-between gap-3 flex-wrap shrink-0">

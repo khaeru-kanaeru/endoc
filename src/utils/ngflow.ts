@@ -698,56 +698,79 @@ export function formatAgingDuration(reportedAtMs: number, nowMs: number = Date.n
 
 export function compressImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (!file || !file.type.startsWith('image/')) {
+    const isLikelyImage =
+      Boolean(file) &&
+      (file.type.startsWith('image/') ||
+        (file.type === '' && /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(file.name || '')));
+    if (!isLikelyImage) {
       reject(new Error('File bukan gambar valid.'));
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const MAX_WIDTH = 800;
-        let width = img.width;
-        let height = img.height;
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const MAX_DIM = 960;
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
 
-        if (width > MAX_WIDTH) {
-          height = Math.round((height * MAX_WIDTH) / width);
-          width = MAX_WIDTH;
+        if (width > MAX_DIM || height > MAX_DIM) {
+          const ratio = Math.min(MAX_DIM / width, MAX_DIM / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
         }
 
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
+        const encodeAtSize = (w: number, h: number): string => {
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            throw new Error('Canvas context tidak tersedia.');
+          }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
 
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas context tidak tersedia.'));
-          return;
-        }
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
+          let quality = 0.72;
+          let result = canvas.toDataURL('image/jpeg', quality);
+          while (result.length > 235000 && quality > 0.34) {
+            quality -= 0.09;
+            result = canvas.toDataURL('image/jpeg', quality);
+          }
+          return result;
+        };
 
-        let quality = 0.68;
-        let dataUrl = canvas.toDataURL('image/jpeg', quality);
-        while (dataUrl.length > 240000 && quality > 0.3) {
-          quality -= 0.1;
-          dataUrl = canvas.toDataURL('image/jpeg', quality);
+        let dataUrl = encodeAtSize(width, height);
+        let attempts = 0;
+        while (dataUrl.length > 250000 && attempts < 3) {
+          width = Math.max(320, Math.round(width * 0.78));
+          height = Math.max(320, Math.round(height * 0.78));
+          dataUrl = encodeAtSize(width, height);
+          attempts += 1;
         }
+
+        URL.revokeObjectURL(objectUrl);
 
         if (dataUrl.length > 255000) {
-          reject(new Error('Ukuran gambar terlalu besar setelah dikompres. Gunakan foto lebih kecil.'));
+          reject(
+            new Error('Ukuran gambar terlalu besar setelah dikompres. Coba ambil foto dengan jarak sedikit lebih jauh.')
+          );
           return;
         }
 
         resolve(dataUrl);
-      };
-      img.onerror = () => reject(new Error('Gagal memproses gambar.'));
-      img.src = String(event.target?.result || '');
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err instanceof Error ? err : new Error('Gagal memproses gambar.'));
+      }
     };
-    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
-    reader.readAsDataURL(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Gagal membaca gambar dari kamera atau galeri.'));
+    };
+    img.src = objectUrl;
   });
 }
 
