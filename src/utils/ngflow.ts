@@ -1137,13 +1137,83 @@ export function getTicketDisplayRegNo(
   return `${numericSeqFallback}/${ticket.prodDept}/${APP_SHORT_NAME}/${category}/${mm}/${yyyy}`;
 }
 
+export const MAX_PHOTOS_PER_ENTRY = 6;
+
+export function parseCctItems(cctNo: string | null | undefined): string[] {
+  if (!cctNo) return [];
+  return cctNo
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => Boolean(item) && item !== '-');
+}
+
+export function formatCctCompactSummary(cctNo: string | null | undefined): string {
+  const items = parseCctItems(cctNo);
+  if (items.length === 0) return (cctNo || '').trim();
+  if (items.length === 1) return items[0];
+  return `${items[0]} (+${items.length - 1} CCT)`;
+}
+
+export function dedupePhotoIds(
+  ids: Array<string | null | undefined>,
+  max = MAX_PHOTOS_PER_ENTRY
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of ids) {
+    const clean = typeof raw === 'string' ? raw.trim().slice(0, 128) : '';
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+export function getMessagePhotoIds(
+  msg: Pick<ThreadMessage, 'hasPhoto' | 'photoId' | 'photoIds'> | null | undefined
+): string[] {
+  if (!msg) return [];
+  const list = dedupePhotoIds([...(msg.photoIds || []), msg.photoId]);
+  if (list.length > 0) return list;
+  return msg.hasPhoto && msg.photoId ? [msg.photoId] : [];
+}
+
+export function getTicketProdPhotoIds(
+  ticket: Pick<Ticket, 'hasProdPhoto' | 'prodPhotoId' | 'prodPhotoIds'> | null | undefined
+): string[] {
+  if (!ticket) return [];
+  const list = dedupePhotoIds([...(ticket.prodPhotoIds || []), ticket.prodPhotoId]);
+  if (list.length > 0) return list;
+  return ticket.hasProdPhoto && ticket.prodPhotoId ? [ticket.prodPhotoId] : [];
+}
+
+export function getTicketEngPhotoIds(
+  ticket: Pick<Ticket, 'hasEngPhoto' | 'engPhotoId' | 'engPhotoIds'> | null | undefined
+): string[] {
+  if (!ticket) return [];
+  const list = dedupePhotoIds([...(ticket.engPhotoIds || []), ticket.engPhotoId]);
+  if (list.length > 0) return list;
+  return ticket.hasEngPhoto && ticket.engPhotoId ? [ticket.engPhotoId] : [];
+}
+
+export function getSectionEvidencePhotoIds(
+  state: Pick<SectionTaskState, 'hasEvidence' | 'evidencePhotoId' | 'evidencePhotoIds'> | null | undefined
+): string[] {
+  if (!state) return [];
+  const list = dedupePhotoIds([...(state.evidencePhotoIds || []), state.evidencePhotoId]);
+  if (list.length > 0) return list;
+  return state.hasEvidence && state.evidencePhotoId ? [state.evidencePhotoId] : [];
+}
+
 export function formatAssyCctWpSummary(
   ticket: Pick<Ticket, 'assyNo' | 'cctNo' | 'wpNo'>,
   separator = ' · '
 ): string {
   const parts: string[] = [];
   if (ticket.assyNo) parts.push(ticket.assyNo);
-  if (ticket.cctNo) parts.push(ticket.cctNo);
+  const compactCct = formatCctCompactSummary(ticket.cctNo);
+  if (compactCct) parts.push(compactCct);
   if (ticket.wpNo) {
     parts.push(ticket.wpNo.toUpperCase().startsWith('WP') ? ticket.wpNo : `WP ${ticket.wpNo}`);
   }
@@ -1306,18 +1376,22 @@ export function buildAutoValidationFromSectionRemarks(
   engSolution: string;
   engPic: string;
   evidencePhotoId: string;
+  evidencePhotoIds: string[];
 } {
   const blocks: string[] = [];
   const picSet = new Set<string>();
-  let evidencePhotoId = '';
+  const collectedEvidenceIds: string[] = [];
 
   for (const sec of affectedSections) {
     const st = sectionStates?.[sec];
     const secLabel = ENG_SECTION_META[sec]?.label || sec;
     const picName = (st?.picName || '').trim();
     if (picName) picSet.add(picName);
-    if (!evidencePhotoId && st?.hasEvidence && st.evidencePhotoId) {
-      evidencePhotoId = st.evidencePhotoId;
+    const secPhotoIds = getSectionEvidencePhotoIds(st);
+    for (const pid of secPhotoIds) {
+      if (!collectedEvidenceIds.includes(pid) && collectedEvidenceIds.length < MAX_PHOTOS_PER_ENTRY) {
+        collectedEvidenceIds.push(pid);
+      }
     }
     const remark = (st?.note || '').trim();
     if (remark) {
@@ -1349,7 +1423,8 @@ export function buildAutoValidationFromSectionRemarks(
   return {
     engSolution: compiledSolution,
     engPic: compiledPic,
-    evidencePhotoId,
+    evidencePhotoId: collectedEvidenceIds[0] || '',
+    evidencePhotoIds: collectedEvidenceIds,
   };
 }
 
@@ -1580,13 +1655,20 @@ export function findDuplicateTickets(
   excludeId?: string
 ): Ticket[] {
   const normAssy = normalizeCode(assyNo);
+  const inputCctTokens = parseCctItems(cctNo).map(normalizeCode).filter(Boolean);
   const normCct = normalizeCode(cctNo);
-  if (!normAssy || !normCct) return [];
+  if (!normAssy || (!normCct && inputCctTokens.length === 0)) return [];
 
   const matches = tickets.filter((t) => {
     if (t.isDeleted) return false;
     if (excludeId && t.id === excludeId) return false;
-    return normalizeCode(t.assyNo) === normAssy && normalizeCode(t.cctNo) === normCct;
+    if (normalizeCode(t.assyNo) !== normAssy) return false;
+    if (normCct && normalizeCode(t.cctNo) === normCct) return true;
+    if (inputCctTokens.length > 0) {
+      const existingTokens = new Set(parseCctItems(t.cctNo).map(normalizeCode).filter(Boolean));
+      return inputCctTokens.some((tok) => existingTokens.has(tok));
+    }
+    return false;
   });
 
   return matches.sort((a, b) => {
@@ -1616,6 +1698,8 @@ export function partitionDuplicateTickets(matches: Ticket[]): {
 }
 
 export function synthesizeLegacyMessages(ticket: Ticket): ThreadMessage[] {
+  const prodIds = getTicketProdPhotoIds(ticket);
+  const engIds = getTicketEngPhotoIds(ticket);
   const synthesized: ThreadMessage[] = [
     {
       id: `${ticket.id}-init`,
@@ -1625,8 +1709,9 @@ export function synthesizeLegacyMessages(ticket: Ticket): ThreadMessage[] {
       senderName: ticket.prodPic,
       body: ticket.rawText,
       kind: 'report',
-      hasPhoto: ticket.hasProdPhoto,
-      photoId: ticket.prodPhotoId,
+      hasPhoto: prodIds.length > 0,
+      photoId: prodIds[0] || '',
+      ...(prodIds.length > 0 ? { photoIds: prodIds } : {}),
       sentAtMs: ticket.reportedAtMs,
     },
   ];
@@ -1670,8 +1755,9 @@ export function synthesizeLegacyMessages(ticket: Ticket): ThreadMessage[] {
       senderName: ticket.engPic || 'Engineering',
       body: ticket.engSolution,
       kind: 'solution',
-      hasPhoto: ticket.hasEngPhoto,
-      photoId: ticket.engPhotoId,
+      hasPhoto: engIds.length > 0,
+      photoId: engIds[0] || '',
+      ...(engIds.length > 0 ? { photoIds: engIds } : {}),
       sentAtMs: ticket.validatedAtMs || ticket.reportedAtMs + 3000,
     });
   }
@@ -1705,6 +1791,8 @@ export function groupMessagesIntoRounds(
   } else {
     const hasInitialReport = messages.some((m) => m.kind === 'report');
     if (!hasInitialReport) {
+      const prodIds = getTicketProdPhotoIds(ticket);
+      const engIds = getTicketEngPhotoIds(ticket);
       // Legacy ticket that received a new follow-up message after migration
       const legacyPrefix: ThreadMessage[] = [
         {
@@ -1715,8 +1803,9 @@ export function groupMessagesIntoRounds(
           senderName: ticket.prodPic,
           body: ticket.rawText,
           kind: 'report',
-          hasPhoto: ticket.hasProdPhoto,
-          photoId: ticket.prodPhotoId,
+          hasPhoto: prodIds.length > 0,
+          photoId: prodIds[0] || '',
+          ...(prodIds.length > 0 ? { photoIds: prodIds } : {}),
           sentAtMs: ticket.reportedAtMs,
         },
       ];
@@ -1729,8 +1818,9 @@ export function groupMessagesIntoRounds(
           senderName: ticket.engPic || 'Engineering',
           body: ticket.engSolution,
           kind: 'solution',
-          hasPhoto: ticket.hasEngPhoto,
-          photoId: ticket.engPhotoId,
+          hasPhoto: engIds.length > 0,
+          photoId: engIds[0] || '',
+          ...(engIds.length > 0 ? { photoIds: engIds } : {}),
           sentAtMs: ticket.validatedAtMs || ticket.reportedAtMs + 1000,
         });
       }

@@ -43,13 +43,16 @@ import {
   DOC_TYPE_META,
   ENG_SECTION_META,
   formatAssyCctWpSummary,
+  formatCctCompactSummary,
   formatDateTime,
   formatPhaseDateTime,
+  getSectionEvidencePhotoIds,
   getTicketDisplayRegNo,
   getTicketDocType,
   getTicketSectionState,
   matchesSmartQuery,
   normalizeAssyKey,
+  parseCctItems,
   PRIORITY_META,
   PRIORITY_ORDER,
   summarizeComplaintTitle,
@@ -591,9 +594,11 @@ export function AdminSectionMonitoringView({
     if (!detailTicket) return;
     detailTicket.affectedSections.forEach((secId) => {
       const state = getTicketSectionState(detailTicket, secId);
-      if (state.hasEvidence && state.evidencePhotoId && !(state.evidencePhotoId in photoCache)) {
-        onEnsurePhoto(state.evidencePhotoId);
-      }
+      getSectionEvidencePhotoIds(state).forEach((pid) => {
+        if (!(pid in photoCache)) {
+          onEnsurePhoto(pid);
+        }
+      });
     });
   }, [detailTicket, photoCache, onEnsurePhoto]);
 
@@ -656,7 +661,7 @@ export function AdminSectionMonitoringView({
                 )}
                 {primaryTicket.cctNo && (
                   <span className="font-mono-tabular text-[0.7rem] text-[#64748B] truncate">
-                    · {primaryTicket.cctNo}
+                    · {formatCctCompactSummary(primaryTicket.cctNo)}
                   </span>
                 )}
               </>
@@ -1133,7 +1138,7 @@ export function AdminSectionMonitoringView({
                               {(primaryTicket.cctNo || primaryTicket.wpNo) && (
                                 <span className="font-mono-tabular truncate">
                                   {[
-                                    primaryTicket.cctNo,
+                                    formatCctCompactSummary(primaryTicket.cctNo),
                                     primaryTicket.wpNo
                                       ? primaryTicket.wpNo.toUpperCase().startsWith('WP')
                                         ? primaryTicket.wpNo
@@ -1500,7 +1505,7 @@ export function AdminSectionMonitoringView({
                             <span className={`w-2 h-2 rounded-full shrink-0 ${dotCls}`} />
                             <span>
                               #{idx + 1}
-                              {t.cctNo ? ` · ${t.cctNo}` : ''}
+                              {t.cctNo ? ` · ${formatCctCompactSummary(t.cctNo)}` : ''}
                               {t.wpNo ? ` · ${t.wpNo}` : ''}
                             </span>
                           </span>
@@ -1529,7 +1534,7 @@ export function AdminSectionMonitoringView({
             {/* Modal Scrollable Body */}
             <div className="flex-1 overflow-y-auto p-5 space-y-6 bg-[#F4F7FC]">
               {/* Complaint Summary */}
-              <div className="p-4 rounded-xl bg-white border border-[#D8E2F0] space-y-2">
+              <div className="p-4 rounded-xl bg-white border border-[#D8E2F0] space-y-2.5">
                 <div className="flex items-center justify-between gap-2 text-xs text-[#64748B] flex-wrap">
                   <span>
                     Pelapor: <strong className="text-[#0B162C]">{detailTicket.prodPic}</strong>
@@ -1538,6 +1543,40 @@ export function AdminSectionMonitoringView({
                     {formatDateTime(detailTicket.reportedAtMs)}
                   </span>
                 </div>
+                {(() => {
+                  const cctItems = parseCctItems(detailTicket.cctNo);
+                  return (
+                    <div className="p-2.5 rounded-lg bg-[#F8FAFD] border border-[#E2E8F0] space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[0.65rem] font-extrabold uppercase tracking-wider text-[#3B4B68]">
+                          No. CCT / No. Ujung / Posisi
+                        </span>
+                        <span className="font-mono-tabular text-[0.64rem] font-bold text-[#1D6BFF]">
+                          {cctItems.length > 0 ? `${cctItems.length} Item` : 'Kosong'}
+                        </span>
+                      </div>
+                      {cctItems.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {cctItems.map((item, idx) => (
+                            <span
+                              key={`${item}-${idx}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-[#D8E2F0] font-mono-tabular text-[0.72rem] font-bold text-[#0B162C] break-all"
+                            >
+                              {cctItems.length > 1 && (
+                                <span className="text-[0.6rem] font-extrabold text-[#1D6BFF]">
+                                  {String(idx + 1).padStart(2, '0')}
+                                </span>
+                              )}
+                              <span>{item}</span>
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[0.72rem] italic text-[#64748B]">Tidak dicantumkan.</p>
+                      )}
+                    </div>
+                  );
+                })()}
                 <p className="text-sm text-[#0B162C] whitespace-pre-wrap leading-relaxed">
                   {detailTicket.rawText}
                 </p>
@@ -1673,10 +1712,7 @@ export function AdminSectionMonitoringView({
                         <tbody className="divide-y divide-[#E6EDF7] bg-white">
                           {detailTicket.affectedSections.map((secId, idx) => {
                             const st = getTicketSectionState(detailTicket, secId);
-                            const evidenceSrc =
-                              st.hasEvidence && st.evidencePhotoId
-                                ? photoCache[st.evidencePhotoId]
-                                : null;
+                            const evidenceIds = getSectionEvidencePhotoIds(st);
                             const statusBadge =
                               st.status === 'close'
                                 ? { cls: 'mon-tile-closed', label: 'CLOSED' }
@@ -1723,27 +1759,43 @@ export function AdminSectionMonitoringView({
                                   ) : (
                                     <span className="text-[#94A3B8] italic">Belum ada remarks PIC</span>
                                   )}
-                                  {st.hasEvidence && (
-                                    <div className="pt-1">
-                                      {evidenceSrc ? (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            onZoomImage(
-                                              evidenceSrc,
-                                              `Evidence ${ENG_SECTION_META[secId].label} · ${detailTicket.assyNo}`
-                                            )
-                                          }
-                                          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-[#D8E2F0] bg-[#F8FAFD] hover:bg-[#EFF6FF] text-[0.7rem] font-semibold text-[#1D6BFF] cursor-pointer"
-                                        >
-                                          <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-                                          <span>Lihat Foto Evidence</span>
-                                        </button>
-                                      ) : (
-                                        <span className="text-[0.68rem] text-[#64748B]">
-                                          Memuat foto evidence...
-                                        </span>
-                                      )}
+                                  {evidenceIds.length > 0 && (
+                                    <div className="pt-1 flex items-center gap-1.5 flex-wrap">
+                                      {evidenceIds.map((pid, pIdx) => {
+                                        const src = photoCache[pid];
+                                        return src ? (
+                                          <button
+                                            key={pid}
+                                            type="button"
+                                            onClick={() =>
+                                              onZoomImage(
+                                                src,
+                                                `Evidence ${ENG_SECTION_META[secId].label}${
+                                                  evidenceIds.length > 1
+                                                    ? ` (#${pIdx + 1}/${evidenceIds.length})`
+                                                    : ''
+                                                } · ${detailTicket.assyNo}`
+                                              )
+                                            }
+                                            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-[#D8E2F0] bg-[#F8FAFD] hover:bg-[#EFF6FF] text-[0.7rem] font-semibold text-[#1D6BFF] cursor-pointer"
+                                          >
+                                            <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                                            <span>
+                                              {evidenceIds.length > 1
+                                                ? `Foto #${pIdx + 1}`
+                                                : 'Lihat Foto Evidence'}
+                                            </span>
+                                          </button>
+                                        ) : (
+                                          <span
+                                            key={pid}
+                                            className="text-[0.68rem] text-[#64748B]"
+                                          >
+                                            Memuat foto evidence
+                                            {evidenceIds.length > 1 ? ` #${pIdx + 1}` : ''}...
+                                          </span>
+                                        );
+                                      })}
                                     </div>
                                   )}
                                 </td>

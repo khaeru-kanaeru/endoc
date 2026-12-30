@@ -7,7 +7,11 @@ interface PhotoCaptureControlsProps {
   disabled?: boolean;
   accent?: 'orange' | 'teal' | 'blue';
   variant?: 'zone' | 'compact';
-  onPhotoCaptured: (compressedDataUrl: string) => void;
+  multiple?: boolean;
+  currentCount?: number;
+  maxCount?: number;
+  onPhotoCaptured?: (compressedDataUrl: string) => void;
+  onPhotosCaptured?: (compressedDataUrls: string[]) => void;
   onError?: (message: string) => void;
 }
 
@@ -25,7 +29,11 @@ export function PhotoCaptureControls({
   disabled = false,
   accent = 'blue',
   variant = 'compact',
+  multiple = false,
+  currentCount = 0,
+  maxCount = 6,
   onPhotoCaptured,
+  onPhotosCaptured,
   onError,
 }: PhotoCaptureControlsProps) {
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -40,6 +48,19 @@ export function PhotoCaptureControls({
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+
+  const effectiveCount = multiple ? Math.max(0, currentCount) : hasPhoto ? 1 : 0;
+  const remainingSlots = multiple ? Math.max(0, maxCount - effectiveCount) : 1;
+  const isLimitReached = multiple && remainingSlots <= 0;
+
+  const emitCapturedList = (urls: string[]) => {
+    if (urls.length === 0) return;
+    if (onPhotosCaptured) {
+      onPhotosCaptured(urls);
+    } else if (onPhotoCaptured) {
+      onPhotoCaptured(urls[0]);
+    }
+  };
 
   const stopCameraStream = useCallback(() => {
     if (streamRef.current) {
@@ -105,27 +126,53 @@ export function PhotoCaptureControls({
     };
   }, [liveCameraOpen, facingMode, capturedPreview, startLiveCamera, stopCameraStream]);
 
-  const handleSelectedFile = async (file: File | undefined) => {
-    if (!file) return;
+  const handleSelectedFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    if (multiple && remainingSlots <= 0) {
+      onError?.(`Maksimal ${maxCount} foto lampiran per pesan.`);
+      return;
+    }
+    const maxTake = multiple ? remainingSlots : 1;
+    const files = Array.from(fileList).slice(0, maxTake);
+    const truncatedCount = fileList.length - files.length;
+
     setProcessing(true);
     try {
-      const compressed = await compressImageFile(file);
-      onPhotoCaptured(compressed);
-    } catch (err) {
-      onError?.(err instanceof Error ? err.message : 'Gagal memproses foto.');
+      const results: string[] = [];
+      let firstErr: string | null = null;
+      for (const file of files) {
+        try {
+          const compressed = await compressImageFile(file);
+          results.push(compressed);
+        } catch (err) {
+          if (!firstErr) {
+            firstErr = err instanceof Error ? err.message : 'Gagal memproses foto.';
+          }
+        }
+      }
+      if (results.length > 0) {
+        emitCapturedList(results);
+      }
+      if (firstErr) {
+        onError?.(firstErr);
+      } else if (truncatedCount > 0) {
+        onError?.(
+          `Maksimal ${maxCount} foto lampiran. ${results.length} foto ditambahkan, ${truncatedCount} foto lainnya dilewati.`
+        );
+      }
     } finally {
       setProcessing(false);
     }
   };
 
   const handleInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = e.target.files;
+    await handleSelectedFiles(files);
     e.target.value = '';
-    await handleSelectedFile(file);
   };
 
   const handleCameraButtonClick = () => {
-    if (disabled || processing) return;
+    if (disabled || processing || isLimitReached) return;
     // On mobile phones, native capture="environment" launches the real OS rear camera
     // with instant autofocus, flash, macro, and zero iframe camera-permission friction.
     if (isLikelyMobileDevice()) {
@@ -179,7 +226,12 @@ export function PhotoCaptureControls({
 
   const handleConfirmLivePhoto = () => {
     if (!capturedPreview) return;
-    onPhotoCaptured(capturedPreview);
+    if (multiple && remainingSlots <= 0) {
+      onError?.(`Maksimal ${maxCount} foto lampiran per pesan.`);
+      setLiveCameraOpen(false);
+      return;
+    }
+    emitCapturedList([capturedPreview]);
     setLiveCameraOpen(false);
   };
 
@@ -213,6 +265,7 @@ export function PhotoCaptureControls({
         ref={galleryInputRef}
         type="file"
         accept="image/*"
+        multiple={multiple}
         onChange={handleInputChange}
         className="hidden"
       />
@@ -225,10 +278,19 @@ export function PhotoCaptureControls({
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 Mengompres foto...
               </span>
+            ) : isLimitReached ? (
+              <span className="font-semibold text-amber-700">
+                Batas maksimal {maxCount} foto tercapai. Hapus salah satu foto untuk mengganti.
+              </span>
             ) : (
               <span>
-                Ambil foto langsung dari kamera HP, pilih galeri, atau tempel{' '}
+                {multiple
+                  ? `Ambil dari kamera, pilih beberapa foto galeri, atau tempel `
+                  : `Ambil foto langsung dari kamera HP, pilih galeri, atau tempel `}
                 <span className="hidden sm:inline font-mono-tabular font-semibold">(Ctrl+V)</span>
+                {multiple && (
+                  <span className="text-slate-500 font-medium"> · Maks. {maxCount} foto</span>
+                )}
               </span>
             )}
           </div>
@@ -236,21 +298,29 @@ export function PhotoCaptureControls({
           <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
             <button
               type="button"
-              disabled={disabled || processing}
+              disabled={disabled || processing || isLimitReached}
               onClick={handleCameraButtonClick}
-              className={`min-h-[42px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-bold rounded-lg border cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap shadow-xs ${primaryCameraTone}`}
+              className={`min-h-[42px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-bold rounded-lg border cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shadow-xs ${primaryCameraTone}`}
             >
               <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span>{hasPhoto ? 'Foto Ulang' : 'Ambil Foto'}</span>
+              <span>
+                {multiple
+                  ? effectiveCount > 0
+                    ? '+ Kamera'
+                    : 'Ambil Foto'
+                  : hasPhoto
+                    ? 'Foto Ulang'
+                    : 'Ambil Foto'}
+              </span>
             </button>
             <button
               type="button"
-              disabled={disabled || processing}
+              disabled={disabled || processing || isLimitReached}
               onClick={() => galleryInputRef.current?.click()}
-              className={`min-h-[42px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap ${subtleHoverBorder}`}
+              className={`min-h-[42px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap ${subtleHoverBorder}`}
             >
               <ImagePlus className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
-              <span>Galeri</span>
+              <span>{multiple && effectiveCount > 0 ? '+ Galeri' : 'Galeri'}</span>
             </button>
           </div>
         </div>
@@ -258,26 +328,47 @@ export function PhotoCaptureControls({
         <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
-            disabled={disabled || processing}
+            disabled={disabled || processing || isLimitReached}
             onClick={handleCameraButtonClick}
-            className={`min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 text-xs font-bold rounded-lg border cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap ${primaryCameraTone}`}
+            className={`min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 text-xs font-bold rounded-lg border cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap ${primaryCameraTone}`}
           >
             {processing ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
             ) : (
               <Camera className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span>{hasPhoto ? 'Foto Ulang' : 'Kamera'}</span>
+            <span>
+              {multiple
+                ? effectiveCount > 0
+                  ? '+ Kamera'
+                  : 'Kamera'
+                : hasPhoto
+                  ? 'Foto Ulang'
+                  : 'Kamera'}
+            </span>
           </button>
           <button
             type="button"
-            disabled={disabled || processing}
+            disabled={disabled || processing || isLimitReached}
             onClick={() => galleryInputRef.current?.click()}
-            className={`min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 rounded-lg hover:bg-slate-50 cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap ${subtleHoverBorder}`}
+            className={`min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 rounded-lg hover:bg-slate-50 cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap ${subtleHoverBorder}`}
           >
             <ImagePlus className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            <span>{hasPhoto ? 'Galeri' : 'Galeri / Paste'}</span>
+            <span>
+              {multiple
+                ? effectiveCount > 0
+                  ? '+ Galeri'
+                  : 'Galeri / Paste'
+                : hasPhoto
+                  ? 'Galeri'
+                  : 'Galeri / Paste'}
+            </span>
           </button>
+          {multiple && (
+            <span className="font-mono-tabular text-[0.68rem] font-bold text-slate-500 px-1">
+              {effectiveCount}/{maxCount}
+            </span>
+          )}
         </div>
       )}
 

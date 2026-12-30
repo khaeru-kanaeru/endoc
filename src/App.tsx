@@ -2522,6 +2522,7 @@ export default function App() {
         rawText: string;
         tags: string[];
         prodPhotoDataUrl: string | null;
+        prodPhotoDataUrls?: string[];
       },
       options?: { openDraftsFolder?: boolean }
     ) => {
@@ -2529,6 +2530,12 @@ export default function App() {
       const openDraftsFolder = options?.openDraftsFolder ?? true;
       const now = Date.now();
       const draftId = payload.id || generateEntityId('DRF');
+      const photoList =
+        payload.prodPhotoDataUrls && payload.prodPhotoDataUrls.length > 0
+          ? payload.prodPhotoDataUrls.slice(0, 6)
+          : payload.prodPhotoDataUrl
+            ? [payload.prodPhotoDataUrl]
+            : [];
       const nextDraft: DraftItem = {
         id: draftId,
         workspaceId,
@@ -2541,7 +2548,8 @@ export default function App() {
         prodPic: payload.prodPic,
         rawText: payload.rawText,
         tags: payload.tags,
-        prodPhotoDataUrl: payload.prodPhotoDataUrl,
+        prodPhotoDataUrl: photoList[0] || null,
+        prodPhotoDataUrls: photoList,
         updatedAtMs: now,
       };
 
@@ -2716,6 +2724,7 @@ export default function App() {
       rawText: string;
       tags: string[];
       prodPhotoDataUrl: string | null;
+      prodPhotoDataUrls?: string[];
     },
     sourceDraftId?: string
   ) => {
@@ -2732,7 +2741,7 @@ export default function App() {
         docType: cleanDocType,
         reportedAtMs: now,
       });
-      const { ticketId, prodPhotoId, regNo: savedRegNo } = await createTicketInFirestore(
+      const { ticketId, uploadedPhotos, regNo: savedRegNo } = await createTicketInFirestore(
         workspace.id,
         session.sessionId,
         session.code,
@@ -2745,8 +2754,14 @@ export default function App() {
         }
       );
       rememberSessionPic(payload.prodPic);
-      if (prodPhotoId && payload.prodPhotoDataUrl) {
-        setPhotoCache((prev) => ({ ...prev, [prodPhotoId]: payload.prodPhotoDataUrl! }));
+      if (uploadedPhotos.length > 0) {
+        setPhotoCache((prev) => {
+          const next = { ...prev };
+          for (const item of uploadedPhotos) {
+            next[item.id] = item.dataUrl;
+          }
+          return next;
+        });
       }
       if (sourceDraftId) {
         setDrafts((prev) => {
@@ -2787,7 +2802,9 @@ export default function App() {
     revisionRequestedBy: string;
     revisionNote: string;
     photoDataUrl: string | null;
+    photoDataUrls?: string[];
     keepPhotoId?: string;
+    keepPhotoIds?: string[];
     isRevision?: boolean;
   }) => {
     if (!session || !workspace || !activeThreadTicket || role !== 'engineering') return;
@@ -2797,7 +2814,7 @@ export default function App() {
     }
     setMutating(true);
     try {
-      const { newPhotoId } = await requestTicketRevision(
+      const { uploadedPhotos } = await requestTicketRevision(
         workspace.id,
         session.sessionId,
         activeThreadTicket,
@@ -2806,14 +2823,22 @@ export default function App() {
           revisionRequestedBy: payload.revisionRequestedBy,
           revisionNote: payload.revisionNote,
           photoDataUrl: payload.photoDataUrl,
+          photoDataUrls: payload.photoDataUrls,
           keepPhotoId: payload.keepPhotoId,
+          keepPhotoIds: payload.keepPhotoIds,
           isRevision: payload.isRevision,
           existingMessages: activeThreadMessages,
         }
       );
       rememberSessionPic(payload.revisionRequestedBy);
-      if (newPhotoId && payload.photoDataUrl) {
-        setPhotoCache((prev) => ({ ...prev, [newPhotoId]: payload.photoDataUrl! }));
+      if (uploadedPhotos.length > 0) {
+        setPhotoCache((prev) => {
+          const next = { ...prev };
+          for (const item of uploadedPhotos) {
+            next[item.id] = item.dataUrl;
+          }
+          return next;
+        });
       }
       showToast(
         payload.isRevision
@@ -2836,8 +2861,10 @@ export default function App() {
     priority: TicketPriority;
     tags: string[];
     newProdPhotoDataUrl: string | null;
+    newProdPhotoDataUrls?: string[];
     removeProdPhoto: boolean;
     keepPhotoId?: string;
+    keepPhotoIds?: string[];
     isRevision?: boolean;
   }) => {
     if (!session || !workspace || !activeThreadTicket || role !== 'produksi') return;
@@ -2854,7 +2881,7 @@ export default function App() {
     }
     setMutating(true);
     try {
-      const { newProdPhotoId } = await submitProductionClarification(
+      const { uploadedPhotos } = await submitProductionClarification(
         workspace.id,
         session.sessionId,
         session.code,
@@ -2865,8 +2892,14 @@ export default function App() {
         }
       );
       rememberSessionPic(payload.senderName);
-      if (newProdPhotoId && payload.newProdPhotoDataUrl) {
-        setPhotoCache((prev) => ({ ...prev, [newProdPhotoId]: payload.newProdPhotoDataUrl! }));
+      if (uploadedPhotos.length > 0) {
+        setPhotoCache((prev) => {
+          const next = { ...prev };
+          for (const item of uploadedPhotos) {
+            next[item.id] = item.dataUrl;
+          }
+          return next;
+        });
       }
       showToast(
         payload.isRevision
@@ -2889,8 +2922,10 @@ export default function App() {
     engSolution: string;
     tags: string[];
     engPhotoDataUrl: string | null;
+    engPhotoDataUrls?: string[];
     keepExistingEngPhoto: boolean;
     keepPhotoId?: string;
+    keepPhotoIds?: string[];
     isRevision?: boolean;
   }) => {
     if (!session || !workspace || !activeThreadTicket || role !== 'engineering') return;
@@ -2901,7 +2936,7 @@ export default function App() {
     setMutating(true);
     localSelfSolvedTicketsRef.current.set(activeThreadTicket.id, Date.now());
     try {
-      const { newEngPhotoId } = await validateAndSolveTicket(
+      const { uploadedPhotos } = await validateAndSolveTicket(
         workspace.id,
         session.sessionId,
         session.code,
@@ -2912,8 +2947,14 @@ export default function App() {
         }
       );
       rememberSessionPic(payload.engPic);
-      if (newEngPhotoId && payload.engPhotoDataUrl) {
-        setPhotoCache((prev) => ({ ...prev, [newEngPhotoId]: payload.engPhotoDataUrl! }));
+      if (uploadedPhotos.length > 0) {
+        setPhotoCache((prev) => {
+          const next = { ...prev };
+          for (const item of uploadedPhotos) {
+            next[item.id] = item.dataUrl;
+          }
+          return next;
+        });
       }
       showToast(
         payload.isRevision
@@ -3014,7 +3055,9 @@ export default function App() {
       note: string;
       pendingReason: string;
       evidencePhotoDataUrl: string | null;
+      evidencePhotoDataUrls?: string[];
       keepExistingEvidence: boolean;
+      keepEvidencePhotoIds?: string[];
     }
   ) => {
     if (!session || !workspace || role !== 'pic_eng') return;
@@ -3038,7 +3081,7 @@ export default function App() {
     setMutating(true);
     try {
       const normalizedPicName = formatCanonicalMpName(payload.picName) || payload.picName.trim();
-      const { newEvidencePhotoId, autoValidated } = await updatePicSectionTaskInFirestore(
+      const { uploadedPhotos, autoValidated } = await updatePicSectionTaskInFirestore(
         workspace.id,
         session.sessionId,
         session.code,
@@ -3052,8 +3095,14 @@ export default function App() {
       if (normalizedPicName) {
         rememberSessionPic(normalizedPicName, { picUserId: payload.picUserId });
       }
-      if (newEvidencePhotoId && payload.evidencePhotoDataUrl) {
-        setPhotoCache((prev) => ({ ...prev, [newEvidencePhotoId]: payload.evidencePhotoDataUrl! }));
+      if (uploadedPhotos.length > 0) {
+        setPhotoCache((prev) => {
+          const next = { ...prev };
+          for (const item of uploadedPhotos) {
+            next[item.id] = item.dataUrl;
+          }
+          return next;
+        });
       }
       const statusLabel =
         payload.status === 'close' ? 'CLOSE' : payload.status === 'pending' ? 'PENDING' : 'OPEN';

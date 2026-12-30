@@ -85,7 +85,9 @@ interface PicEngPortalProps {
       note: string;
       pendingReason: string;
       evidencePhotoDataUrl: string | null;
+      evidencePhotoDataUrls?: string[];
       keepExistingEvidence: boolean;
+      keepEvidencePhotoIds?: string[];
     }
   ) => Promise<void>;
   onOpenShortcutsModal: () => void;

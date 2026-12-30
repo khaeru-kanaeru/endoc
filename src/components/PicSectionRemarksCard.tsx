@@ -12,6 +12,7 @@ import {
   computeAdminMonitoringStatus,
   ENG_SECTION_META,
   formatPhaseDateTime,
+  getSectionEvidencePhotoIds,
 } from '../utils/ngflow';
 
 interface PicSectionRemarksCardProps {
@@ -35,8 +36,8 @@ export function PicSectionRemarksCard({
     if (!onEnsurePhoto || sections.length === 0) return;
     for (const secId of sections) {
       const st = ticket.sectionStates?.[secId];
-      if (st?.hasEvidence && st.evidencePhotoId) {
-        onEnsurePhoto(st.evidencePhotoId);
+      for (const pid of getSectionEvidencePhotoIds(st)) {
+        onEnsurePhoto(pid);
       }
     }
   }, [sections, ticket.sectionStates, onEnsurePhoto]);
@@ -92,8 +93,7 @@ export function PicSectionRemarksCard({
           const meta = ENG_SECTION_META[secId];
           const st = ticket.sectionStates?.[secId];
           const status = st?.status || 'open';
-          const evidenceSrc =
-            st?.hasEvidence && st.evidencePhotoId ? photoCache[st.evidencePhotoId] : '';
+          const evidenceIds = getSectionEvidencePhotoIds(st);
 
           const statusMeta =
             status === 'close'
@@ -164,42 +164,54 @@ export function PicSectionRemarksCard({
                 </p>
               )}
 
-              {st?.hasEvidence && st.evidencePhotoId && (
-                <div className="pt-1">
-                  {evidenceSrc ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onZoomImage?.(
-                          evidenceSrc,
-                          `Evidence ${meta?.label || secId} · ${ticket.assyNo}${
-                            st.picName ? ` (${st.picName})` : ''
-                          }`
-                        )
-                      }
-                      className="group inline-flex items-center gap-2 p-1 pr-2.5 rounded-lg border border-[#D8E2F0] bg-[#F8FAFD] hover:border-[#1D6BFF] hover:bg-white cursor-pointer transition-colors"
-                    >
-                      <img
-                        src={evidenceSrc}
-                        referrerPolicy="no-referrer"
-                        alt={`Evidence ${meta?.label || secId}`}
-                        className="w-10 h-10 object-cover rounded border border-slate-200 bg-slate-950 shrink-0"
-                      />
-                      <span className="text-[0.7rem] font-bold text-[#1D6BFF] inline-flex items-center gap-1">
+              {evidenceIds.length > 0 && (
+                <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                  {evidenceIds.map((pid, idx) => {
+                    const src = photoCache[pid] || '';
+                    if (src) {
+                      return (
+                        <button
+                          key={pid}
+                          type="button"
+                          onClick={() =>
+                            onZoomImage?.(
+                              src,
+                              `Evidence ${meta?.label || secId}${
+                                evidenceIds.length > 1 ? ` #${idx + 1}` : ''
+                              } · ${ticket.assyNo}${st?.picName ? ` (${st.picName})` : ''}`
+                            )
+                          }
+                          className="group inline-flex items-center gap-2 p-1 pr-2.5 rounded-lg border border-[#D8E2F0] bg-[#F8FAFD] hover:border-[#1D6BFF] hover:bg-white cursor-pointer transition-colors"
+                        >
+                          <img
+                            src={src}
+                            referrerPolicy="no-referrer"
+                            alt={`Evidence ${meta?.label || secId} #${idx + 1}`}
+                            className="w-10 h-10 object-cover rounded border border-slate-200 bg-slate-950 shrink-0"
+                          />
+                          <span className="text-[0.7rem] font-bold text-[#1D6BFF] inline-flex items-center gap-1">
+                            <ImageIcon className="w-3 h-3 shrink-0" />
+                            <span>
+                              {evidenceIds.length > 1 ? `Evidence #${idx + 1}` : 'Lihat Evidence'}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    }
+                    return (
+                      <span
+                        key={pid}
+                        className="inline-flex items-center gap-1 text-[0.68rem] text-[#64748B]"
+                      >
                         <ImageIcon className="w-3 h-3 shrink-0" />
-                        <span>Lihat Evidence</span>
+                        <span>
+                          {pid in photoCache && !photoCache[pid]
+                            ? `Foto evidence #${idx + 1} tidak tersedia.`
+                            : `Memuat evidence #${idx + 1}...`}
+                        </span>
                       </span>
-                    </button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-[0.68rem] text-[#64748B]">
-                      <ImageIcon className="w-3 h-3 shrink-0" />
-                      <span>
-                        {st.evidencePhotoId in photoCache && !photoCache[st.evidencePhotoId]
-                          ? 'Foto evidence tidak tersedia.'
-                          : 'Memuat evidence PIC ENG...'}
-                      </span>
-                    </span>
-                  )}
+                    );
+                  })}
                 </div>
               )}
             </div>

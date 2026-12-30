@@ -195,8 +195,9 @@
         },
         "cctNo": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 60
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "No.CCT/No Ujung/Posisi; supports comma-separated multiple CCTs."
         },
         "wpNo": {
           "type": "string",
@@ -222,6 +223,10 @@
         "prodPhotoId": {
           "type": "string",
           "maxLength": 128
+        },
+        "prodPhotoIds": {
+          "type": "array",
+          "description": "Bounded list of up to 6 Customer attachment photo IDs."
         },
         "status": {
           "type": "string",
@@ -261,6 +266,10 @@
         "engPhotoId": {
           "type": "string",
           "maxLength": 128
+        },
+        "engPhotoIds": {
+          "type": "array",
+          "description": "Bounded list of up to 6 Engineering attachment photo IDs."
         },
         "reportedAtMs": {
           "type": "number"
@@ -430,6 +439,10 @@
         "photoId": {
           "type": "string",
           "maxLength": 128
+        },
+        "photoIds": {
+          "type": "array",
+          "description": "Bounded list of up to 6 attachment photo IDs for this thread message."
         },
         "sentAtMs": {
           "type": "number"

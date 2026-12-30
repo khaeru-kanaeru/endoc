@@ -19,6 +19,8 @@ import {
   findDuplicateTickets,
   formatAgingDuration,
   getTicketSectionProgress,
+  MAX_PHOTOS_PER_ENTRY,
+  parseCctItems,
   partitionDuplicateTickets,
   PRIORITY_META,
   PROD_DEPT_META,
@@ -59,6 +61,7 @@ interface InlineComposePanelProps {
       rawText: string;
       tags: string[];
       prodPhotoDataUrl: string | null;
+      prodPhotoDataUrls?: string[];
     },
     options?: { openDraftsFolder?: boolean }
   ) => void;
@@ -75,6 +78,7 @@ interface InlineComposePanelProps {
       rawText: string;
       tags: string[];
       prodPhotoDataUrl: string | null;
+      prodPhotoDataUrls?: string[];
     },
     sourceDraftId?: string
   ) => Promise<void>;
@@ -117,8 +121,39 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     const [prodPic, setProdPic] = useState(activeDraft?.prodPic || defaultProdPic);
     const [rawText, setRawText] = useState(activeDraft?.rawText || '');
     const [manualTag, setManualTag] = useState<string>(activeDraft?.tags?.[0] || '');
-    const [prodPhoto, setProdPhoto] = useState<string | null>(
-      activeDraft?.prodPhotoDataUrl || null
+    const getInitialDraftPhotos = (draft: DraftItem | null): string[] => {
+      if (!draft) return [];
+      if (Array.isArray(draft.prodPhotoDataUrls) && draft.prodPhotoDataUrls.length > 0) {
+        return draft.prodPhotoDataUrls.filter(Boolean).slice(0, MAX_PHOTOS_PER_ENTRY);
+      }
+      return draft.prodPhotoDataUrl ? [draft.prodPhotoDataUrl] : [];
+    };
+
+    const [prodPhotos, setProdPhotos] = useState<string[]>(() =>
+      getInitialDraftPhotos(activeDraft)
+    );
+    const prodPhotosCountRef = useRef(prodPhotos.length);
+    prodPhotosCountRef.current = prodPhotos.length;
+
+    const appendProdPhotos = useCallback(
+      (incoming: string[]) => {
+        if (incoming.length === 0) return;
+        const currentCount = prodPhotosCountRef.current;
+        const remaining = MAX_PHOTOS_PER_ENTRY - currentCount;
+        if (remaining <= 0) {
+          onShowToast(`Maksimal ${MAX_PHOTOS_PER_ENTRY} foto lampiran per pesan.`, 'warning');
+          return;
+        }
+        const toAdd = incoming.slice(0, remaining);
+        setProdPhotos((prev) => [...prev, ...toAdd].slice(0, MAX_PHOTOS_PER_ENTRY));
+        onShowToast(
+          toAdd.length > 1
+            ? `${toAdd.length} foto bukti Customer ditambahkan.`
+            : 'Foto bukti Customer dikompres & dilampirkan.',
+          'success'
+        );
+      },
+      [onShowToast]
     );
 
     // Unsaved-changes confirmation modal state
@@ -142,7 +177,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       setProdPic(activeDraft?.prodPic || defaultProdPic);
       setRawText(activeDraft?.rawText || '');
       setManualTag(activeDraft?.tags?.[0] || '');
-      setProdPhoto(activeDraft?.prodPhotoDataUrl || null);
+      setProdPhotos(getInitialDraftPhotos(activeDraft));
       setDraftConfirmOpen(false);
       pendingAfterCloseRef.current = null;
 
@@ -166,10 +201,13 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           if (items[i].type.includes('image')) {
             const file = items[i].getAsFile();
             if (!file) continue;
+            if (prodPhotosCountRef.current >= MAX_PHOTOS_PER_ENTRY) {
+              onShowToast(`Maksimal ${MAX_PHOTOS_PER_ENTRY} foto lampiran per pesan.`, 'warning');
+              break;
+            }
             try {
               const compressed = await compressImageFile(file);
-              setProdPhoto(compressed);
-              onShowToast('Foto bukti Customer dikompres & dilampirkan.', 'success');
+              appendProdPhotos([compressed]);
             } catch (err) {
               onShowToast(err instanceof Error ? err.message : 'Gagal memproses foto.', 'error');
             }
@@ -180,7 +218,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
 
       document.addEventListener('paste', handlePaste);
       return () => document.removeEventListener('paste', handlePaste);
-    }, [onShowToast]);
+    }, [appendProdPhotos, onShowToast]);
 
     const deptMeta = PROD_DEPT_META[prodDept];
     const deptCategoryGroups = useMemo(() => PROD_DEPT_NG_CATEGORIES[prodDept], [prodDept]);
@@ -214,10 +252,15 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     }, [assyNo, cctNo, openMatchesKey]);
 
     const isFulfillment = docType === 'fulfillment';
+    const parsedCctItems = useMemo(() => parseCctItems(cctNo), [cctNo]);
 
     // Detect if user has entered or modified even a small amount of data
     const hasUnsavedInput = useMemo(() => {
       if (activeDraft) {
+        const draftPhotos = getInitialDraftPhotos(activeDraft);
+        const photosChanged =
+          prodPhotos.length !== draftPhotos.length ||
+          prodPhotos.some((p, i) => p !== draftPhotos[i]);
         return (
           docType !== (activeDraft.docType === 'fulfillment' ? 'fulfillment' : 'ng') ||
           assyNo.trim() !== (activeDraft.assyNo || '').trim() ||
@@ -227,7 +270,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           priority !== activeDraft.priority ||
           prodPic.trim() !== (activeDraft.prodPic || '').trim() ||
           manualTag !== (activeDraft.tags?.[0] || '') ||
-          prodPhoto !== (activeDraft.prodPhotoDataUrl || null)
+          photosChanged
         );
       }
       const picChangedFromDefault =
@@ -237,7 +280,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           cctNo.trim() ||
           wpNo.trim() ||
           rawText.trim() ||
-          prodPhoto ||
+          prodPhotos.length > 0 ||
           manualTag ||
           priority !== 'normal' ||
           picChangedFromDefault
@@ -253,7 +296,7 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       prodPic,
       defaultProdPic,
       manualTag,
-      prodPhoto,
+      prodPhotos,
     ]);
 
     const buildDraftPayload = useCallback(
@@ -261,15 +304,16 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
         id: activeDraft?.id,
         docType,
         assyNo: assyNo.trim().slice(0, 60),
-        cctNo: cctNo.trim().slice(0, 60),
+        cctNo: cctNo.trim().slice(0, 500),
         wpNo: wpNo.trim().slice(0, 40),
         priority,
         prodPic: prodPic.trim().slice(0, 80),
         rawText: rawText.trim().slice(0, 2000),
         tags: computedTags,
-        prodPhotoDataUrl: prodPhoto,
+        prodPhotoDataUrl: prodPhotos[0] || null,
+        prodPhotoDataUrls: prodPhotos,
       }),
-      [activeDraft?.id, docType, assyNo, cctNo, wpNo, priority, prodPic, rawText, computedTags, prodPhoto]
+      [activeDraft?.id, docType, assyNo, cctNo, wpNo, priority, prodPic, rawText, computedTags, prodPhotos]
     );
 
     const requestClose = useCallback(
@@ -317,7 +361,13 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
     };
 
     const handleClickSaveDraft = () => {
-      if (!assyNo.trim() && !cctNo.trim() && !wpNo.trim() && !rawText.trim() && !prodPhoto) {
+      if (
+        !assyNo.trim() &&
+        !cctNo.trim() &&
+        !wpNo.trim() &&
+        !rawText.trim() &&
+        prodPhotos.length === 0
+      ) {
         onShowToast('Isi minimal satu kolom sebelum menyimpan ke Draf.', 'warning');
         return;
       }
@@ -359,13 +409,14 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
         {
           docType,
           assyNo: cleanAssy.slice(0, 60),
-          cctNo: cleanCct.slice(0, 60),
+          cctNo: cleanCct.slice(0, 500),
           wpNo: cleanWp.slice(0, 40),
           priority,
           prodPic: cleanPic.slice(0, 80),
           rawText: cleanText.slice(0, 2000),
           tags: computedTags,
-          prodPhotoDataUrl: prodPhoto,
+          prodPhotoDataUrl: prodPhotos[0] || null,
+          prodPhotoDataUrls: prodPhotos,
         },
         activeDraft?.id
       );
@@ -473,98 +524,138 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           className="flex-1 overflow-y-auto p-4 sm:p-5 pb-safe space-y-4 flex flex-col bg-white"
         >
           {/* Mandatory Subject Codes: ASSY, CCT, WP */}
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.45fr_0.9fr] gap-3 items-end">
-            <div className="min-w-0 flex flex-col justify-end">
-              <div className="flex items-center justify-between gap-2 mb-1 min-h-[20px] whitespace-nowrap">
-                <label htmlFor="inlineAssyNo" className="text-xs font-bold text-slate-900 whitespace-nowrap truncate">
-                  No. Assy <span className="text-red-600">*</span>
-                </label>
-                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400 shrink-0 whitespace-nowrap">
-                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none whitespace-nowrap">
-                    Enter ↵
-                  </kbd>
-                  <span className="hidden xl:inline">Lanjut</span>
-                </span>
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.5fr_0.85fr] gap-3 items-end">
+              <div className="min-w-0 flex flex-col justify-end">
+                <div className="flex items-center justify-between gap-2 mb-1 min-h-[20px] whitespace-nowrap">
+                  <label htmlFor="inlineAssyNo" className="text-xs font-bold text-slate-900 whitespace-nowrap truncate">
+                    No. Assy <span className="text-red-600">*</span>
+                  </label>
+                  <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400 shrink-0 whitespace-nowrap">
+                    <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none whitespace-nowrap">
+                      Enter ↵
+                    </kbd>
+                    <span className="hidden xl:inline">Lanjut</span>
+                  </span>
+                </div>
+                <HistoryFilterInput
+                  ref={assyInputRef}
+                  id="inlineAssyNo"
+                  value={assyNo}
+                  onChange={setAssyNo}
+                  options={assyHistory}
+                  maxLength={60}
+                  required
+                  mono
+                  placeholder="Contoh: 82111-BZ010"
+                  onAfterSelect={() => cctInputRef.current?.focus()}
+                />
               </div>
-              <HistoryFilterInput
-                ref={assyInputRef}
-                id="inlineAssyNo"
-                value={assyNo}
-                onChange={setAssyNo}
-                options={assyHistory}
-                maxLength={60}
-                required
-                mono
-                onAfterSelect={() => cctInputRef.current?.focus()}
-              />
+
+              <div className="min-w-0 flex flex-col justify-end">
+                <div className="flex items-center justify-between gap-2 mb-1 min-h-[20px] whitespace-nowrap">
+                  <label
+                    htmlFor="inlineCctNo"
+                    className="text-xs font-bold text-slate-900 whitespace-nowrap truncate"
+                    title={
+                      isFulfillment
+                        ? 'No.CCT/No Ujung/Posisi (Opsional — pisahkan banyak CCT dengan koma ",")'
+                        : 'No.CCT/No Ujung/Posisi (Wajib — pisahkan banyak CCT dengan koma ",")'
+                    }
+                  >
+                    No.CCT/No Ujung/Posisi{' '}
+                    {isFulfillment ? (
+                      <span className="text-[11px] font-medium text-slate-400">(Opsional)</span>
+                    ) : (
+                      <span className="text-red-600">*</span>
+                    )}
+                  </label>
+                  <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400 shrink-0 whitespace-nowrap">
+                    <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none whitespace-nowrap">
+                      Enter ↵
+                    </kbd>
+                    <span className="hidden xl:inline">Lanjut</span>
+                  </span>
+                </div>
+                <HistoryFilterInput
+                  ref={cctInputRef}
+                  id="inlineCctNo"
+                  value={cctNo}
+                  onChange={setCctNo}
+                  options={cctHistory}
+                  maxLength={500}
+                  required={!isFulfillment}
+                  mono
+                  placeholder="Contoh: 101, 102, 103 (pisah koma jika banyak)"
+                  onAfterSelect={() => wpInputRef.current?.focus()}
+                />
+              </div>
+
+              <div className="min-w-0 flex flex-col justify-end">
+                <div className="flex items-center justify-between gap-2 mb-1 min-h-[20px] whitespace-nowrap">
+                  <label htmlFor="inlineWpNo" className="text-xs font-bold text-slate-900 whitespace-nowrap truncate">
+                    WP{' '}
+                    {isFulfillment ? (
+                      <span className="text-[11px] font-medium text-slate-400">(Opsional)</span>
+                    ) : (
+                      <span className="text-red-600">*</span>
+                    )}
+                  </label>
+                  <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400 shrink-0 whitespace-nowrap">
+                    <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none whitespace-nowrap">
+                      Enter ↵
+                    </kbd>
+                    <span className="hidden xl:inline">Lanjut</span>
+                  </span>
+                </div>
+                <HistoryFilterInput
+                  ref={wpInputRef}
+                  id="inlineWpNo"
+                  value={wpNo}
+                  onChange={setWpNo}
+                  options={wpHistory}
+                  maxLength={40}
+                  required={!isFulfillment}
+                  mono
+                  placeholder="Contoh: WP-01"
+                  onAfterSelect={() => prodPicInputRef.current?.focus()}
+                />
+              </div>
             </div>
 
-            <div className="min-w-0 flex flex-col justify-end">
-              <div className="flex items-center justify-between gap-2 mb-1 min-h-[20px] whitespace-nowrap">
-                <label
-                  htmlFor="inlineCctNo"
-                  className="text-xs font-bold text-slate-900 whitespace-nowrap truncate"
-                  title={
-                    isFulfillment
-                      ? 'No.CCT/No Ujung/Posisi (Opsional)'
-                      : 'No.CCT/No Ujung/Posisi (Wajib)'
-                  }
-                >
-                  No.CCT/No Ujung/Posisi{' '}
-                  {isFulfillment ? (
-                    <span className="text-[11px] font-medium text-slate-400">(Opsional)</span>
-                  ) : (
-                    <span className="text-red-600">*</span>
-                  )}
-                </label>
-                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400 shrink-0 whitespace-nowrap">
-                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none whitespace-nowrap">
-                    Enter ↵
-                  </kbd>
-                  <span className="hidden xl:inline">Lanjut</span>
+            {/* Clear multi-CCT guidance & live parsed preview */}
+            <div className="rounded-lg border border-[#D8E2F0] bg-[#F8FAFD] px-3 py-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap text-[11.5px] text-[#475569]">
+                <span>
+                  <strong className="text-[#0B162C]">Format No.CCT / No Ujung / Posisi:</strong> jika
+                  problem berdampak ke banyak CCT sekaligus, pisahkan tiap item dengan tanda koma{' '}
+                  <kbd className="px-1.5 py-0.5 mx-0.5 font-mono-tabular font-bold text-[#0B162C] bg-white border border-[#CBD5E1] rounded text-[11px]">
+                    ,
+                  </kbd>{' '}
+                  <span className="text-[#64748B]">(contoh: 101, 102, 103 atau A1, A2, B4)</span>.
                 </span>
+                {parsedCctItems.length > 0 && (
+                  <span className="font-mono-tabular text-[11px] font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-0.5 rounded shrink-0">
+                    {parsedCctItems.length} Item Terdeteksi
+                  </span>
+                )}
               </div>
-              <HistoryFilterInput
-                ref={cctInputRef}
-                id="inlineCctNo"
-                value={cctNo}
-                onChange={setCctNo}
-                options={cctHistory}
-                maxLength={60}
-                required={!isFulfillment}
-                mono
-                onAfterSelect={() => wpInputRef.current?.focus()}
-              />
-            </div>
 
-            <div className="min-w-0 flex flex-col justify-end">
-              <div className="flex items-center justify-between gap-2 mb-1 min-h-[20px] whitespace-nowrap">
-                <label htmlFor="inlineWpNo" className="text-xs font-bold text-slate-900 whitespace-nowrap truncate">
-                  WP{' '}
-                  {isFulfillment ? (
-                    <span className="text-[11px] font-medium text-slate-400">(Opsional)</span>
-                  ) : (
-                    <span className="text-red-600">*</span>
-                  )}
-                </label>
-                <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400 shrink-0 whitespace-nowrap">
-                  <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none whitespace-nowrap">
-                    Enter ↵
-                  </kbd>
-                  <span className="hidden xl:inline">Lanjut</span>
-                </span>
-              </div>
-              <HistoryFilterInput
-                ref={wpInputRef}
-                id="inlineWpNo"
-                value={wpNo}
-                onChange={setWpNo}
-                options={wpHistory}
-                maxLength={40}
-                required={!isFulfillment}
-                mono
-                onAfterSelect={() => prodPicInputRef.current?.focus()}
-              />
+              {parsedCctItems.length > 1 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {parsedCctItems.map((item, idx) => (
+                    <span
+                      key={`${item}-${idx}`}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-[#CBD8EC] text-[11.5px] font-mono-tabular font-bold text-[#0B162C]"
+                    >
+                      <span className="text-[10px] font-semibold text-[#64748B]">
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <span>{item}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -817,44 +908,73 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
             />
           </div>
 
-          {/* Attachment Zone */}
+          {/* Attachment Zone (Multi-Photo up to 6) */}
           <div>
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <span className="text-xs font-bold text-slate-900">Lampiran Bukti Foto</span>
-              {prodPhoto && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                  <Paperclip className="w-3.5 h-3.5" />+ 1 lampiran siap dikirim
+            <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+              <span className="text-xs font-bold text-slate-900">
+                Lampiran Bukti Foto{' '}
+                <span className="font-mono-tabular font-semibold text-slate-500">
+                  ({prodPhotos.length}/{MAX_PHOTOS_PER_ENTRY})
                 </span>
+              </span>
+              {prodPhotos.length > 0 && (
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                    <Paperclip className="w-3.5 h-3.5" />
+                    {prodPhotos.length} lampiran siap dikirim
+                  </span>
+                  {prodPhotos.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setProdPhotos([])}
+                      className="text-xs font-semibold text-red-600 hover:underline cursor-pointer"
+                    >
+                      Hapus semua
+                    </button>
+                  )}
+                </div>
               )}
             </div>
             <PhotoCaptureControls
-              hasPhoto={Boolean(prodPhoto)}
+              hasPhoto={prodPhotos.length > 0}
               disabled={submitting}
               accent={isFulfillment ? 'teal' : 'orange'}
               variant="zone"
-              onPhotoCaptured={(compressed) => {
-                setProdPhoto(compressed);
-                onShowToast('Foto bukti Customer dikompres & dilampirkan.', 'success');
-              }}
+              multiple
+              currentCount={prodPhotos.length}
+              maxCount={MAX_PHOTOS_PER_ENTRY}
+              onPhotosCaptured={(urls) => appendProdPhotos(urls)}
               onError={(msg) => onShowToast(msg, 'error')}
             />
 
-            {prodPhoto && (
-              <div className="mt-2.5 relative inline-block border border-slate-300 rounded-lg overflow-hidden bg-slate-950">
-                <img
-                  src={prodPhoto}
-                  alt="Preview Lampiran Bukti"
-                  referrerPolicy="no-referrer"
-                  className="block max-h-[160px] max-w-full object-contain"
-                />
-                <button
-                  type="button"
-                  onClick={() => setProdPhoto(null)}
-                  title="Hapus lampiran"
-                  className="absolute top-1.5 right-1.5 bg-slate-900/90 text-white border border-white/25 w-7 h-7 sm:w-6 sm:h-6 rounded-full text-sm cursor-pointer flex items-center justify-center hover:bg-red-600"
-                >
-                  &times;
-                </button>
+            {prodPhotos.length > 0 && (
+              <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                {prodPhotos.map((src, idx) => (
+                  <div
+                    key={`prod-upload-${idx}`}
+                    className="relative group border border-slate-300 rounded-lg overflow-hidden bg-slate-950 aspect-[4/3] flex items-center justify-center"
+                  >
+                    <img
+                      src={src}
+                      alt={`Preview Lampiran Bukti #${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain"
+                    />
+                    <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-900/85 text-white font-mono-tabular text-[10px] font-bold">
+                      #{idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProdPhotos((prev) => prev.filter((_, photoIdx) => photoIdx !== idx))
+                      }
+                      title={`Hapus lampiran #${idx + 1}`}
+                      className="absolute top-1.5 right-1.5 bg-slate-900/90 text-white border border-white/25 w-7 h-7 sm:w-6 sm:h-6 rounded-full text-sm cursor-pointer flex items-center justify-center hover:bg-red-600"
+                    >
+                      &times;
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>

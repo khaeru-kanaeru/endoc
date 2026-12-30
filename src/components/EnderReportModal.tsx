@@ -7,8 +7,12 @@ import {
   formatDateTime,
   formatPhaseDateTime,
   getDocTypeLabel,
+  getMessagePhotoIds,
+  getSectionEvidencePhotoIds,
   getTicketDisplayRegNo,
   getTicketDocType,
+  getTicketEngPhotoIds,
+  getTicketProdPhotoIds,
   getTicketSectionState,
   groupMessagesIntoRounds,
   PRIORITY_META,
@@ -107,14 +111,15 @@ export function EnderReportModal({
 
   const ticketEvidencePhotoKey = useMemo(() => {
     if (!ticket) return '';
-    const ids: string[] = [];
-    if (ticket.hasProdPhoto && ticket.prodPhotoId) ids.push(ticket.prodPhotoId);
-    if (ticket.hasEngPhoto && ticket.engPhotoId) ids.push(ticket.engPhotoId);
+    const ids = new Set<string>([
+      ...getTicketProdPhotoIds(ticket),
+      ...getTicketEngPhotoIds(ticket),
+    ]);
     (ticket.affectedSections || []).forEach((secId) => {
       const st = getTicketSectionState(ticket, secId);
-      if (st.hasEvidence && st.evidencePhotoId) ids.push(st.evidencePhotoId);
+      getSectionEvidencePhotoIds(st).forEach((pid) => ids.add(pid));
     });
-    return ids.sort().join('|');
+    return Array.from(ids).sort().join('|');
   }, [ticket]);
 
   const photoCacheRef = React.useRef(photoCache);
@@ -145,15 +150,16 @@ export function EnderReportModal({
         if (cancelled) return;
         setHydratedMessages(msgs);
 
-        const photoIds = new Set<string>();
-        if (ticket.hasProdPhoto && ticket.prodPhotoId) photoIds.add(ticket.prodPhotoId);
-        if (ticket.hasEngPhoto && ticket.engPhotoId) photoIds.add(ticket.engPhotoId);
+        const photoIds = new Set<string>([
+          ...getTicketProdPhotoIds(ticket),
+          ...getTicketEngPhotoIds(ticket),
+        ]);
         msgs.forEach((m) => {
-          if (m.hasPhoto && m.photoId) photoIds.add(m.photoId);
+          getMessagePhotoIds(m).forEach((pid) => photoIds.add(pid));
         });
         (ticket.affectedSections || []).forEach((secId) => {
           const st = getTicketSectionState(ticket, secId);
-          if (st.hasEvidence && st.evidencePhotoId) photoIds.add(st.evidencePhotoId);
+          getSectionEvidencePhotoIds(st).forEach((pid) => photoIds.add(pid));
         });
 
         const missingIds = Array.from(photoIds).filter(
@@ -401,7 +407,7 @@ export function EnderReportModal({
                 <div className="md:col-span-2 px-2.5 py-2 font-bold text-[0.68rem] text-[#475569] bg-[#F1F5F9]">
                   ASSY / NO.CCT/NO UJUNG/POSISI / WP
                 </div>
-                <div className="md:col-span-4 px-2.5 py-2 font-mono-tabular font-bold text-[#0B162C]">
+                <div className="md:col-span-4 px-2.5 py-2 font-mono-tabular font-bold text-[#0B162C] break-words">
                   {ticket.assyNo} / {ticket.cctNo || '-'}
                   {ticket.wpNo ? ` / WP ${ticket.wpNo}` : ''}
                 </div>
@@ -514,8 +520,7 @@ export function EnderReportModal({
                           </p>
                         ) : (
                           round.prodMessages.map((msg, idx) => {
-                            const photoSrc =
-                              msg.hasPhoto && msg.photoId ? mergedPhotoCache[msg.photoId] : null;
+                            const msgPhotoIds = getMessagePhotoIds(msg);
                             const tag = msg.isRevision
                               ? 'Revisi Keluhan'
                               : idx === 0 && round.roundNumber === 1
@@ -537,33 +542,53 @@ export function EnderReportModal({
                                 <p className="text-xs sm:text-[0.8125rem] text-[#0F172A] whitespace-pre-wrap leading-relaxed">
                                   {msg.body}
                                 </p>
-                                {msg.hasPhoto &&
-                                  (photoSrc ? (
-                                    <div className="space-y-1">
-                                      <img
-                                        src={photoSrc}
-                                        referrerPolicy="no-referrer"
-                                        alt={`Lampiran Customer ${ticket.assyNo}`}
-                                        onClick={() =>
-                                          onZoomImage(
-                                            photoSrc,
-                                            `Lampiran Produksi #${round.roundNumber} · ${ticket.assyNo}`
-                                          )
-                                        }
-                                        className="max-h-[190px] w-auto object-contain border border-[#CBD5E1] cursor-zoom-in bg-slate-950"
-                                      />
-                                      <div className="inline-flex items-center gap-1 text-[0.68rem] text-[#64748B]">
-                                        <Paperclip className="w-3 h-3" />
-                                        <span>Lampiran Produksi (klik untuk perbesar)</span>
-                                      </div>
+                                {msgPhotoIds.length > 0 && (
+                                  <div className="space-y-1.5">
+                                    <div className="flex flex-wrap gap-2">
+                                      {msgPhotoIds.map((pid, pIdx) => {
+                                        const photoSrc = mergedPhotoCache[pid];
+                                        return photoSrc ? (
+                                          <img
+                                            key={pid}
+                                            src={photoSrc}
+                                            referrerPolicy="no-referrer"
+                                            alt={`Lampiran Customer ${ticket.assyNo} #${pIdx + 1}`}
+                                            onClick={() =>
+                                              onZoomImage(
+                                                photoSrc,
+                                                `Lampiran Produksi #${round.roundNumber}${
+                                                  msgPhotoIds.length > 1
+                                                    ? ` (${pIdx + 1}/${msgPhotoIds.length})`
+                                                    : ''
+                                                } · ${ticket.assyNo}`
+                                              )
+                                            }
+                                            className={`${
+                                              msgPhotoIds.length > 1 ? 'max-h-[125px]' : 'max-h-[190px]'
+                                            } w-auto object-contain border border-[#CBD5E1] cursor-zoom-in bg-slate-950`}
+                                          />
+                                        ) : (
+                                          <div
+                                            key={pid}
+                                            className="text-[0.72rem] text-[#64748B]"
+                                          >
+                                            {hydrating
+                                              ? 'Memuat foto lampiran...'
+                                              : 'Foto lampiran tidak tersedia.'}
+                                          </div>
+                                        );
+                                      })}
                                     </div>
-                                  ) : (
-                                    <div className="text-[0.72rem] text-[#64748B]">
-                                      {hydrating
-                                        ? 'Memuat foto lampiran...'
-                                        : 'Foto lampiran tidak tersedia.'}
+                                    <div className="inline-flex items-center gap-1 text-[0.68rem] text-[#64748B]">
+                                      <Paperclip className="w-3 h-3" />
+                                      <span>
+                                        {msgPhotoIds.length > 1
+                                          ? `Lampiran Produksi (${msgPhotoIds.length} foto · klik untuk perbesar)`
+                                          : 'Lampiran Produksi (klik untuk perbesar)'}
+                                      </span>
                                     </div>
-                                  ))}
+                                  </div>
+                                )}
                               </div>
                             );
                           })
@@ -603,8 +628,7 @@ export function EnderReportModal({
                           </p>
                         ) : (
                           round.engMessages.map((msg) => {
-                            const photoSrc =
-                              msg.hasPhoto && msg.photoId ? mergedPhotoCache[msg.photoId] : null;
+                            const msgPhotoIds = getMessagePhotoIds(msg);
                             const isSol = msg.kind === 'solution';
                             const kindLabel = isSol
                               ? msg.isRevision
@@ -634,33 +658,53 @@ export function EnderReportModal({
                                 <p className="text-xs sm:text-[0.8125rem] text-[#0F172A] whitespace-pre-wrap leading-relaxed">
                                   {msg.body}
                                 </p>
-                                {msg.hasPhoto &&
-                                  (photoSrc ? (
-                                    <div className="space-y-1">
-                                      <img
-                                        src={photoSrc}
-                                        referrerPolicy="no-referrer"
-                                        alt={`Lampiran Validasi Engineering ${ticket.assyNo}`}
-                                        onClick={() =>
-                                          onZoomImage(
-                                            photoSrc,
-                                            `Lampiran Validasi Engineering #${round.roundNumber} · ${ticket.assyNo}`
-                                          )
-                                        }
-                                        className="max-h-[190px] w-auto object-contain border border-[#CBD5E1] cursor-zoom-in bg-slate-950"
-                                      />
-                                      <div className="inline-flex items-center gap-1 text-[0.68rem] text-[#64748B]">
-                                        <Paperclip className="w-3 h-3" />
-                                        <span>Lampiran Engineering (klik untuk perbesar)</span>
-                                      </div>
+                                {msgPhotoIds.length > 0 && (
+                                  <div className="space-y-1.5">
+                                    <div className="flex flex-wrap gap-2">
+                                      {msgPhotoIds.map((pid, pIdx) => {
+                                        const photoSrc = mergedPhotoCache[pid];
+                                        return photoSrc ? (
+                                          <img
+                                            key={pid}
+                                            src={photoSrc}
+                                            referrerPolicy="no-referrer"
+                                            alt={`Lampiran Validasi Engineering ${ticket.assyNo} #${pIdx + 1}`}
+                                            onClick={() =>
+                                              onZoomImage(
+                                                photoSrc,
+                                                `Lampiran Validasi Engineering #${round.roundNumber}${
+                                                  msgPhotoIds.length > 1
+                                                    ? ` (${pIdx + 1}/${msgPhotoIds.length})`
+                                                    : ''
+                                                } · ${ticket.assyNo}`
+                                              )
+                                            }
+                                            className={`${
+                                              msgPhotoIds.length > 1 ? 'max-h-[125px]' : 'max-h-[190px]'
+                                            } w-auto object-contain border border-[#CBD5E1] cursor-zoom-in bg-slate-950`}
+                                          />
+                                        ) : (
+                                          <div
+                                            key={pid}
+                                            className="text-[0.72rem] text-[#64748B]"
+                                          >
+                                            {hydrating
+                                              ? 'Memuat foto lampiran...'
+                                              : 'Foto lampiran tidak tersedia.'}
+                                          </div>
+                                        );
+                                      })}
                                     </div>
-                                  ) : (
-                                    <div className="text-[0.72rem] text-[#64748B]">
-                                      {hydrating
-                                        ? 'Memuat foto lampiran...'
-                                        : 'Foto lampiran tidak tersedia.'}
+                                    <div className="inline-flex items-center gap-1 text-[0.68rem] text-[#64748B]">
+                                      <Paperclip className="w-3 h-3" />
+                                      <span>
+                                        {msgPhotoIds.length > 1
+                                          ? `Lampiran Engineering (${msgPhotoIds.length} foto · klik untuk perbesar)`
+                                          : 'Lampiran Engineering (klik untuk perbesar)'}
+                                      </span>
                                     </div>
-                                  ))}
+                                  </div>
+                                )}
                               </div>
                             );
                           })
@@ -736,10 +780,7 @@ export function EnderReportModal({
                             : st.status === 'pending'
                               ? 'PENDING'
                               : 'OPEN';
-                        const evSrc =
-                          st.hasEvidence && st.evidencePhotoId
-                            ? mergedPhotoCache[st.evidencePhotoId]
-                            : null;
+                        const evPhotoIds = getSectionEvidencePhotoIds(st);
 
                         return (
                           <tr
@@ -804,33 +845,50 @@ export function EnderReportModal({
                                   (st.status === 'open' ? 'Menunggu tindakan PIC section' : '-')
                                 )}
                               </div>
-                              {st.hasEvidence &&
-                                (evSrc ? (
-                                  <div className="space-y-0.5">
-                                    <img
-                                      src={evSrc}
-                                      referrerPolicy="no-referrer"
-                                      alt={`Evidence ${ENG_SECTION_META[secId].label}`}
-                                      onClick={() =>
-                                        onZoomImage(
-                                          evSrc,
-                                          `Bukti Tindakan ${ENG_SECTION_META[secId].label} · ${ticket.assyNo}`
-                                        )
-                                      }
-                                      className="max-h-[96px] w-auto object-contain border border-[#CBD5E1] cursor-zoom-in bg-slate-950"
-                                    />
-                                    <div className="inline-flex items-center gap-1 text-[0.65rem] text-[#64748B]">
-                                      <Paperclip className="w-3 h-3" />
-                                      <span>Bukti {ENG_SECTION_META[secId].label}</span>
-                                    </div>
+                              {evPhotoIds.length > 0 && (
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {evPhotoIds.map((pid, pIdx) => {
+                                      const evSrc = mergedPhotoCache[pid];
+                                      return evSrc ? (
+                                        <img
+                                          key={pid}
+                                          src={evSrc}
+                                          referrerPolicy="no-referrer"
+                                          alt={`Evidence ${ENG_SECTION_META[secId].label} #${pIdx + 1}`}
+                                          onClick={() =>
+                                            onZoomImage(
+                                              evSrc,
+                                              `Bukti Tindakan ${ENG_SECTION_META[secId].label}${
+                                                evPhotoIds.length > 1
+                                                  ? ` (${pIdx + 1}/${evPhotoIds.length})`
+                                                  : ''
+                                              } · ${ticket.assyNo}`
+                                            )
+                                          }
+                                          className="max-h-[84px] w-auto object-contain border border-[#CBD5E1] cursor-zoom-in bg-slate-950"
+                                        />
+                                      ) : (
+                                        <div
+                                          key={pid}
+                                          className="text-[0.68rem] text-[#64748B]"
+                                        >
+                                          {hydrating
+                                            ? 'Memuat foto bukti...'
+                                            : 'Foto bukti tidak tersedia.'}
+                                        </div>
+                                      );
+                                    })}
                                   </div>
-                                ) : (
-                                  <div className="text-[0.68rem] text-[#64748B]">
-                                    {hydrating
-                                      ? 'Memuat foto bukti...'
-                                      : 'Foto bukti tidak tersedia.'}
+                                  <div className="inline-flex items-center gap-1 text-[0.65rem] text-[#64748B]">
+                                    <Paperclip className="w-3 h-3" />
+                                    <span>
+                                      Bukti {ENG_SECTION_META[secId].label}
+                                      {evPhotoIds.length > 1 ? ` (${evPhotoIds.length} foto)` : ''}
+                                    </span>
                                   </div>
-                                ))}
+                                </div>
+                              )}
                             </td>
                           </tr>
                         );

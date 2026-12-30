@@ -263,14 +263,20 @@ service cloud.firestore {
             );
         }
 
+        function isValidPhotoIdList(listVal) {
+          return listVal is list &&
+            listVal.size() <= 6 &&
+            (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 128));
+        }
+
         function hasValidTicketCreateKeys(data) {
           let keys = data.keys();
           return keys.size() >= 24 &&
             keys.hasOnly([
               'id', 'workspaceId', 'prodDept', 'docType', 'regNo', 'assyNo', 'cctNo', 'wpNo', 'priority',
-              'prodPic', 'rawText', 'hasProdPhoto', 'prodPhotoId',
+              'prodPic', 'rawText', 'hasProdPhoto', 'prodPhotoId', 'prodPhotoIds',
               'status', 'tags', 'revisionNote', 'revisionReply', 'revisionRequestedBy', 'revisionRequestedAt',
-              'engPic', 'engSolution', 'hasEngPhoto', 'engPhotoId',
+              'engPic', 'engSolution', 'hasEngPhoto', 'engPhotoId', 'engPhotoIds',
               'reportedAtMs', 'engViewedAtMs', 'validatedAtMs', 'validatedAt', 'prodReceivedAtMs',
               'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
               'messageCount', 'solveCount', 'attachmentCount', 'unreadForProd', 'unreadForEng',
@@ -289,7 +295,7 @@ service cloud.firestore {
             docTypeVal in ['ng', 'fulfillment'] &&
             regNoVal is string && regNoVal.size() <= 100 &&
             data.assyNo is string && data.assyNo.size() >= 1 && data.assyNo.size() <= 60 &&
-            data.cctNo is string && data.cctNo.size() <= 60 &&
+            data.cctNo is string && data.cctNo.size() <= 500 &&
             (docTypeVal == 'fulfillment' || data.cctNo.size() >= 1) &&
             data.wpNo is string && data.wpNo.size() <= 40 &&
             data.priority in ['critical', 'high', 'normal'] &&
@@ -297,6 +303,7 @@ service cloud.firestore {
             data.rawText is string && data.rawText.size() >= 1 && data.rawText.size() <= 2000 &&
             data.hasProdPhoto is bool &&
             data.prodPhotoId is string && data.prodPhotoId.size() <= 128 &&
+            (!('prodPhotoIds' in data) || isValidPhotoIdList(data.prodPhotoIds)) &&
             data.status in ['pending', 'need_info', 'solved'] &&
             data.tags is list && data.tags.size() >= 1 && data.tags.size() <= 10 &&
             data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 60;
@@ -311,6 +318,7 @@ service cloud.firestore {
             data.engSolution is string && data.engSolution.size() <= 3000 &&
             data.hasEngPhoto is bool &&
             data.engPhotoId is string && data.engPhotoId.size() <= 128 &&
+            (!('engPhotoIds' in data) || isValidPhotoIdList(data.engPhotoIds)) &&
             data.reportedAtMs is number && data.reportedAtMs > 0 && data.reportedAtMs <= 4102444800000 &&
             isOptEpoch(data.get('engViewedAtMs', null)) &&
             isOptEpoch(data.get('validatedAtMs', null)) &&
@@ -353,14 +361,14 @@ service cloud.firestore {
         }
 
         function isValidTicket(data) {
-          return data.keys().size() <= 56 &&
+          return data.keys().size() <= 60 &&
             isValidTicketCore(data) &&
             isValidTicketDetails(data) &&
             isValidTicketMeta(data);
         }
 
         function isValidTicketUpdateBase(next, prev) {
-          return next.keys().size() <= 56 &&
+          return next.keys().size() <= 60 &&
             next.id == prev.id &&
             next.workspaceId == prev.workspaceId &&
             next.createdByUid == prev.createdByUid &&
@@ -368,6 +376,8 @@ service cloud.firestore {
             next.updatedAt == request.time &&
             next.status in ['pending', 'need_info', 'solved'] &&
             next.priority in ['critical', 'high', 'normal'] &&
+            (!('prodPhotoIds' in next) || isValidPhotoIdList(next.prodPhotoIds)) &&
+            (!('engPhotoIds' in next) || isValidPhotoIdList(next.engPhotoIds)) &&
             isValidPin(next.get('actorCode', ''));
         }
 
@@ -439,7 +449,7 @@ service cloud.firestore {
               next.engSolution.size() <= 3000 &&
               next.get('validatedAt', null) == request.time &&
               changed.hasOnly([
-                'status', 'engPic', 'engSolution', 'tags', 'hasEngPhoto', 'engPhotoId',
+                'status', 'engPic', 'engSolution', 'tags', 'hasEngPhoto', 'engPhotoId', 'engPhotoIds',
                 'engViewedAtMs', 'validatedAt', 'validatedAtMs', 'prodReceivedAtMs',
                 'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
                 'messageCount', 'solveCount', 'attachmentCount', 'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
@@ -460,7 +470,7 @@ service cloud.firestore {
               changed.hasOnly([
                 'affectedSections', 'sectionStates', 'affectedSectionsUpdatedAtMs',
                 'affectedSectionsBy', 'engViewedAtMs',
-                'status', 'engPic', 'engSolution', 'hasEngPhoto', 'engPhotoId',
+                'status', 'engPic', 'engSolution', 'hasEngPhoto', 'engPhotoId', 'engPhotoIds',
                 'validatedAt', 'validatedAtMs', 'prodReceivedAtMs',
                 'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
                 'messageCount', 'solveCount', 'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
@@ -498,7 +508,7 @@ service cloud.firestore {
                 next.get('validatedAt', null) == request.time &&
                 next.get('unreadForProd', false) == true &&
                 changed.hasOnly([
-                  'sectionStates', 'status', 'engPic', 'engSolution', 'hasEngPhoto', 'engPhotoId',
+                  'sectionStates', 'status', 'engPic', 'engSolution', 'hasEngPhoto', 'engPhotoId', 'engPhotoIds',
                   'validatedAt', 'validatedAtMs', 'prodReceivedAtMs',
                   'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
                   'messageCount', 'solveCount', 'attachmentCount',
@@ -529,7 +539,7 @@ service cloud.firestore {
               next.revisionReply is string &&
               next.revisionReply.size() <= 1500 &&
               changed.hasOnly([
-                'status', 'rawText', 'revisionReply', 'priority', 'tags', 'hasProdPhoto', 'prodPhotoId',
+                'status', 'rawText', 'revisionReply', 'priority', 'tags', 'hasProdPhoto', 'prodPhotoId', 'prodPhotoIds',
                 'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
                 'messageCount', 'attachmentCount', 'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
               ])
@@ -544,7 +554,7 @@ service cloud.firestore {
               next.get('unreadForEng', false) == true &&
               next.get('unreadForProd', true) == false &&
               changed.hasOnly([
-                'status', 'revisionReply', 'priority', 'tags', 'hasProdPhoto', 'prodPhotoId',
+                'status', 'revisionReply', 'priority', 'tags', 'hasProdPhoto', 'prodPhotoId', 'prodPhotoIds',
                 'engViewedAtMs', 'prodReceivedAtMs',
                 'lastSenderRole', 'lastSenderName', 'lastMessagePreview', 'lastMessageAtMs',
                 'messageCount', 'attachmentCount', 'unreadForProd', 'unreadForEng', 'actorCode', 'updatedAt'
@@ -610,7 +620,7 @@ service cloud.firestore {
               ]) &&
               keys.hasOnly([
                 'id', 'workspaceId', 'ticketId', 'senderRole', 'senderName',
-                'body', 'kind', 'hasPhoto', 'photoId', 'sentAtMs', 'actorCode', 'createdAt'
+                'body', 'kind', 'hasPhoto', 'photoId', 'photoIds', 'sentAtMs', 'actorCode', 'createdAt'
               ]) &&
               data.id == messageId &&
               data.workspaceId == workspaceId &&
@@ -621,6 +631,7 @@ service cloud.firestore {
               data.kind in ['report', 'reply', 'need_info', 'solution'] &&
               data.hasPhoto is bool &&
               data.photoId is string && data.photoId.size() <= 128 &&
+              (!('photoIds' in data) || isValidPhotoIdList(data.photoIds)) &&
               data.sentAtMs is number && data.sentAtMs > 0 && data.sentAtMs <= 4102444800000 &&
               isValidPin(data.actorCode) &&
               data.createdAt is timestamp;

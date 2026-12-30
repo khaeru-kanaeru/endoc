@@ -59,6 +59,7 @@ import {
   DEFAULT_PROD_PROTO_CODE,
   DEFAULT_PROD_VCFP_CODE,
   DEFAULT_WORKSPACE_ID,
+  dedupePhotoIds,
   ensureJigBoardAutoSelected,
   extractTagsFromText,
   FALLBACK_TAG,
@@ -75,6 +76,7 @@ import {
   groupMessagesIntoRounds,
   isValidEngSectionId,
   isValidProdDept,
+  MAX_PHOTOS_PER_ENTRY,
   normalizePicUserSections,
   matchesSmartQuery,
   normalizeMpNameKey,
@@ -83,6 +85,11 @@ import {
   sanitizeId,
 } from '../utils/ngflow';
 
+function normalizePhotoIdArray(rawIds: unknown, fallbackSingle?: string): string[] {
+  const arr = Array.isArray(rawIds) ? rawIds.map((v) => String(v || '')) : [];
+  return dedupePhotoIds([...arr, fallbackSingle || ''], MAX_PHOTOS_PER_ENTRY);
+}
+
 function sanitizeSectionTaskState(
   raw: SectionTaskState | undefined,
   fallbackMs: number
@@ -90,7 +97,11 @@ function sanitizeSectionTaskState(
   if (!raw) return createEmptySectionState(fallbackMs);
   const status: SectionTaskStatus =
     raw.status === 'close' || raw.status === 'pending' ? raw.status : 'open';
-  const evidencePhotoId = String(raw.evidencePhotoId || '').slice(0, 128);
+  const evidencePhotoIds = normalizePhotoIdArray(
+    raw.evidencePhotoIds,
+    String(raw.evidencePhotoId || '')
+  );
+  const evidencePhotoId = evidencePhotoIds[0] || '';
   const cleanPicUserId =
     typeof raw.picUserId === 'string' && raw.picUserId.trim()
       ? raw.picUserId.trim().slice(0, 128)
@@ -111,8 +122,9 @@ function sanitizeSectionTaskState(
     ...(cleanAssignedPicUserId ? { assignedPicUserId: cleanAssignedPicUserId } : {}),
     note: String(raw.note || '').slice(0, 1500),
     pendingReason: status === 'pending' ? String(raw.pendingReason || '').slice(0, 500) : '',
-    hasEvidence: Boolean(raw.hasEvidence && evidencePhotoId),
+    hasEvidence: Boolean((raw.hasEvidence || evidencePhotoIds.length > 0) && evidencePhotoId),
     evidencePhotoId,
+    ...(evidencePhotoIds.length > 0 ? { evidencePhotoIds } : {}),
     updatedAtMs:
       typeof raw.updatedAtMs === 'number' && raw.updatedAtMs > 0 ? raw.updatedAtMs : fallbackMs,
     closedAtMs:
@@ -416,6 +428,7 @@ async function recreateTicketAsPendingKeepingSubcollections(
     rawText?: string;
     hasProdPhoto?: boolean;
     prodPhotoId?: string;
+    prodPhotoIds?: string[];
     attachmentCount?: number;
     messageCount?: number;
   }
@@ -468,6 +481,10 @@ async function recreateTicketAsPendingKeepingSubcollections(
   const nextReportedAtMs = currentTicket.reportedAtMs || Date.now();
   const nextDocType: DocType = getTicketDocType(currentTicket);
   const nextRegNo = (currentTicket.regNo || '').trim().slice(0, 100);
+  const nextProdPhotoIds = normalizePhotoIdArray(
+    overrides?.prodPhotoIds ?? currentTicket.prodPhotoIds,
+    overrides?.prodPhotoId ?? currentTicket.prodPhotoId
+  );
 
   await setDoc(ticketRef, {
     id: currentTicket.id,
@@ -478,14 +495,15 @@ async function recreateTicketAsPendingKeepingSubcollections(
     assyNo: currentTicket.assyNo.slice(0, 60) || '-',
     cctNo:
       nextDocType === 'fulfillment'
-        ? currentTicket.cctNo.slice(0, 60)
-        : currentTicket.cctNo.slice(0, 60) || '-',
+        ? currentTicket.cctNo.slice(0, 500)
+        : currentTicket.cctNo.slice(0, 500) || '-',
     wpNo: currentTicket.wpNo.slice(0, 40),
     priority: overrides?.priority ?? currentTicket.priority,
     prodPic: nextProdPic,
     rawText: nextRawText,
-    hasProdPhoto: overrides?.hasProdPhoto ?? currentTicket.hasProdPhoto,
-    prodPhotoId: (overrides?.prodPhotoId ?? currentTicket.prodPhotoId).slice(0, 128),
+    hasProdPhoto: overrides?.hasProdPhoto ?? nextProdPhotoIds.length > 0,
+    prodPhotoId: (overrides?.prodPhotoId ?? nextProdPhotoIds[0] ?? '').slice(0, 128),
+    prodPhotoIds: nextProdPhotoIds,
     status: 'pending',
     tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
     revisionNote: '',
@@ -496,6 +514,7 @@ async function recreateTicketAsPendingKeepingSubcollections(
     engSolution: '',
     hasEngPhoto: false,
     engPhotoId: '',
+    engPhotoIds: [],
     reportedAtMs: nextReportedAtMs,
     engViewedAtMs: currentTicket.engViewedAtMs || null,
     validatedAtMs: null,
@@ -623,7 +642,11 @@ function mapTicketDoc(data: DocumentData): Ticket {
     if (raw && typeof raw === 'object') {
       const secStatus: SectionTaskStatus =
         raw.status === 'close' || raw.status === 'pending' ? raw.status : 'open';
-      const evidencePhotoId = String(raw.evidencePhotoId || '');
+      const evidencePhotoIds = normalizePhotoIdArray(
+        raw.evidencePhotoIds,
+        String(raw.evidencePhotoId || '')
+      );
+      const evidencePhotoId = evidencePhotoIds[0] || '';
       const rawPicUserId =
         typeof raw.picUserId === 'string' && raw.picUserId.trim() ? raw.picUserId.trim() : '';
       const rawAssignedPicName =
@@ -642,8 +665,9 @@ function mapTicketDoc(data: DocumentData): Ticket {
         ...(rawAssignedPicUserId ? { assignedPicUserId: rawAssignedPicUserId } : {}),
         note: String(raw.note || ''),
         pendingReason: String(raw.pendingReason || ''),
-        hasEvidence: Boolean(raw.hasEvidence && evidencePhotoId),
+        hasEvidence: Boolean((raw.hasEvidence || evidencePhotoIds.length > 0) && evidencePhotoId),
         evidencePhotoId,
+        ...(evidencePhotoIds.length > 0 ? { evidencePhotoIds } : {}),
         updatedAtMs:
           typeof raw.updatedAtMs === 'number' && raw.updatedAtMs > 0
             ? raw.updatedAtMs
@@ -655,6 +679,9 @@ function mapTicketDoc(data: DocumentData): Ticket {
       sectionStates[sec] = createEmptySectionState(affectedSectionsUpdatedAtMs || reportedAtMs);
     }
   }
+
+  const prodPhotoIds = normalizePhotoIdArray(data.prodPhotoIds, String(data.prodPhotoId || ''));
+  const engPhotoIds = normalizePhotoIdArray(data.engPhotoIds, String(data.engPhotoId || ''));
 
   return {
     id: String(data.id || ''),
@@ -668,8 +695,9 @@ function mapTicketDoc(data: DocumentData): Ticket {
     priority,
     prodPic,
     rawText,
-    hasProdPhoto: Boolean(data.hasProdPhoto),
-    prodPhotoId: String(data.prodPhotoId || ''),
+    hasProdPhoto: Boolean(data.hasProdPhoto || prodPhotoIds.length > 0),
+    prodPhotoId: prodPhotoIds[0] || String(data.prodPhotoId || ''),
+    ...(prodPhotoIds.length > 0 ? { prodPhotoIds } : {}),
     status,
     tags: Array.isArray(data.tags) && data.tags.length > 0 ? data.tags.map(String) : [FALLBACK_TAG],
     revisionNote,
@@ -678,8 +706,9 @@ function mapTicketDoc(data: DocumentData): Ticket {
     revisionRequestedAtMs,
     engPic,
     engSolution,
-    hasEngPhoto: Boolean(data.hasEngPhoto),
-    engPhotoId: String(data.engPhotoId || ''),
+    hasEngPhoto: Boolean(data.hasEngPhoto || engPhotoIds.length > 0),
+    engPhotoId: engPhotoIds[0] || String(data.engPhotoId || ''),
+    ...(engPhotoIds.length > 0 ? { engPhotoIds } : {}),
     reportedAtMs,
     engViewedAtMs,
     validatedAtMs,
@@ -731,6 +760,8 @@ function mapThreadMessageDoc(data: DocumentData): ThreadMessage {
 
   const parsed = parseRevisionBody(String(data.body || ''));
 
+  const photoIds = normalizePhotoIdArray(data.photoIds, String(data.photoId || ''));
+
   return {
     id: String(data.id || ''),
     workspaceId: String(data.workspaceId || ''),
@@ -739,8 +770,9 @@ function mapThreadMessageDoc(data: DocumentData): ThreadMessage {
     senderName: String(data.senderName || ''),
     body: parsed.body,
     kind,
-    hasPhoto: Boolean(data.hasPhoto),
-    photoId: String(data.photoId || ''),
+    hasPhoto: Boolean(data.hasPhoto || photoIds.length > 0),
+    photoId: photoIds[0] || String(data.photoId || ''),
+    ...(photoIds.length > 0 ? { photoIds } : {}),
     sentAtMs:
       typeof data.sentAtMs === 'number' && data.sentAtMs > 0
         ? data.sentAtMs
@@ -2070,6 +2102,38 @@ async function uploadPhotoDoc(
   }
 }
 
+async function uploadPhotoDocsBatch(
+  workspaceId: string,
+  sessionId: string,
+  actorCode: string,
+  ticketId: string,
+  kind: 'prod' | 'eng' | 'evidence',
+  dataUrls: string[]
+): Promise<{
+  photoId: string;
+  photoIds: string[];
+  uploadedPhotos: Array<{ id: string; dataUrl: string }>;
+}> {
+  const cleanUrls = dataUrls
+    .filter((u): u is string => typeof u === 'string' && u.length > 0)
+    .slice(0, MAX_PHOTOS_PER_ENTRY);
+  if (cleanUrls.length === 0) {
+    return { photoId: '', photoIds: [], uploadedPhotos: [] };
+  }
+  const uploadedPhotos = await Promise.all(
+    cleanUrls.map(async (dataUrl) => {
+      const id = await uploadPhotoDoc(workspaceId, sessionId, actorCode, ticketId, kind, dataUrl);
+      return { id, dataUrl };
+    })
+  );
+  const photoIds = uploadedPhotos.map((p) => p.id);
+  return {
+    photoId: photoIds[0] || '',
+    photoIds,
+    uploadedPhotos,
+  };
+}
+
 export async function markTicketReadInFirestore(
   workspaceId: string,
   ticket: Ticket,
@@ -2133,8 +2197,15 @@ export async function createTicketInFirestore(
     rawText: string;
     tags: string[];
     prodPhotoDataUrl: string | null;
+    prodPhotoDataUrls?: string[];
   }
-): Promise<{ ticketId: string; prodPhotoId: string; regNo: string }> {
+): Promise<{
+  ticketId: string;
+  prodPhotoId: string;
+  prodPhotoIds: string[];
+  uploadedPhotos: Array<{ id: string; dataUrl: string }>;
+  regNo: string;
+}> {
   const ticketId = generateEntityId('NG');
   const messageId = generateEntityId('MSG');
   const ticketPath = `workspaces/${workspaceId}/tickets/${ticketId}`;
@@ -2142,17 +2213,14 @@ export async function createTicketInFirestore(
     ? payload.reportedAtMs
     : Date.now();
 
-  let prodPhotoId = '';
-  if (payload.prodPhotoDataUrl) {
-    prodPhotoId = await uploadPhotoDoc(
-      workspaceId,
-      sessionId,
-      actorCode,
-      ticketId,
-      'prod',
-      payload.prodPhotoDataUrl
-    );
-  }
+  const inputPhotoUrls =
+    payload.prodPhotoDataUrls && payload.prodPhotoDataUrls.length > 0
+      ? payload.prodPhotoDataUrls
+      : payload.prodPhotoDataUrl
+        ? [payload.prodPhotoDataUrl]
+        : [];
+  const { photoId: prodPhotoId, photoIds: prodPhotoIds, uploadedPhotos } =
+    await uploadPhotoDocsBatch(workspaceId, sessionId, actorCode, ticketId, 'prod', inputPhotoUrls);
 
   const cleanDocType: DocType = payload.docType === 'fulfillment' ? 'fulfillment' : 'ng';
   const cleanDept: ProdDept = isValidProdDept(payload.prodDept) ? payload.prodDept : 'HA';
@@ -2163,8 +2231,8 @@ export async function createTicketInFirestore(
   const cleanAssy = payload.assyNo.trim().slice(0, 60) || '-';
   const cleanCct =
     cleanDocType === 'fulfillment'
-      ? payload.cctNo.trim().slice(0, 60)
-      : payload.cctNo.trim().slice(0, 60) || '-';
+      ? payload.cctNo.trim().slice(0, 500)
+      : payload.cctNo.trim().slice(0, 500) || '-';
   const cleanWp = payload.wpNo.trim().slice(0, 40);
   const cleanRaw = payload.rawText.trim().slice(0, 2000) || '-';
   const cleanProdPic = payload.prodPic.trim().slice(0, 80) || 'Customer';
@@ -2193,8 +2261,9 @@ export async function createTicketInFirestore(
       priority: payload.priority,
       prodPic: cleanProdPic,
       rawText: cleanRaw,
-      hasProdPhoto: Boolean(prodPhotoId),
+      hasProdPhoto: prodPhotoIds.length > 0,
       prodPhotoId,
+      prodPhotoIds,
       status: 'pending',
       tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
       revisionNote: '',
@@ -2205,6 +2274,7 @@ export async function createTicketInFirestore(
       engSolution: '',
       hasEngPhoto: false,
       engPhotoId: '',
+      engPhotoIds: [],
       reportedAtMs: now,
       engViewedAtMs: null,
       validatedAtMs: null,
@@ -2216,7 +2286,7 @@ export async function createTicketInFirestore(
       lastMessageAtMs: now,
       messageCount: 1,
       solveCount: 0,
-      attachmentCount: prodPhotoId ? 1 : 0,
+      attachmentCount: prodPhotoIds.length,
       unreadForProd: false,
       unreadForEng: true,
       isDeleted: false,
@@ -2241,8 +2311,9 @@ export async function createTicketInFirestore(
       senderName: cleanProdPic,
       body: cleanRaw,
       kind: 'report',
-      hasPhoto: Boolean(prodPhotoId),
+      hasPhoto: prodPhotoIds.length > 0,
       photoId: prodPhotoId,
+      photoIds: prodPhotoIds,
       sentAtMs: now,
       actorCode,
       createdAt: serverTimestamp(),
@@ -2266,11 +2337,11 @@ export async function createTicketInFirestore(
       action: 'ticket_created',
       actorRole: 'produksi',
       actorName: cleanProdPic,
-      summary: `${cleanDocType === 'fulfillment' ? 'Document Fullfillment' : 'Document NG'} dibuat (${cleanRegNo}) untuk Assy ${cleanAssy}${cleanCct ? ` / ${cleanCct}` : ''}`,
+      summary: `${cleanDocType === 'fulfillment' ? 'Document Fullfillment' : 'Document NG'} dibuat (${cleanRegNo}) untuk Assy ${cleanAssy}${cleanCct ? ` / ${cleanCct.slice(0, 80)}` : ''}`,
       detail: `Dept ${cleanDept} · Prioritas ${payload.priority.toUpperCase()} · Kategori: ${cleanTags.join(', ')}`,
       occurredAtMs: now,
     });
-    return { ticketId, prodPhotoId, regNo: cleanRegNo };
+    return { ticketId, prodPhotoId, prodPhotoIds, uploadedPhotos, regNo: cleanRegNo };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, ticketPath);
   }
@@ -2285,11 +2356,16 @@ export async function requestTicketRevision(
     revisionRequestedBy: string;
     revisionNote: string;
     photoDataUrl?: string | null;
+    photoDataUrls?: string[];
     keepPhotoId?: string;
+    keepPhotoIds?: string[];
     isRevision?: boolean;
     existingMessages?: ThreadMessage[];
   }
-): Promise<{ newPhotoId: string | null }> {
+): Promise<{
+  newPhotoId: string | null;
+  uploadedPhotos: Array<{ id: string; dataUrl: string }>;
+}> {
   if (ticket.status === 'solved') {
     throw new Error('Masalah yang sudah berstatus Solved tidak dapat direvisi lagi.');
   }
@@ -2299,19 +2375,26 @@ export async function requestTicketRevision(
   const cleanNote = payload.revisionNote.trim().slice(0, 1000);
   const cleanSender = payload.revisionRequestedBy.trim().slice(0, 80) || 'Engineering';
 
-  let newPhotoId: string | null = null;
-  if (payload.photoDataUrl) {
-    newPhotoId = await uploadPhotoDoc(
-      workspaceId,
-      sessionId,
-      actorCode,
-      ticket.id,
-      'eng',
-      payload.photoDataUrl
-    );
-  }
+  const newUrls =
+    payload.photoDataUrls && payload.photoDataUrls.length > 0
+      ? payload.photoDataUrls
+      : payload.photoDataUrl
+        ? [payload.photoDataUrl]
+        : [];
+  const keptIds = normalizePhotoIdArray(payload.keepPhotoIds, payload.keepPhotoId || '');
+  const allowedNewSlots = Math.max(0, MAX_PHOTOS_PER_ENTRY - keptIds.length);
+  const { photoIds: uploadedIds, uploadedPhotos } = await uploadPhotoDocsBatch(
+    workspaceId,
+    sessionId,
+    actorCode,
+    ticket.id,
+    'eng',
+    newUrls.slice(0, allowedNewSlots)
+  );
+  const newPhotoId = uploadedIds[0] || null;
+  const effectivePhotoIds = dedupePhotoIds([...keptIds, ...uploadedIds], MAX_PHOTOS_PER_ENTRY);
+  const effectivePhotoId = effectivePhotoIds[0] || '';
 
-  const effectivePhotoId = newPhotoId || payload.keepPhotoId || '';
   const hasPersistedEngNeedInfo = (payload.existingMessages || []).some(
     (m) => m.senderRole === 'engineering' && m.kind === 'need_info'
   );
@@ -2339,7 +2422,7 @@ export async function requestTicketRevision(
       lastMessagePreview: makePreview(cleanNote),
       lastMessageAtMs: now,
       messageCount: Math.min(500, (baseMessageCount || 1) + addedMessageCount),
-      attachmentCount: Math.min(200, (baseAttachmentCount || 0) + (newPhotoId ? 1 : 0)),
+      attachmentCount: Math.min(200, (baseAttachmentCount || 0) + uploadedIds.length),
       unreadForProd: true,
       unreadForEng: false,
       actorCode,
@@ -2358,6 +2441,7 @@ export async function requestTicketRevision(
         kind: 'need_info',
         hasPhoto: false,
         photoId: '',
+        photoIds: [],
         sentAtMs: ticket.revisionRequestedAtMs || Math.max(1, now - 2000),
         actorCode,
         createdAt: serverTimestamp(),
@@ -2372,8 +2456,9 @@ export async function requestTicketRevision(
       senderName: cleanSender,
       body: storedBody,
       kind: 'need_info',
-      hasPhoto: Boolean(effectivePhotoId),
+      hasPhoto: effectivePhotoIds.length > 0,
       photoId: effectivePhotoId,
+      photoIds: effectivePhotoIds,
       sentAtMs: now,
       actorCode,
       createdAt: serverTimestamp(),
@@ -2392,7 +2477,7 @@ export async function requestTicketRevision(
       detail: cleanNote.slice(0, 300),
       occurredAtMs: now,
     });
-    return { newPhotoId };
+    return { newPhotoId, uploadedPhotos };
   } catch (error) {
     if (isPermissionDeniedError(error)) {
       try {
@@ -2414,7 +2499,7 @@ export async function requestTicketRevision(
           detail: cleanNote.slice(0, 300),
           occurredAtMs: now,
         });
-        return { newPhotoId };
+        return { newPhotoId, uploadedPhotos };
       } catch (retryError) {
         handleFirestoreError(retryError, OperationType.UPDATE, path);
       }
@@ -2435,37 +2520,54 @@ export async function submitProductionClarification(
     priority: TicketPriority;
     tags: string[];
     newProdPhotoDataUrl: string | null;
+    newProdPhotoDataUrls?: string[];
     removeProdPhoto: boolean;
     keepPhotoId?: string;
+    keepPhotoIds?: string[];
     isRevision?: boolean;
     existingMessages?: ThreadMessage[];
   }
-): Promise<{ newProdPhotoId: string | null }> {
+): Promise<{
+  newProdPhotoId: string | null;
+  uploadedPhotos: Array<{ id: string; dataUrl: string }>;
+}> {
   if (ticket.status === 'solved' && payload.isRevision) {
     throw new Error('Masalah yang sudah berstatus Solved tidak dapat diedit revisi.');
   }
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
   const messageId = generateEntityId('MSG');
   const now = Date.now();
-  let prodPhotoId = payload.keepPhotoId !== undefined ? payload.keepPhotoId : ticket.prodPhotoId;
-  let hasProdPhoto = Boolean(prodPhotoId);
-  let newProdPhotoId: string | null = null;
 
-  if (payload.newProdPhotoDataUrl) {
-    prodPhotoId = await uploadPhotoDoc(
-      workspaceId,
-      sessionId,
-      actorCode,
-      ticket.id,
-      'prod',
-      payload.newProdPhotoDataUrl
-    );
-    hasProdPhoto = true;
-    newProdPhotoId = prodPhotoId;
-  } else if (payload.removeProdPhoto) {
-    prodPhotoId = '';
-    hasProdPhoto = false;
-  }
+  const existingTicketPhotoIds = normalizePhotoIdArray(ticket.prodPhotoIds, ticket.prodPhotoId);
+  let keptPhotoIds: string[] =
+    payload.keepPhotoIds !== undefined
+      ? normalizePhotoIdArray(payload.keepPhotoIds)
+      : payload.keepPhotoId !== undefined
+        ? normalizePhotoIdArray([], payload.keepPhotoId)
+        : payload.removeProdPhoto
+          ? []
+          : existingTicketPhotoIds;
+
+  const newUrls =
+    payload.newProdPhotoDataUrls && payload.newProdPhotoDataUrls.length > 0
+      ? payload.newProdPhotoDataUrls
+      : payload.newProdPhotoDataUrl
+        ? [payload.newProdPhotoDataUrl]
+        : [];
+  const allowedNewSlots = Math.max(0, MAX_PHOTOS_PER_ENTRY - keptPhotoIds.length);
+  const { photoIds: uploadedIds, uploadedPhotos } = await uploadPhotoDocsBatch(
+    workspaceId,
+    sessionId,
+    actorCode,
+    ticket.id,
+    'prod',
+    newUrls.slice(0, allowedNewSlots)
+  );
+  const newProdPhotoId = uploadedIds[0] || null;
+
+  const combinedPhotoIds = dedupePhotoIds([...keptPhotoIds, ...uploadedIds], MAX_PHOTOS_PER_ENTRY);
+  const prodPhotoId = combinedPhotoIds[0] || '';
+  const hasProdPhoto = combinedPhotoIds.length > 0;
 
   const cleanTags =
     payload.tags.length > 0
@@ -2475,7 +2577,7 @@ export async function submitProductionClarification(
   const cleanSender = (payload.senderName || ticket.prodPic || 'Customer').trim().slice(0, 80);
   const nextAttachmentCount = Math.min(
     200,
-    (ticket.attachmentCount || 0) + (newProdPhotoId ? 1 : 0)
+    (ticket.attachmentCount || 0) + uploadedIds.length
   );
   const isReopenFromSolved = ticket.status === 'solved';
   const roundsForLock = groupMessagesIntoRounds(ticket, payload.existingMessages || []);
@@ -2493,13 +2595,15 @@ export async function submitProductionClarification(
     0,
     3000
   );
-  const effectiveHasProdPhoto = isLockedAfterEngResponse
-    ? ticket.hasProdPhoto || Boolean(newProdPhotoId)
-    : hasProdPhoto;
-  const effectiveProdPhotoId = isLockedAfterEngResponse
-    ? newProdPhotoId || ticket.prodPhotoId
-    : prodPhotoId;
-  const msgPhotoId = newProdPhotoId || (markAsRevision && effectiveHasProdPhoto ? effectiveProdPhotoId : '');
+  const effectiveProdPhotoIds = isLockedAfterEngResponse
+    ? dedupePhotoIds([...uploadedIds, ...existingTicketPhotoIds], MAX_PHOTOS_PER_ENTRY)
+    : combinedPhotoIds;
+  const effectiveHasProdPhoto = effectiveProdPhotoIds.length > 0;
+  const effectiveProdPhotoId = effectiveProdPhotoIds[0] || '';
+  const msgPhotoIds = markAsRevision
+    ? combinedPhotoIds
+    : uploadedIds;
+  const msgPhotoId = msgPhotoIds[0] || '';
 
   const commitClarificationBatch = async (useReopenUpdate: boolean) => {
     const batch = writeBatch(db);
@@ -2511,6 +2615,7 @@ export async function submitProductionClarification(
         tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
         hasProdPhoto,
         prodPhotoId,
+        prodPhotoIds: combinedPhotoIds,
         engViewedAtMs: null,
         prodReceivedAtMs: null,
         lastSenderRole: 'produksi',
@@ -2539,6 +2644,7 @@ export async function submitProductionClarification(
         tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
         hasProdPhoto: isReopenFromSolved ? hasProdPhoto : effectiveHasProdPhoto,
         prodPhotoId: isReopenFromSolved ? prodPhotoId : effectiveProdPhotoId,
+        prodPhotoIds: isReopenFromSolved ? combinedPhotoIds : effectiveProdPhotoIds,
         lastSenderRole: 'produksi',
         lastSenderName: cleanSender,
         lastMessagePreview: makePreview(cleanReply || payload.rawText),
@@ -2564,8 +2670,9 @@ export async function submitProductionClarification(
           senderName: (ticket.prodPic || 'Customer').slice(0, 80),
           body: ticket.rawText.trim().slice(0, 3000),
           kind: 'report',
-          hasPhoto: Boolean(ticket.hasProdPhoto && ticket.prodPhotoId),
-          photoId: ticket.hasProdPhoto ? ticket.prodPhotoId : '',
+          hasPhoto: existingTicketPhotoIds.length > 0,
+          photoId: existingTicketPhotoIds[0] || '',
+          photoIds: existingTicketPhotoIds,
           sentAtMs: ticket.reportedAtMs || Math.max(1, now - 5000),
           actorCode,
           createdAt: serverTimestamp(),
@@ -2581,8 +2688,9 @@ export async function submitProductionClarification(
       senderName: cleanSender,
       body: storedBody,
       kind: 'reply',
-      hasPhoto: Boolean(msgPhotoId),
+      hasPhoto: msgPhotoIds.length > 0,
       photoId: msgPhotoId,
+      photoIds: msgPhotoIds,
       sentAtMs: now,
       actorCode,
       createdAt: serverTimestamp(),
@@ -2603,7 +2711,7 @@ export async function submitProductionClarification(
       detail: (cleanReply || payload.rawText).slice(0, 300),
       occurredAtMs: now,
     });
-    return { newProdPhotoId };
+    return { newProdPhotoId, uploadedPhotos };
   } catch (error) {
     if (isPermissionDeniedError(error)) {
       try {
@@ -2625,6 +2733,7 @@ export async function submitProductionClarification(
                 : payload.rawText.trim().slice(0, 2000),
             hasProdPhoto: isReopenFromSolved ? hasProdPhoto : effectiveHasProdPhoto,
             prodPhotoId: isReopenFromSolved ? prodPhotoId : effectiveProdPhotoId,
+            prodPhotoIds: isReopenFromSolved ? combinedPhotoIds : effectiveProdPhotoIds,
           }
         );
         await commitClarificationBatch(false);
@@ -2638,7 +2747,7 @@ export async function submitProductionClarification(
           detail: (cleanReply || payload.rawText).slice(0, 300),
           occurredAtMs: now,
         });
-        return { newProdPhotoId };
+        return { newProdPhotoId, uploadedPhotos };
       } catch (retryError) {
         handleFirestoreError(retryError, OperationType.UPDATE, path);
       }
@@ -2657,35 +2766,49 @@ export async function validateAndSolveTicket(
     engSolution: string;
     tags: string[];
     engPhotoDataUrl: string | null;
+    engPhotoDataUrls?: string[];
     keepExistingEngPhoto: boolean;
     keepPhotoId?: string;
+    keepPhotoIds?: string[];
     isRevision?: boolean;
     existingMessages?: ThreadMessage[];
   }
-): Promise<{ newEngPhotoId: string | null }> {
+): Promise<{
+  newEngPhotoId: string | null;
+  uploadedPhotos: Array<{ id: string; dataUrl: string }>;
+}> {
   if (ticket.status === 'solved') {
     throw new Error('Masalah yang sudah berstatus Solved tidak dapat direvisi lagi.');
   }
   const path = `workspaces/${workspaceId}/tickets/${ticket.id}`;
   const messageId = generateEntityId('MSG');
   const now = Date.now();
-  const basePhotoId = payload.keepPhotoId || ticket.engPhotoId;
-  let engPhotoId = payload.keepExistingEngPhoto ? basePhotoId : '';
-  let hasEngPhoto = payload.keepExistingEngPhoto && Boolean(basePhotoId);
-  let newEngPhotoId: string | null = null;
-
-  if (payload.engPhotoDataUrl) {
-    engPhotoId = await uploadPhotoDoc(
-      workspaceId,
-      sessionId,
-      actorCode,
-      ticket.id,
-      'eng',
-      payload.engPhotoDataUrl
-    );
-    hasEngPhoto = true;
-    newEngPhotoId = engPhotoId;
-  }
+  const existingEngPhotoIds = normalizePhotoIdArray(ticket.engPhotoIds, ticket.engPhotoId);
+  const keptPhotoIds =
+    payload.keepPhotoIds !== undefined
+      ? normalizePhotoIdArray(payload.keepPhotoIds)
+      : payload.keepExistingEngPhoto
+        ? normalizePhotoIdArray([], payload.keepPhotoId || ticket.engPhotoId)
+        : [];
+  const newUrls =
+    payload.engPhotoDataUrls && payload.engPhotoDataUrls.length > 0
+      ? payload.engPhotoDataUrls
+      : payload.engPhotoDataUrl
+        ? [payload.engPhotoDataUrl]
+        : [];
+  const allowedNewSlots = Math.max(0, MAX_PHOTOS_PER_ENTRY - keptPhotoIds.length);
+  const { photoIds: uploadedIds, uploadedPhotos } = await uploadPhotoDocsBatch(
+    workspaceId,
+    sessionId,
+    actorCode,
+    ticket.id,
+    'eng',
+    newUrls.slice(0, allowedNewSlots)
+  );
+  const newEngPhotoId = uploadedIds[0] || null;
+  const engPhotoIds = dedupePhotoIds([...keptPhotoIds, ...uploadedIds], MAX_PHOTOS_PER_ENTRY);
+  const engPhotoId = engPhotoIds[0] || '';
+  const hasEngPhoto = engPhotoIds.length > 0;
 
   const cleanTags =
     payload.tags.length > 0
@@ -2711,7 +2834,7 @@ export async function validateAndSolveTicket(
   const nextSolveCount = Math.min(100, (ticket.solveCount || 0) + 1);
   const nextAttachmentCount = Math.min(
     200,
-    (ticket.attachmentCount || 0) + (newEngPhotoId ? 1 : 0)
+    (ticket.attachmentCount || 0) + uploadedIds.length
   );
 
   const baseFields = {
@@ -2720,6 +2843,7 @@ export async function validateAndSolveTicket(
     tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
     hasEngPhoto,
     engPhotoId,
+    engPhotoIds,
     validatedAt: serverTimestamp(),
     prodReceivedAtMs: null,
     lastSenderRole: 'engineering',
@@ -2753,8 +2877,9 @@ export async function validateAndSolveTicket(
         senderName: (ticket.engPic || 'Engineering').slice(0, 80),
         body: ticket.engSolution.trim().slice(0, 3000),
         kind: 'solution',
-        hasPhoto: Boolean(ticket.hasEngPhoto && ticket.engPhotoId),
-        photoId: ticket.hasEngPhoto ? ticket.engPhotoId : '',
+        hasPhoto: existingEngPhotoIds.length > 0,
+        photoId: existingEngPhotoIds[0] || '',
+        photoIds: existingEngPhotoIds,
         sentAtMs: ticket.validatedAtMs || Math.max(1, now - 3000),
         actorCode,
         createdAt: serverTimestamp(),
@@ -2769,8 +2894,9 @@ export async function validateAndSolveTicket(
       senderName: cleanEngPic,
       body: storedBody,
       kind: 'solution',
-      hasPhoto: Boolean(newEngPhotoId || (hasEngPhoto && engPhotoId)),
-      photoId: newEngPhotoId || (hasEngPhoto ? engPhotoId : ''),
+      hasPhoto: engPhotoIds.length > 0,
+      photoId: engPhotoId,
+      photoIds: engPhotoIds,
       sentAtMs: now,
       actorCode,
       createdAt: serverTimestamp(),
@@ -2789,7 +2915,7 @@ export async function validateAndSolveTicket(
       detail: cleanSolution.slice(0, 350),
       occurredAtMs: now,
     });
-    return { newEngPhotoId };
+    return { newEngPhotoId, uploadedPhotos };
   } catch (error) {
     if (isPermissionDeniedError(error)) {
       try {
@@ -2812,7 +2938,7 @@ export async function validateAndSolveTicket(
           detail: cleanSolution.slice(0, 350),
           occurredAtMs: now,
         });
-        return { newEngPhotoId };
+        return { newEngPhotoId, uploadedPhotos };
       } catch (retryError) {
         handleFirestoreError(retryError, OperationType.UPDATE, path);
       }
@@ -2895,8 +3021,9 @@ export async function assignTicketAffectedSectionsInFirestore(
         status: 'solved',
         engPic: compiled.engPic,
         engSolution: compiled.engSolution,
-        hasEngPhoto: Boolean(compiled.evidencePhotoId),
+        hasEngPhoto: compiled.evidencePhotoIds.length > 0,
         engPhotoId: compiled.evidencePhotoId,
+        engPhotoIds: compiled.evidencePhotoIds,
         validatedAt: serverTimestamp(),
         validatedAtMs: now,
         prodReceivedAtMs: null,
@@ -2919,8 +3046,9 @@ export async function assignTicketAffectedSectionsInFirestore(
         senderName: compiled.engPic,
         body: compiled.engSolution,
         kind: 'solution',
-        hasPhoto: Boolean(compiled.evidencePhotoId),
+        hasPhoto: compiled.evidencePhotoIds.length > 0,
         photoId: compiled.evidencePhotoId,
+        photoIds: compiled.evidencePhotoIds,
         sentAtMs: now,
         actorCode,
         createdAt: serverTimestamp(),
@@ -3116,10 +3244,13 @@ export async function updatePicSectionTaskInFirestore(
     note: string;
     pendingReason: string;
     evidencePhotoDataUrl: string | null;
+    evidencePhotoDataUrls?: string[];
     keepExistingEvidence: boolean;
+    keepEvidencePhotoIds?: string[];
   }
 ): Promise<{
   newEvidencePhotoId: string | null;
+  uploadedPhotos: Array<{ id: string; dataUrl: string }>;
   nextState: SectionTaskState;
   autoValidated: boolean;
 }> {
@@ -3134,22 +3265,35 @@ export async function updatePicSectionTaskInFirestore(
   const prevState = ticket.sectionStates?.[sectionId] || createEmptySectionState(ticket.reportedAtMs);
   const now = Date.now();
 
-  let evidencePhotoId = payload.keepExistingEvidence ? prevState.evidencePhotoId : '';
-  let hasEvidence = payload.keepExistingEvidence && Boolean(prevState.evidencePhotoId);
-  let newEvidencePhotoId: string | null = null;
-
-  if (payload.evidencePhotoDataUrl) {
-    evidencePhotoId = await uploadPhotoDoc(
-      workspaceId,
-      sessionId,
-      actorCode,
-      ticket.id,
-      'evidence',
-      payload.evidencePhotoDataUrl
-    );
-    hasEvidence = true;
-    newEvidencePhotoId = evidencePhotoId;
-  }
+  const existingEvidenceIds = normalizePhotoIdArray(
+    prevState.evidencePhotoIds,
+    prevState.evidencePhotoId
+  );
+  const keptEvidenceIds =
+    payload.keepEvidencePhotoIds !== undefined
+      ? normalizePhotoIdArray(payload.keepEvidencePhotoIds)
+      : payload.keepExistingEvidence
+        ? existingEvidenceIds
+        : [];
+  const newEvidenceUrls =
+    payload.evidencePhotoDataUrls && payload.evidencePhotoDataUrls.length > 0
+      ? payload.evidencePhotoDataUrls
+      : payload.evidencePhotoDataUrl
+        ? [payload.evidencePhotoDataUrl]
+        : [];
+  const allowedNewSlots = Math.max(0, MAX_PHOTOS_PER_ENTRY - keptEvidenceIds.length);
+  const { photoIds: uploadedIds, uploadedPhotos } = await uploadPhotoDocsBatch(
+    workspaceId,
+    sessionId,
+    actorCode,
+    ticket.id,
+    'evidence',
+    newEvidenceUrls.slice(0, allowedNewSlots)
+  );
+  const newEvidencePhotoId = uploadedIds[0] || null;
+  const evidencePhotoIds = dedupePhotoIds([...keptEvidenceIds, ...uploadedIds], MAX_PHOTOS_PER_ENTRY);
+  const evidencePhotoId = evidencePhotoIds[0] || '';
+  const hasEvidence = evidencePhotoIds.length > 0;
 
   const canonicalPic = (formatCanonicalMpName(payload.picName) || payload.picName.trim()).slice(0, 80);
   const nextState: SectionTaskState = {
@@ -3162,13 +3306,14 @@ export async function updatePicSectionTaskInFirestore(
     pendingReason: payload.status === 'pending' ? payload.pendingReason.trim().slice(0, 500) : '',
     hasEvidence,
     evidencePhotoId,
+    ...(evidencePhotoIds.length > 0 ? { evidencePhotoIds } : {}),
     updatedAtMs: now,
     closedAtMs: payload.status === 'close' ? prevState.closedAtMs || now : null,
   };
 
   const nextAttachmentCount = Math.min(
     200,
-    (ticket.attachmentCount || 0) + (newEvidencePhotoId ? 1 : 0)
+    (ticket.attachmentCount || 0) + uploadedIds.length
   );
 
   // Merge updated section state to determine whether ALL affected sections are now closed
@@ -3202,9 +3347,11 @@ export async function updatePicSectionTaskInFirestore(
         'engSolution',
         compiled.engSolution,
         'hasEngPhoto',
-        Boolean(compiled.evidencePhotoId),
+        compiled.evidencePhotoIds.length > 0,
         'engPhotoId',
         compiled.evidencePhotoId,
+        'engPhotoIds',
+        compiled.evidencePhotoIds,
         'validatedAt',
         serverTimestamp(),
         'validatedAtMs',
@@ -3242,8 +3389,9 @@ export async function updatePicSectionTaskInFirestore(
         senderName: compiled.engPic,
         body: compiled.engSolution,
         kind: 'solution',
-        hasPhoto: Boolean(compiled.evidencePhotoId),
+        hasPhoto: compiled.evidencePhotoIds.length > 0,
         photoId: compiled.evidencePhotoId,
+        photoIds: compiled.evidencePhotoIds,
         sentAtMs: now,
         actorCode,
         createdAt: serverTimestamp(),
@@ -3271,7 +3419,7 @@ export async function updatePicSectionTaskInFirestore(
         detail: compiled.engSolution.slice(0, 350),
         occurredAtMs: now + 1,
       });
-      return { newEvidencePhotoId, nextState, autoValidated: true };
+      return { newEvidencePhotoId, uploadedPhotos, nextState, autoValidated: true };
     }
 
     await updateDoc(
@@ -3299,7 +3447,7 @@ export async function updatePicSectionTaskInFirestore(
       detail: detailParts.join(' · '),
       occurredAtMs: now,
     });
-    return { newEvidencePhotoId, nextState, autoValidated: false };
+    return { newEvidencePhotoId, uploadedPhotos, nextState, autoValidated: false };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -3430,8 +3578,8 @@ export async function restoreDeletedTicketInFirestore(
       assyNo: ticket.assyNo.slice(0, 60),
       cctNo:
         restoreDocType === 'fulfillment'
-          ? ticket.cctNo.slice(0, 60)
-          : ticket.cctNo.slice(0, 60) || '-',
+          ? ticket.cctNo.slice(0, 500)
+          : ticket.cctNo.slice(0, 500) || '-',
       wpNo: ticket.wpNo.slice(0, 40),
       priority: ticket.priority,
       prodPic: ticket.prodPic.slice(0, 80),
@@ -4160,7 +4308,7 @@ export async function importBackupTicketsToFirestore(
   for (const item of records.slice(0, 100)) {
     const docType: DocType = item.docType === 'fulfillment' ? 'fulfillment' : 'ng';
     const assyNo = String(item.assyNo || '').trim().slice(0, 60);
-    const cctNo = String(item.cctNo || '').trim().slice(0, 60);
+    const cctNo = String(item.cctNo || '').trim().slice(0, 500);
     const prodPic = String(item.prodPic || '').trim().slice(0, 80);
     const rawText = String(item.rawText || '').trim().slice(0, 2000);
     if (!assyNo || (docType !== 'fulfillment' && !cctNo) || !prodPic || !rawText) continue;

@@ -12,8 +12,12 @@ import {
   formatPhaseDateTime,
   formatPicUserSectionsLabel,
   getDocTypeLabel,
+  getMessagePhotoIds,
+  getSectionEvidencePhotoIds,
   getTicketDisplayRegNo,
   getTicketDocType,
+  getTicketEngPhotoIds,
+  getTicketProdPhotoIds,
   getTicketSectionState,
   groupMessagesIntoRounds,
   normalizeMpNameKey,
@@ -438,17 +442,18 @@ export async function downloadEnderReportPdf(params: {
         : 'MENUNGGU VALIDASI';
 
   // Pre-normalize all referenced images concurrently
-  const photoIdsToNormalize = new Set<string>();
-  if (ticket.prodPhotoId) photoIdsToNormalize.add(ticket.prodPhotoId);
-  if (ticket.engPhotoId) photoIdsToNormalize.add(ticket.engPhotoId);
+  const photoIdsToNormalize = new Set<string>([
+    ...getTicketProdPhotoIds(ticket),
+    ...getTicketEngPhotoIds(ticket),
+  ]);
   rounds.forEach((r) => {
     [...r.prodMessages, ...r.engMessages].forEach((m) => {
-      if (m.hasPhoto && m.photoId) photoIdsToNormalize.add(m.photoId);
+      getMessagePhotoIds(m).forEach((pid) => photoIdsToNormalize.add(pid));
     });
   });
   (ticket.affectedSections || []).forEach((secId) => {
     const st = getTicketSectionState(ticket, secId);
-    if (st.hasEvidence && st.evidencePhotoId) photoIdsToNormalize.add(st.evidencePhotoId);
+    getSectionEvidencePhotoIds(st).forEach((pid) => photoIdsToNormalize.add(pid));
   });
 
   const normalizedImageMap = new Map<string, NormalizedPdfImage>();
@@ -887,7 +892,7 @@ export async function downloadEnderReportPdf(params: {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.8);
         const bodyLines = doc.splitTextToSize(sanitizePdfText(msg.body || '-'), colTextW);
-        const hasPhoto = Boolean(msg.hasPhoto && msg.photoId && normalizedImageMap.has(msg.photoId));
+        const msgPhotoIds = getMessagePhotoIds(msg).filter((pid) => normalizedImageMap.has(pid));
 
         ensureLeftSpace(11);
 
@@ -924,19 +929,22 @@ export async function downloadEnderReportPdf(params: {
         }
         leftY += 1.6;
 
-        if (hasPhoto && msg.photoId) {
-          const imgObj = normalizedImageMap.get(msg.photoId)!;
+        for (let pIdx = 0; pIdx < msgPhotoIds.length; pIdx++) {
+          const pid = msgPhotoIds[pIdx];
+          const imgObj = normalizedImageMap.get(pid)!;
           const ratio = imgObj.width / Math.max(1, imgObj.height);
           let dw = Math.min(colTextW - 4, 72);
           let dh = dw / ratio;
-          if (dh > 42) {
-            dh = 42;
+          if (dh > 40) {
+            dh = 40;
             dw = dh * ratio;
           }
           ensureLeftSpace(dh + 9);
           leftY = renderPhotoCentered(
-            msg.photoId,
-            `Lampiran Produksi #${round.roundNumber} (${formatDateTime(msg.sentAtMs)})`,
+            pid,
+            `Lampiran Produksi #${round.roundNumber}${
+              msgPhotoIds.length > 1 ? ` (${pIdx + 1}/${msgPhotoIds.length})` : ''
+            } (${formatDateTime(msg.sentAtMs)})`,
             leftX + innerPad,
             leftY,
             dw,
@@ -1031,7 +1039,7 @@ export async function downloadEnderReportPdf(params: {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.8);
         const bodyLines = doc.splitTextToSize(sanitizePdfText(msg.body || '-'), colTextW);
-        const hasPhoto = Boolean(msg.hasPhoto && msg.photoId && normalizedImageMap.has(msg.photoId));
+        const msgPhotoIds = getMessagePhotoIds(msg).filter((pid) => normalizedImageMap.has(pid));
 
         ensureRightSpace(11);
 
@@ -1072,19 +1080,22 @@ export async function downloadEnderReportPdf(params: {
         }
         rightY += 1.6;
 
-        if (hasPhoto && msg.photoId) {
-          const imgObj = normalizedImageMap.get(msg.photoId)!;
+        for (let pIdx = 0; pIdx < msgPhotoIds.length; pIdx++) {
+          const pid = msgPhotoIds[pIdx];
+          const imgObj = normalizedImageMap.get(pid)!;
           const ratio = imgObj.width / Math.max(1, imgObj.height);
           let dw = Math.min(colTextW - 4, 72);
           let dh = dw / ratio;
-          if (dh > 42) {
-            dh = 42;
+          if (dh > 40) {
+            dh = 40;
             dw = dh * ratio;
           }
           ensureRightSpace(dh + 9);
           rightY = renderPhotoCentered(
-            msg.photoId,
-            `Lampiran Engineering #${round.roundNumber} (${formatDateTime(msg.sentAtMs)})`,
+            pid,
+            `Lampiran Engineering #${round.roundNumber}${
+              msgPhotoIds.length > 1 ? ` (${pIdx + 1}/${msgPhotoIds.length})` : ''
+            } (${formatDateTime(msg.sentAtMs)})`,
             rightX + innerPad,
             rightY,
             dw,
@@ -1274,26 +1285,30 @@ export async function downloadEnderReportPdf(params: {
       doc.setFontSize(7);
       const noteLines = doc.splitTextToSize(sanitizePdfText(noteTxt), secColWidths[5] - 4);
 
-      const hasEvPhoto = Boolean(
-        st.hasEvidence && st.evidencePhotoId && normalizedImageMap.has(st.evidencePhotoId)
+      const evPhotoIds = getSectionEvidencePhotoIds(st).filter((pid) =>
+        normalizedImageMap.has(pid)
       );
-      let evW = 0;
-      let evH = 0;
-      if (hasEvPhoto && st.evidencePhotoId) {
-        const imgObj = normalizedImageMap.get(st.evidencePhotoId)!;
+      const maxSingleEvH = evPhotoIds.length > 2 ? 18 : 24;
+      const evPhotoMetrics = evPhotoIds.map((pid) => {
+        const imgObj = normalizedImageMap.get(pid)!;
         const ratio = imgObj.width / Math.max(1, imgObj.height);
-        evW = Math.min(secColWidths[5] - 6, 44);
-        evH = evW / ratio;
-        if (evH > 26) {
-          evH = 26;
-          evW = evH * ratio;
+        let w = Math.min(secColWidths[5] - 6, 44);
+        let h = w / ratio;
+        if (h > maxSingleEvH) {
+          h = maxSingleEvH;
+          w = h * ratio;
         }
-      }
+        return { pid, w, h };
+      });
+      const evPhotosTotalH =
+        evPhotoMetrics.length > 0
+          ? evPhotoMetrics.reduce((acc, m) => acc + m.h + 7.8, 0) + 2.5
+          : 0;
 
       const col1H = secLabelLines.length * 3.5 + shortTagLines.length * 3 + 5;
       const col3H = picLines.length * 3.4 + (codeLabel ? 3.5 : 0) + 5;
       const col4H = 7.7 + (timeLines.length - 1) * 3.1 + 3.2;
-      const col5H = 4.8 + noteLines.length * 3.3 + (hasEvPhoto ? evH + 10.5 : 2.5);
+      const col5H = 4.8 + noteLines.length * 3.3 + (evPhotosTotalH > 0 ? evPhotosTotalH : 2.5);
       const rowH = Math.max(10.5, col1H, col3H, col4H, col5H);
 
       if (y + (needSecTableHeader ? 7.6 : 0) + rowH > bottomLimit) {
@@ -1374,15 +1389,20 @@ export async function downloadEnderReportPdf(params: {
       doc.setFontSize(7);
       doc.setTextColor(51, 65, 85);
       doc.text(noteLines, cx + 2, y + 4.8);
-      if (hasEvPhoto && st.evidencePhotoId) {
-        renderPhotoCentered(
-          st.evidencePhotoId,
-          `Bukti ${secLabel}`,
-          cx + 2,
-          y + 4.8 + noteLines.length * 3.4 + 0.5,
-          evW,
-          evH
-        );
+      if (evPhotoMetrics.length > 0) {
+        let evCursorY = y + 4.8 + noteLines.length * 3.4 + 0.5;
+        evPhotoMetrics.forEach((m, pIdx) => {
+          evCursorY = renderPhotoCentered(
+            m.pid,
+            evPhotoMetrics.length > 1
+              ? `Bukti ${secLabel} #${pIdx + 1}`
+              : `Bukti ${secLabel}`,
+            cx + 2,
+            evCursorY,
+            m.w,
+            m.h
+          );
+        });
       }
 
       // Draw crisp row + column borders ON TOP

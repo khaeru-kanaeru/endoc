@@ -19,10 +19,16 @@ import {
 import { ThreadMessage, Ticket, ToastType } from '../types/ngflow';
 import {
   compressImageFile,
+  dedupePhotoIds,
   FALLBACK_TAG,
+  formatAssyCctWpSummary,
   formatDateTime,
   getDeptCategoryFlatList,
+  getMessagePhotoIds,
+  getTicketEngPhotoIds,
   groupMessagesIntoRounds,
+  MAX_PHOTOS_PER_ENTRY,
+  parseCctItems,
   PRIORITY_META,
   TAG_RULES,
 } from '../utils/ngflow';
@@ -47,8 +53,10 @@ interface EngineeringValidationModalProps {
     engSolution: string;
     tags: string[];
     engPhotoDataUrl: string | null;
+    engPhotoDataUrls?: string[];
     keepExistingEngPhoto: boolean;
     keepPhotoId?: string;
+    keepPhotoIds?: string[];
     isRevision?: boolean;
   }) => Promise<void>;
   onSendEngReplyNeedInfo: (payload: {
@@ -56,7 +64,9 @@ interface EngineeringValidationModalProps {
     revisionRequestedBy: string;
     revisionNote: string;
     photoDataUrl: string | null;
+    photoDataUrls?: string[];
     keepPhotoId?: string;
+    keepPhotoIds?: string[];
     isRevision?: boolean;
   }) => Promise<void>;
   onShowToast: (message: string, type: ToastType) => void;
@@ -84,12 +94,14 @@ export function EngineeringValidationModal({
   const [tags, setTags] = useState<string[]>([FALLBACK_TAG]);
   const [showTagEditor, setShowTagEditor] = useState(false);
   const [customTag, setCustomTag] = useState('');
-  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const [keepExistingPhoto, setKeepExistingPhoto] = useState(true);
+  const [newEngPhotos, setNewEngPhotos] = useState<string[]>([]);
+  const [keptExistingPhotoIds, setKeptExistingPhotoIds] = useState<string[]>([]);
   const [showEarlierRounds, setShowEarlierRounds] = useState(false);
 
   const picConfirmInputRef = useRef<HTMLInputElement>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const totalEngPhotoCountRef = useRef(0);
+  totalEngPhotoCountRef.current = keptExistingPhotoIds.length + newEngPhotos.length;
 
   const rounds = useMemo(
     () => (ticket ? groupMessagesIntoRounds(ticket, messages) : []),
@@ -113,15 +125,16 @@ export function EngineeringValidationModal({
     latestEngMsgInRound && !isRespondingAfterClarification
   );
 
-  // Existing Engineering photo ID from the latest Eng message in this round or ticket
-  const existingEngPhotoId = useMemo(() => {
-    if (latestEngMsgInRound?.hasPhoto && latestEngMsgInRound.photoId) {
-      return latestEngMsgInRound.photoId;
+  // Existing Engineering photo IDs from the latest Eng message in this round or ticket
+  const existingEngPhotoIds = useMemo(() => {
+    if (latestEngMsgInRound) {
+      const ids = getMessagePhotoIds(latestEngMsgInRound);
+      if (ids.length > 0) return ids;
     }
-    if (ticket?.hasEngPhoto && ticket.engPhotoId) {
-      return ticket.engPhotoId;
+    if (ticket) {
+      return getTicketEngPhotoIds(ticket);
     }
-    return '';
+    return [];
   }, [latestEngMsgInRound, ticket]);
 
   // Initialize modal state when opened
@@ -165,8 +178,8 @@ export function EngineeringValidationModal({
     setTags(ticket.tags.length > 0 ? [...ticket.tags] : [FALLBACK_TAG]);
     setShowTagEditor(false);
     setCustomTag('');
-    setPhotoPreview(null);
-    setKeepExistingPhoto(!respondingAfterClarification);
+    setNewEngPhotos([]);
+    setKeptExistingPhotoIds(respondingAfterClarification ? [] : existingEngPhotoIds);
     setShowEarlierRounds(false);
 
     const focusTimer = window.setTimeout(() => {
@@ -209,14 +222,35 @@ export function EngineeringValidationModal({
   useEffect(() => {
     if (!open || !activeRound) return;
     [...activeRound.prodMessages, ...activeRound.engMessages].forEach((m) => {
-      if (m.hasPhoto && m.photoId && !(m.photoId in photoCache)) {
-        onEnsurePhoto(m.photoId);
+      getMessagePhotoIds(m).forEach((pid) => {
+        if (!(pid in photoCache)) {
+          onEnsurePhoto(pid);
+        }
+      });
+    });
+    existingEngPhotoIds.forEach((pid) => {
+      if (!(pid in photoCache)) {
+        onEnsurePhoto(pid);
       }
     });
-    if (existingEngPhotoId && !(existingEngPhotoId in photoCache)) {
-      onEnsurePhoto(existingEngPhotoId);
+  }, [open, activeRound, existingEngPhotoIds, photoCache, onEnsurePhoto]);
+
+  const appendEngPhotos = (incoming: string[]) => {
+    if (incoming.length === 0) return;
+    const remaining = MAX_PHOTOS_PER_ENTRY - totalEngPhotoCountRef.current;
+    if (remaining <= 0) {
+      onShowToast(`Maksimal ${MAX_PHOTOS_PER_ENTRY} foto lampiran Engineering.`, 'warning');
+      return;
     }
-  }, [open, activeRound, existingEngPhotoId, photoCache, onEnsurePhoto]);
+    const toAdd = incoming.slice(0, remaining);
+    setNewEngPhotos((prev) => [...prev, ...toAdd].slice(0, MAX_PHOTOS_PER_ENTRY));
+    onShowToast(
+      toAdd.length > 1
+        ? `${toAdd.length} foto lampiran Engineering ditambahkan.`
+        : 'Foto lampiran Engineering dikompres & siap dikirim.',
+      'success'
+    );
+  };
 
   // Ctrl+V paste support inside modal
   useEffect(() => {
@@ -229,10 +263,13 @@ export function EngineeringValidationModal({
           const file = items[i].getAsFile();
           if (file) {
             e.preventDefault();
+            if (totalEngPhotoCountRef.current >= MAX_PHOTOS_PER_ENTRY) {
+              onShowToast(`Maksimal ${MAX_PHOTOS_PER_ENTRY} foto lampiran Engineering.`, 'warning');
+              break;
+            }
             try {
               const compressed = await compressImageFile(file);
-              setPhotoPreview(compressed);
-              setKeepExistingPhoto(false);
+              setNewEngPhotos((prev) => [...prev, compressed].slice(0, MAX_PHOTOS_PER_ENTRY));
               onShowToast('Foto lampiran Engineering berhasil ditempel.', 'success');
             } catch (err) {
               onShowToast(
@@ -261,19 +298,13 @@ export function EngineeringValidationModal({
   const isSolved = false;
   const pMeta = PRIORITY_META[ticket.priority];
   const primaryTag = tags[0] || FALLBACK_TAG;
+  const parsedCctItems = parseCctItems(ticket.cctNo);
+  const totalEngPhotosCount = keptExistingPhotoIds.length + newEngPhotos.length;
 
-  const existingEngPhotoSrc =
-    keepExistingPhoto && existingEngPhotoId ? photoCache[existingEngPhotoId] || null : null;
-  const effectiveEngPhotoSrc = photoPreview || existingEngPhotoSrc;
-
-  // Latest Production photo in this round for side-by-side comparison
-  const latestProdPhotoMsg = [...activeRound.prodMessages]
-    .reverse()
-    .find((m) => m.hasPhoto && m.photoId);
-  const latestProdPhotoSrc =
-    latestProdPhotoMsg && latestProdPhotoMsg.photoId
-      ? photoCache[latestProdPhotoMsg.photoId] || null
-      : null;
+  // All Production photos in this round (deduped)
+  const roundProdPhotoIds = dedupePhotoIds(
+    activeRound.prodMessages.flatMap((m) => getMessagePhotoIds(m))
+  );
 
   const handleModeSwitch = (nextMode: 'solution' | 'need_info') => {
     setActionMode(nextMode);
@@ -340,15 +371,17 @@ export function EngineeringValidationModal({
       return;
     }
 
-    const retainExisting = !photoPreview && keepExistingPhoto && Boolean(existingEngPhotoId);
+    const retainExisting = keptExistingPhotoIds.length > 0;
 
     if (actionMode === 'need_info' && !isSolved) {
       await onSendEngReplyNeedInfo({
         ticketId: ticket.id,
         revisionRequestedBy: cleanPic,
         revisionNote: cleanBody,
-        photoDataUrl: photoPreview,
-        keepPhotoId: retainExisting ? existingEngPhotoId : '',
+        photoDataUrl: newEngPhotos[0] || null,
+        photoDataUrls: newEngPhotos,
+        keepPhotoId: keptExistingPhotoIds[0] || '',
+        keepPhotoIds: keptExistingPhotoIds,
         isRevision: isRevisingSentEngAnswer,
       });
     } else {
@@ -357,9 +390,11 @@ export function EngineeringValidationModal({
         engPic: cleanPic,
         engSolution: cleanBody,
         tags: tags.length > 0 ? tags : [FALLBACK_TAG],
-        engPhotoDataUrl: photoPreview,
+        engPhotoDataUrl: newEngPhotos[0] || null,
+        engPhotoDataUrls: newEngPhotos,
         keepExistingEngPhoto: retainExisting,
-        keepPhotoId: retainExisting ? existingEngPhotoId : '',
+        keepPhotoId: keptExistingPhotoIds[0] || '',
+        keepPhotoIds: keptExistingPhotoIds,
         isRevision: isRevisingSentEngAnswer,
       });
     }
@@ -392,8 +427,7 @@ export function EngineeringValidationModal({
                 id="engValidationComparisonTitle"
                 className="font-mono-tabular text-sm sm:text-base font-extrabold text-white"
               >
-                {ticket.assyNo} · {ticket.cctNo}
-                {ticket.wpNo ? ` · WP ${ticket.wpNo}` : ''}
+                {formatAssyCctWpSummary(ticket)}
               </h2>
 
               <span className="font-mono-tabular text-xs font-bold uppercase text-white/85">
@@ -494,9 +528,38 @@ export function EngineeringValidationModal({
             className="flex-1 flex flex-col min-h-0 overflow-hidden"
           >
             <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 bg-white/55 items-stretch">
-              {/* LEFT COLUMN: KELUHAN PRODUKSI + COMPACT ATTACHMENT */}
+              {/* LEFT COLUMN: KELUHAN PRODUKSI + MULTI-CCT + ATTACHMENTS */}
               <div className="p-5 sm:p-6 bg-orange-50/15 flex flex-col justify-between gap-5">
                 <div className="space-y-4">
+                  {/* Dedicated No. CCT / No. Ujung / Posisi Breakdown */}
+                  {parsedCctItems.length > 0 && (
+                    <div className="p-3 rounded-xl bg-white border border-orange-200/80 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[0.68rem] font-extrabold uppercase tracking-wider text-orange-900">
+                          No. CCT / No. Ujung / Posisi
+                        </span>
+                        <span className="font-mono-tabular text-[0.68rem] font-bold text-orange-700 bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded">
+                          {parsedCctItems.length} Item
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {parsedCctItems.map((item, idx) => (
+                          <span
+                            key={`${item}-${idx}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-50/70 border border-orange-200/80 font-mono-tabular text-xs font-bold text-slate-900"
+                          >
+                            {parsedCctItems.length > 1 && (
+                              <span className="text-[10px] font-semibold text-orange-700/80">
+                                {String(idx + 1).padStart(2, '0')}
+                              </span>
+                            )}
+                            <span>{item}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {activeRound.prodMessages.map((msg, idx) => {
                     const hasMultipleProd = activeRound.prodMessages.length > 1;
                     const isLatestProd = idx === activeRound.prodMessages.length - 1;
@@ -588,62 +651,67 @@ export function EngineeringValidationModal({
                   )}
                 </div>
 
-                {/* Compact Production Attachment Preview */}
+                {/* Production Attachments Grid */}
                 <div className="pt-3 border-t border-orange-200/50 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-600 flex-wrap">
                     <span className="font-bold text-orange-950 inline-flex items-center gap-1.5">
                       <Paperclip className="w-3.5 h-3.5 text-orange-600" />
                       Lampiran Customer
+                      {roundProdPhotoIds.length > 0 && (
+                        <span className="font-mono-tabular text-[0.7rem] text-orange-700">
+                          ({roundProdPhotoIds.length} foto)
+                        </span>
+                      )}
                     </span>
                     <span className="text-[0.7rem] text-slate-500">
-                      Assy <strong className="text-slate-700">{ticket.assyNo}</strong> · CCT{' '}
-                      <strong className="text-slate-700">{ticket.cctNo}</strong>
+                      Assy <strong className="text-slate-700">{ticket.assyNo}</strong>
                     </span>
                   </div>
 
-                  {latestProdPhotoMsg?.hasPhoto ? (
-                    latestProdPhotoSrc ? (
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={latestProdPhotoSrc}
-                          referrerPolicy="no-referrer"
-                          alt={`Lampiran Customer ${ticket.assyNo}`}
-                          onClick={() =>
-                            onZoomImage(
-                              latestProdPhotoSrc,
-                              `Lampiran Customer #${activeRound.roundNumber} (${ticket.assyNo})`
-                            )
-                          }
-                          className="block max-h-[96px] max-w-[160px] object-contain rounded-lg bg-slate-950 cursor-zoom-in shrink-0"
-                        />
-                        <div className="space-y-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onZoomImage(
-                                latestProdPhotoSrc,
-                                `Lampiran Customer #${activeRound.roundNumber} (${ticket.assyNo})`
-                              )
-                            }
-                            className="text-xs font-bold text-orange-800 hover:underline cursor-pointer inline-flex items-center gap-1"
+                  {roundProdPhotoIds.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {roundProdPhotoIds.map((pid, idx) => {
+                        const src = photoCache[pid] || '';
+                        if (src) {
+                          return (
+                            <button
+                              key={pid}
+                              type="button"
+                              onClick={() =>
+                                onZoomImage(
+                                  src,
+                                  `Lampiran Customer #${activeRound.roundNumber} · Foto ${idx + 1}/${roundProdPhotoIds.length} (${ticket.assyNo})`
+                                )
+                              }
+                              className="group relative border border-orange-200 rounded-lg overflow-hidden bg-slate-950 w-[124px] h-[88px] cursor-zoom-in shrink-0"
+                            >
+                              <img
+                                src={src}
+                                referrerPolicy="no-referrer"
+                                alt={`Lampiran Customer ${idx + 1}`}
+                                className="w-full h-full object-contain"
+                              />
+                              <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-900/85 text-white font-mono-tabular text-[10px] font-bold">
+                                #{idx + 1}
+                              </span>
+                              <span className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center">
+                                <Eye className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                              </span>
+                            </button>
+                          );
+                        }
+                        return (
+                          <div
+                            key={pid}
+                            className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-500"
                           >
-                            <Eye className="w-3.5 h-3.5" />
-                            Klik gambar untuk perbesar
-                          </button>
-                          <p className="text-[0.7rem] text-slate-500">
-                            Lampiran tetap ringkas agar fokus teks keluhan tetap jelas.
-                          </p>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-500">
-                        {latestProdPhotoMsg.photoId &&
-                        latestProdPhotoMsg.photoId in photoCache &&
-                        !photoCache[latestProdPhotoMsg.photoId]
-                          ? 'Foto lampiran Customer tidak tersedia.'
-                          : 'Memuat gambar lampiran Customer...'}
-                      </p>
-                    )
+                            {pid in photoCache && !photoCache[pid]
+                              ? `Foto #${idx + 1} tidak tersedia.`
+                              : `Memuat foto #${idx + 1}...`}
+                          </div>
+                        );
+                      })}
+                    </div>
                   ) : (
                     <p className="text-xs text-slate-400">
                       Tidak ada foto lampiran Customer pada putaran ini.
@@ -857,7 +925,7 @@ export function EngineeringValidationModal({
                   </div>
                 </div>
 
-                {/* Compact Engineering Attachment Preview */}
+                {/* Multi-Photo Engineering Attachment Preview */}
                 <div className="pt-3 border-t border-blue-200/50 space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
                     <span className="font-bold text-blue-950 inline-flex items-center gap-1.5">
@@ -866,71 +934,115 @@ export function EngineeringValidationModal({
                     </span>
                     <div className="flex items-center gap-2 flex-wrap">
                       <PhotoCaptureControls
-                        hasPhoto={Boolean(effectiveEngPhotoSrc)}
+                        hasPhoto={totalEngPhotosCount > 0}
                         disabled={submitting}
                         accent="blue"
                         variant="compact"
-                        onPhotoCaptured={(compressed) => {
-                          setPhotoPreview(compressed);
-                          setKeepExistingPhoto(false);
-                          onShowToast('Foto lampiran Engineering dikompres & siap dikirim.', 'success');
-                        }}
+                        multiple
+                        currentCount={totalEngPhotosCount}
+                        maxCount={MAX_PHOTOS_PER_ENTRY}
+                        onPhotosCaptured={(urls) => appendEngPhotos(urls)}
                         onError={(msg) => onShowToast(msg, 'error')}
                       />
-                      {effectiveEngPhotoSrc && (
+                      {totalEngPhotosCount > 0 && (
                         <button
                           type="button"
                           onClick={() => {
-                            setPhotoPreview(null);
-                            setKeepExistingPhoto(false);
+                            setNewEngPhotos([]);
+                            setKeptExistingPhotoIds([]);
                           }}
                           className="min-h-[38px] sm:min-h-0 px-2 py-1 text-xs font-bold text-red-600 hover:underline cursor-pointer inline-flex items-center gap-1"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                          Hapus
+                          Hapus Semua
                         </button>
                       )}
                     </div>
                   </div>
 
-                  {effectiveEngPhotoSrc ? (
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={effectiveEngPhotoSrc}
-                        referrerPolicy="no-referrer"
-                        alt={`Preview Lampiran Engineering ${ticket.assyNo}`}
-                        onClick={() =>
-                          onZoomImage(
-                            effectiveEngPhotoSrc,
-                            `Preview Lampiran Engineering #${activeRound.roundNumber} (${ticket.assyNo})`
-                          )
-                        }
-                        className="block max-h-[96px] max-w-[160px] object-contain rounded-lg bg-slate-950 cursor-zoom-in shrink-0"
-                      />
-                      <div className="space-y-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onZoomImage(
-                              effectiveEngPhotoSrc,
-                              `Preview Lampiran Engineering #${activeRound.roundNumber} (${ticket.assyNo})`
-                            )
-                          }
-                          className="text-xs font-bold text-blue-800 hover:underline cursor-pointer inline-flex items-center gap-1"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          Klik gambar untuk perbesar
-                        </button>
-                        <p className="text-[0.7rem] text-slate-500">
-                          {photoPreview
-                            ? 'Foto lampiran baru siap dikirim.'
-                            : 'Foto lampiran tersimpan.'}
-                        </p>
-                      </div>
+                  {totalEngPhotosCount > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {keptExistingPhotoIds.map((pid, idx) => {
+                        const src = photoCache[pid] || '';
+                        return (
+                          <div
+                            key={`kept-eng-${pid}`}
+                            className="relative border border-blue-200 rounded-lg overflow-hidden bg-slate-950 w-[112px] h-[82px] flex items-center justify-center shrink-0"
+                          >
+                            {src ? (
+                              <img
+                                src={src}
+                                referrerPolicy="no-referrer"
+                                alt={`Lampiran Engineering tersimpan #${idx + 1}`}
+                                onClick={() =>
+                                  onZoomImage(
+                                    src,
+                                    `Lampiran Engineering #${activeRound.roundNumber} (${ticket.assyNo})`
+                                  )
+                                }
+                                className="w-full h-full object-contain cursor-zoom-in"
+                              />
+                            ) : (
+                              <span className="text-[10px] text-slate-300 px-1 text-center">
+                                Memuat...
+                              </span>
+                            )}
+                            <span className="absolute bottom-1 left-1 px-1 py-0.5 rounded bg-slate-900/85 text-white font-mono-tabular text-[9px] font-bold">
+                              #{idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setKeptExistingPhotoIds((prev) => prev.filter((id) => id !== pid))
+                              }
+                              title="Hapus foto ini"
+                              className="absolute top-1 right-1 bg-slate-900/90 text-white border border-white/25 w-5 h-5 rounded-full text-xs cursor-pointer flex items-center justify-center hover:bg-red-600"
+                            >
+                              &times;
+                            </button>
+                          </div>
+                        );
+                      })}
+
+                      {newEngPhotos.map((src, idx) => {
+                        const displayIdx = keptExistingPhotoIds.length + idx + 1;
+                        return (
+                          <div
+                            key={`new-eng-${idx}`}
+                            className="relative border border-blue-400 rounded-lg overflow-hidden bg-slate-950 w-[112px] h-[82px] flex items-center justify-center shrink-0"
+                          >
+                            <img
+                              src={src}
+                              referrerPolicy="no-referrer"
+                              alt={`Preview Lampiran Engineering baru #${displayIdx}`}
+                              onClick={() =>
+                                onZoomImage(
+                                  src,
+                                  `Preview Lampiran Engineering #${activeRound.roundNumber} (${ticket.assyNo})`
+                                )
+                              }
+                              className="w-full h-full object-contain cursor-zoom-in"
+                            />
+                            <span className="absolute bottom-1 left-1 px-1 py-0.5 rounded bg-blue-600/90 text-white font-mono-tabular text-[9px] font-bold">
+                              #{displayIdx} Baru
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewEngPhotos((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              title="Hapus foto ini"
+                              className="absolute top-1 right-1 bg-slate-900/90 text-white border border-white/25 w-5 h-5 rounded-full text-xs cursor-pointer flex items-center justify-center hover:bg-red-600"
+                            >
+                              &times;
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   ) : (
                     <p className="text-xs text-slate-400">
-                      Tidak ada foto lampiran Engineering (opsional — tempel Ctrl+V atau klik Tambah Foto).
+                      Tidak ada foto lampiran Engineering (opsional — tempel Ctrl+V, pilih banyak foto galeri, atau ambil kamera hingga {MAX_PHOTOS_PER_ENTRY} foto).
                     </p>
                   )}
                 </div>
@@ -1018,7 +1130,7 @@ export function EngineeringValidationModal({
               <div className="text-xs text-slate-600 space-y-1">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="font-mono-tabular font-bold text-slate-800">
-                    {ticket.assyNo} · {ticket.cctNo}
+                    {formatAssyCctWpSummary(ticket)}
                   </span>
                   <span
                     className={`font-bold ${

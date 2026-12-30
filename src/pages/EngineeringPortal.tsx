@@ -1211,6 +1211,7 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
               floatingModal
               slaConfig={slaConfig}
               nowMs={nowMs}
+              picUsers={picUsers}
               onCloseThread={onCloseThread}
               onEnsurePhoto={onEnsurePhoto}
               onZoomImage={onZoomImage}

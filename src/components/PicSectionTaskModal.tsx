@@ -33,10 +33,14 @@ import {
   formatPhaseDateTime,
   getJigBoardLockInfo,
   getPicUserSections,
+  getSectionEvidencePhotoIds,
   getTicketDisplayRegNo,
   getTicketDocType,
+  getTicketProdPhotoIds,
   getTicketSectionState,
+  MAX_PHOTOS_PER_ENTRY,
   normalizeMpNameKey,
+  parseCctItems,
   PRIORITY_META,
   summarizeComplaintTitle,
 } from '../utils/ngflow';
@@ -66,7 +70,9 @@ interface PicSectionTaskModalProps {
       note: string;
       pendingReason: string;
       evidencePhotoDataUrl: string | null;
+      evidencePhotoDataUrls?: string[];
       keepExistingEvidence: boolean;
+      keepEvidencePhotoIds?: string[];
     }
   ) => Promise<void>;
   onShowToast: (message: string, type: ToastType) => void;
@@ -97,8 +103,8 @@ export function PicSectionTaskModal({
   const [note, setNote] = useState('');
   const [pendingMode, setPendingMode] = useState(false);
   const [pendingReason, setPendingReason] = useState('');
-  const [evidencePreview, setEvidencePreview] = useState<string | null>(null);
-  const [keepExistingEvidence, setKeepExistingEvidence] = useState(true);
+  const [newEvidencePhotos, setNewEvidencePhotos] = useState<string[]>([]);
+  const [keptEvidencePhotoIds, setKeptEvidencePhotoIds] = useState<string[]>([]);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
 
   const picInputRef = useRef<HTMLInputElement>(null);
@@ -108,6 +114,8 @@ export function PicSectionTaskModal({
   const pendingReasonInputRef = useRef<HTMLInputElement>(null);
   const closeConfirmBtnRef = useRef<HTMLButtonElement>(null);
   const confirmCloseActionRef = useRef<() => void>(() => {});
+  const totalEvidenceCountRef = useRef(0);
+  totalEvidenceCountRef.current = keptEvidencePhotoIds.length + newEvidencePhotos.length;
 
   const activePicUsers = useMemo(
     () =>
@@ -192,16 +200,16 @@ export function PicSectionTaskModal({
     setNote(state.note || '');
     setPendingMode(state.status === 'pending');
     setPendingReason(state.pendingReason || '');
-    setEvidencePreview(null);
-    setKeepExistingEvidence(Boolean(state.hasEvidence && state.evidencePhotoId));
+    setNewEvidencePhotos([]);
+    setKeptEvidencePhotoIds(getSectionEvidencePhotoIds(state));
     setCloseConfirmOpen(false);
 
-    if (ticket.hasProdPhoto && ticket.prodPhotoId && !(ticket.prodPhotoId in photoCache)) {
-      onEnsurePhoto(ticket.prodPhotoId);
-    }
-    if (state.hasEvidence && state.evidencePhotoId && !(state.evidencePhotoId in photoCache)) {
-      onEnsurePhoto(state.evidencePhotoId);
-    }
+    getTicketProdPhotoIds(ticket).forEach((pid) => {
+      if (!(pid in photoCache)) onEnsurePhoto(pid);
+    });
+    getSectionEvidencePhotoIds(state).forEach((pid) => {
+      if (!(pid in photoCache)) onEnsurePhoto(pid);
+    });
 
     const raf = window.requestAnimationFrame(() => {
       noteInputRef.current?.focus();
@@ -269,12 +277,12 @@ export function PicSectionTaskModal({
   useEffect(() => {
     if (!open || !ticket || !sectionId) return;
     const state = getTicketSectionState(ticket, sectionId);
-    if (ticket.hasProdPhoto && ticket.prodPhotoId && !(ticket.prodPhotoId in photoCache)) {
-      onEnsurePhoto(ticket.prodPhotoId);
-    }
-    if (state.hasEvidence && state.evidencePhotoId && !(state.evidencePhotoId in photoCache)) {
-      onEnsurePhoto(state.evidencePhotoId);
-    }
+    getTicketProdPhotoIds(ticket).forEach((pid) => {
+      if (!(pid in photoCache)) onEnsurePhoto(pid);
+    });
+    getSectionEvidencePhotoIds(state).forEach((pid) => {
+      if (!(pid in photoCache)) onEnsurePhoto(pid);
+    });
   }, [open, ticket, sectionId, photoCache, onEnsurePhoto]);
 
   // Esc key to close (close confirmation modal first, then dropdown, deferring to Lightbox)
@@ -334,10 +342,13 @@ export function PicSectionTaskModal({
           const file = items[i].getAsFile();
           if (file) {
             e.preventDefault();
+            if (totalEvidenceCountRef.current >= MAX_PHOTOS_PER_ENTRY) {
+              onShowToast(`Maksimal ${MAX_PHOTOS_PER_ENTRY} foto evidence per section.`, 'warning');
+              break;
+            }
             try {
               const compressed = await compressImageFile(file);
-              setEvidencePreview(compressed);
-              setKeepExistingEvidence(false);
+              setNewEvidencePhotos((prev) => [...prev, compressed].slice(0, MAX_PHOTOS_PER_ENTRY));
               onShowToast('Foto evidence berhasil ditempel.', 'success');
             } catch (err) {
               onShowToast(
@@ -359,13 +370,27 @@ export function PicSectionTaskModal({
   const sectionMeta = ENG_SECTION_META[sectionId];
   const currentState = getTicketSectionState(ticket, sectionId);
   const pMeta = PRIORITY_META[ticket.priority];
-  const prodPhotoSrc =
-    ticket.hasProdPhoto && ticket.prodPhotoId ? photoCache[ticket.prodPhotoId] || null : null;
-  const savedEvidenceSrc =
-    keepExistingEvidence && currentState.hasEvidence && currentState.evidencePhotoId
-      ? photoCache[currentState.evidencePhotoId] || null
-      : null;
-  const effectiveEvidenceSrc = evidencePreview || savedEvidenceSrc;
+  const prodPhotoIds = getTicketProdPhotoIds(ticket);
+  const savedEvidenceIds = getSectionEvidencePhotoIds(currentState);
+  const parsedCctItems = parseCctItems(ticket.cctNo);
+  const totalEvidenceCount = keptEvidencePhotoIds.length + newEvidencePhotos.length;
+
+  const appendEvidencePhotos = (incoming: string[]) => {
+    if (incoming.length === 0) return;
+    const remaining = MAX_PHOTOS_PER_ENTRY - totalEvidenceCountRef.current;
+    if (remaining <= 0) {
+      onShowToast(`Maksimal ${MAX_PHOTOS_PER_ENTRY} foto evidence per section.`, 'warning');
+      return;
+    }
+    const toAdd = incoming.slice(0, remaining);
+    setNewEvidencePhotos((prev) => [...prev, ...toAdd].slice(0, MAX_PHOTOS_PER_ENTRY));
+    onShowToast(
+      toAdd.length > 1
+        ? `${toAdd.length} foto evidence ditambahkan.`
+        : 'Foto evidence dikompres & siap disimpan.',
+      'success'
+    );
+  };
 
   const selectedRegisteredUser =
     activePicUsers.find((u) => u.id === selectedPicUserId) || null;
@@ -513,10 +538,7 @@ export function PicSectionTaskModal({
       return;
     }
 
-    const retainExisting =
-      !evidencePreview &&
-      keepExistingEvidence &&
-      Boolean(currentState.hasEvidence && currentState.evidencePhotoId);
+    const retainExisting = keptEvidencePhotoIds.length > 0;
 
     await onSaveTask(ticket, sectionId, {
       status: validated.status,
@@ -524,8 +546,10 @@ export function PicSectionTaskModal({
       picUserId: validated.picUserId,
       note: validated.note,
       pendingReason: validated.pendingReason,
-      evidencePhotoDataUrl: evidencePreview,
+      evidencePhotoDataUrl: newEvidencePhotos[0] || null,
+      evidencePhotoDataUrls: newEvidencePhotos,
       keepExistingEvidence: retainExisting,
+      keepEvidencePhotoIds: keptEvidencePhotoIds,
     });
     setCloseConfirmOpen(false);
     onClose();
@@ -694,23 +718,50 @@ export function PicSectionTaskModal({
                       {DOC_TYPE_META[getTicketDocType(ticket)].label}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pb-2.5 border-b border-slate-100 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pb-2.5 border-b border-slate-100 text-xs">
                     <div>
                       <div className="text-[0.65rem] font-semibold text-slate-400 uppercase">No. Assy</div>
                       <div className="font-mono-tabular font-extrabold text-slate-900">{ticket.assyNo}</div>
                     </div>
                     <div>
-                      <div className="text-[0.65rem] font-semibold text-slate-400 uppercase">
-                        No.CCT/No Ujung/Posisi
-                      </div>
-                      <div className="font-mono-tabular font-extrabold text-slate-900">
-                        {ticket.cctNo || '-'}
-                      </div>
-                    </div>
-                    <div>
                       <div className="text-[0.65rem] font-semibold text-slate-400 uppercase">WP</div>
                       <div className="font-mono-tabular font-extrabold text-slate-900">{ticket.wpNo || '-'}</div>
                     </div>
+                  </div>
+
+                  {/* Dedicated No. CCT / No. Ujung / Posisi Block */}
+                  <div className="pb-2.5 border-b border-slate-100 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[0.65rem] font-extrabold text-slate-500 uppercase tracking-wider">
+                        No. CCT / No. Ujung / Posisi
+                      </span>
+                      {parsedCctItems.length > 1 && (
+                        <span className="font-mono-tabular text-[0.65rem] font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded">
+                          {parsedCctItems.length} Item
+                        </span>
+                      )}
+                    </div>
+                    {parsedCctItems.length === 0 ? (
+                      <div className="font-mono-tabular text-xs text-slate-400">-</div>
+                    ) : parsedCctItems.length === 1 ? (
+                      <div className="font-mono-tabular text-xs font-extrabold text-slate-900 break-words">
+                        {parsedCctItems[0]}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {parsedCctItems.map((item, idx) => (
+                          <span
+                            key={`${item}-${idx}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F8FAFD] border border-[#CBD8EC] font-mono-tabular text-xs font-bold text-[#0B162C]"
+                          >
+                            <span className="text-[10px] font-semibold text-[#64748B]">
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
+                            <span>{item}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="space-y-1">
@@ -739,37 +790,60 @@ export function PicSectionTaskModal({
                 </div>
               </div>
 
-              {/* Production Evidence Photo (Read-only reference) */}
-              {ticket.hasProdPhoto && (
+              {/* Production Evidence Photos (Read-only reference) */}
+              {prodPhotoIds.length > 0 && (
                 <div className="space-y-1.5">
                   <div className="text-xs font-bold text-slate-700 inline-flex items-center gap-1.5">
                     <Paperclip className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Foto Temuan Lapangan</span>
+                    <span>
+                      Foto Temuan Lapangan
+                      {prodPhotoIds.length > 1 ? ` (${prodPhotoIds.length} foto)` : ''}
+                    </span>
                   </div>
-                  {prodPhotoSrc ? (
-                    <div className="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-slate-200/80">
-                      <img
-                        src={prodPhotoSrc}
-                        alt={`Foto temuan ${ticket.assyNo}`}
-                        onClick={() => onZoomImage(prodPhotoSrc, `Foto Temuan ${ticket.assyNo}`)}
-                        className="h-20 w-28 object-cover rounded-lg cursor-zoom-in bg-slate-950 shrink-0"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => onZoomImage(prodPhotoSrc, `Foto Temuan ${ticket.assyNo}`)}
-                        className="text-xs font-bold text-blue-700 hover:underline cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Perbesar Foto Temuan</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="text-xs text-slate-400">
-                      {ticket.prodPhotoId in photoCache && !photoCache[ticket.prodPhotoId]
-                        ? 'Foto temuan tidak tersedia.'
-                        : 'Memuat foto temuan...'}
-                    </div>
-                  )}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {prodPhotoIds.map((pid, idx) => {
+                      const src = photoCache[pid] || '';
+                      if (src) {
+                        return (
+                          <button
+                            key={pid}
+                            type="button"
+                            onClick={() =>
+                              onZoomImage(
+                                src,
+                                `Foto Temuan ${ticket.assyNo}${
+                                  prodPhotoIds.length > 1 ? ` (#${idx + 1}/${prodPhotoIds.length})` : ''
+                                }`
+                              )
+                            }
+                            className="group relative rounded-xl bg-slate-950 border border-slate-200/80 overflow-hidden aspect-[4/3] cursor-zoom-in"
+                          >
+                            <img
+                              src={src}
+                              alt={`Foto temuan ${ticket.assyNo} #${idx + 1}`}
+                              className="w-full h-full object-contain"
+                            />
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-900/85 text-white font-mono-tabular text-[10px] font-bold">
+                              #{idx + 1}
+                            </span>
+                            <span className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center">
+                              <Eye className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                            </span>
+                          </button>
+                        );
+                      }
+                      return (
+                        <div
+                          key={pid}
+                          className="p-2.5 rounded-xl bg-white border border-slate-200/80 text-xs text-slate-400 flex items-center justify-center text-center"
+                        >
+                          {pid in photoCache && !photoCache[pid]
+                            ? `Foto #${idx + 1} tidak tersedia.`
+                            : `Memuat foto #${idx + 1}...`}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -902,36 +976,40 @@ export function PicSectionTaskModal({
                     )}
                   </div>
 
-                  {savedEvidenceSrc && (
+                  {savedEvidenceIds.length > 0 && (
                     <div className="pt-2 border-t border-[#E6EDF7] space-y-1.5">
                       <div className="text-[0.68rem] font-bold uppercase tracking-wider text-[#64748B]">
-                        Foto Evidence
+                        Foto Evidence ({savedEvidenceIds.length})
                       </div>
-                      <div className="flex items-center gap-3 p-2 rounded-xl bg-[#F8FAFD] border border-[#D8E2F0]">
-                        <img
-                          src={savedEvidenceSrc}
-                          alt={`Evidence ${sectionMeta.label}`}
-                          onClick={() =>
-                            onZoomImage(
-                              savedEvidenceSrc,
-                              `Evidence ${sectionMeta.label} · ${ticket.assyNo}`
-                            )
-                          }
-                          className="h-16 w-24 object-cover rounded-lg cursor-zoom-in bg-slate-950 shrink-0"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onZoomImage(
-                              savedEvidenceSrc,
-                              `Evidence ${sectionMeta.label} · ${ticket.assyNo}`
-                            )
-                          }
-                          className="font-bold text-[#1D6BFF] hover:underline cursor-pointer inline-flex items-center gap-1"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Lihat Foto Evidence</span>
-                        </button>
+                      <div className="flex flex-wrap gap-2">
+                        {savedEvidenceIds.map((pid, idx) => {
+                          const src = photoCache[pid] || '';
+                          if (!src) return null;
+                          return (
+                            <button
+                              key={pid}
+                              type="button"
+                              onClick={() =>
+                                onZoomImage(
+                                  src,
+                                  `Evidence ${sectionMeta.label}${
+                                    savedEvidenceIds.length > 1 ? ` #${idx + 1}` : ''
+                                  } · ${ticket.assyNo}`
+                                )
+                              }
+                              className="relative rounded-lg overflow-hidden bg-slate-950 border border-[#D8E2F0] w-24 h-16 cursor-zoom-in shrink-0"
+                            >
+                              <img
+                                src={src}
+                                alt={`Evidence ${sectionMeta.label} #${idx + 1}`}
+                                className="w-full h-full object-contain"
+                              />
+                              <span className="absolute bottom-0.5 left-0.5 px-1 py-0.5 rounded bg-slate-900/85 text-white font-mono-tabular text-[9px] font-bold">
+                                #{idx + 1}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -1284,79 +1362,122 @@ export function PicSectionTaskModal({
                 </div>
               )}
 
-              {/* 3. Evidence Upload / Paste */}
+              {/* 3. Evidence Upload / Paste (Multi-Photo up to 6) */}
               <div className="pt-2.5 border-t border-slate-200/80 space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
                   <span className="font-extrabold text-slate-800 inline-flex items-center gap-1.5">
                     <Paperclip className="w-3.5 h-3.5 text-[#1D6BFF]" />
                     <span>Foto Evidence Penyelesaian</span>
                   </span>
                   <div className="flex items-center gap-2 flex-wrap">
                     <PhotoCaptureControls
-                      hasPhoto={Boolean(effectiveEvidenceSrc)}
+                      hasPhoto={totalEvidenceCount > 0}
                       disabled={submitting}
                       accent="blue"
                       variant="compact"
-                      onPhotoCaptured={(compressed) => {
-                        setEvidencePreview(compressed);
-                        setKeepExistingEvidence(false);
-                        onShowToast('Foto evidence dikompres & siap disimpan.', 'success');
-                      }}
+                      multiple
+                      currentCount={totalEvidenceCount}
+                      maxCount={MAX_PHOTOS_PER_ENTRY}
+                      onPhotosCaptured={(urls) => appendEvidencePhotos(urls)}
                       onError={(msg) => onShowToast(msg, 'error')}
                     />
-                    {effectiveEvidenceSrc && (
+                    {totalEvidenceCount > 0 && (
                       <button
                         type="button"
                         onClick={() => {
-                          setEvidencePreview(null);
-                          setKeepExistingEvidence(false);
+                          setNewEvidencePhotos([]);
+                          setKeptEvidencePhotoIds([]);
                         }}
                         className="min-h-[38px] sm:min-h-0 px-2 py-1 text-xs font-bold text-red-600 hover:underline cursor-pointer inline-flex items-center gap-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Hapus</span>
+                        <span>Hapus Semua</span>
                       </button>
                     )}
                   </div>
                 </div>
 
-                {effectiveEvidenceSrc ? (
-                  <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 border border-slate-200/80">
-                    <img
-                      src={effectiveEvidenceSrc}
-                      alt={`Evidence ${sectionMeta.label}`}
-                      onClick={() =>
-                        onZoomImage(
-                          effectiveEvidenceSrc,
-                          `Evidence ${sectionMeta.label} · ${ticket.assyNo}`
-                        )
-                      }
-                      className="h-16 w-24 object-cover rounded-lg cursor-zoom-in bg-slate-950 shrink-0"
-                    />
-                    <div className="space-y-0.5 text-xs">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onZoomImage(
-                            effectiveEvidenceSrc,
-                            `Evidence ${sectionMeta.label} · ${ticket.assyNo}`
-                          )
-                        }
-                        className="font-bold text-[#1D6BFF] hover:underline cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Lihat Foto Evidence</span>
-                      </button>
-                      <p className="text-[0.68rem] text-slate-500">
-                        {evidencePreview
-                          ? 'Foto evidence baru siap dilaporkan ke Admin ENG.'
-                          : 'Foto evidence tersimpan.'}
-                      </p>
-                    </div>
+                {totalEvidenceCount > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {keptEvidencePhotoIds.map((pid, idx) => {
+                      const src = photoCache[pid] || '';
+                      return (
+                        <div
+                          key={`kept-ev-${pid}`}
+                          className="relative border border-slate-200 rounded-lg overflow-hidden bg-slate-950 w-[106px] h-[78px] flex items-center justify-center shrink-0"
+                        >
+                          {src ? (
+                            <img
+                              src={src}
+                              alt={`Evidence ${sectionMeta.label} #${idx + 1}`}
+                              onClick={() =>
+                                onZoomImage(
+                                  src,
+                                  `Evidence ${sectionMeta.label} #${idx + 1} · ${ticket.assyNo}`
+                                )
+                              }
+                              className="w-full h-full object-contain cursor-zoom-in"
+                            />
+                          ) : (
+                            <span className="text-[10px] text-slate-300 px-1 text-center">
+                              Memuat...
+                            </span>
+                          )}
+                          <span className="absolute bottom-1 left-1 px-1 py-0.5 rounded bg-slate-900/85 text-white font-mono-tabular text-[9px] font-bold">
+                            #{idx + 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setKeptEvidencePhotoIds((prev) => prev.filter((id) => id !== pid))
+                            }
+                            title="Hapus foto ini"
+                            className="absolute top-1 right-1 bg-slate-900/90 text-white border border-white/25 w-5 h-5 rounded-full text-xs cursor-pointer flex items-center justify-center hover:bg-red-600"
+                          >
+                            &times;
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                    {newEvidencePhotos.map((src, idx) => {
+                      const displayIdx = keptEvidencePhotoIds.length + idx + 1;
+                      return (
+                        <div
+                          key={`new-ev-${idx}`}
+                          className="relative border border-blue-400 rounded-lg overflow-hidden bg-slate-950 w-[106px] h-[78px] flex items-center justify-center shrink-0"
+                        >
+                          <img
+                            src={src}
+                            alt={`Evidence baru #${displayIdx}`}
+                            onClick={() =>
+                              onZoomImage(
+                                src,
+                                `Evidence ${sectionMeta.label} #${displayIdx} · ${ticket.assyNo}`
+                              )
+                            }
+                            className="w-full h-full object-contain cursor-zoom-in"
+                          />
+                          <span className="absolute bottom-1 left-1 px-1 py-0.5 rounded bg-blue-600/90 text-white font-mono-tabular text-[9px] font-bold">
+                            #{displayIdx} Baru
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNewEvidencePhotos((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            title="Hapus foto ini"
+                            className="absolute top-1 right-1 bg-slate-900/90 text-white border border-white/25 w-5 h-5 rounded-full text-xs cursor-pointer flex items-center justify-center hover:bg-red-600"
+                          >
+                            &times;
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className="text-[0.72rem] text-slate-400">
-                    Opsional — lampirkan screenshot / foto evidence hasil perbaikan untuk dilihat Admin ENG.
+                    Opsional — lampirkan hingga {MAX_PHOTOS_PER_ENTRY} foto / screenshot evidence hasil perbaikan untuk dilihat Admin ENG.
                   </p>
                 )}
               </div>
@@ -1500,10 +1621,10 @@ export function PicSectionTaskModal({
                   </p>
                 </div>
 
-                {effectiveEvidenceSrc && (
+                {totalEvidenceCount > 0 && (
                   <div className="text-[0.7rem] font-semibold text-[#059669] inline-flex items-center gap-1 pt-0.5">
                     <Paperclip className="w-3.5 h-3.5 shrink-0" />
-                    <span>Foto evidence terlampir</span>
+                    <span>{totalEvidenceCount} foto evidence terlampir</span>
                   </div>
                 )}
               </div>

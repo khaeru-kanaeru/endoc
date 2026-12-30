@@ -27,6 +27,7 @@ import {
   ensureJigBoardAutoSelected,
   formatPhaseDateTime,
   getPicUserSections,
+  getSectionEvidencePhotoIds,
   hasJigBoardTriggerSection,
   normalizeMpNameKey,
 } from '../utils/ngflow';
@@ -440,8 +441,9 @@ export function SectionFilterSelector({
     if (!onEnsurePhoto) return;
     for (const secId of ticket.affectedSections || []) {
       const st = ticket.sectionStates?.[secId];
-      if (st?.hasEvidence && st.evidencePhotoId) {
-        onEnsurePhoto(st.evidencePhotoId);
+      if (!st) continue;
+      for (const pid of getSectionEvidencePhotoIds(st)) {
+        onEnsurePhoto(pid);
       }
     }
   }, [ticket.affectedSections, ticket.sectionStates, onEnsurePhoto]);
@@ -701,10 +703,7 @@ export function SectionFilterSelector({
                   (u) => !sectionPicIds.has(u.id) && !generalPicIds.has(u.id)
                 );
 
-                const evidenceSrc =
-                  savedState?.hasEvidence && savedState.evidencePhotoId && photoCache
-                    ? photoCache[savedState.evidencePhotoId]
-                    : '';
+                const evidencePhotoIds = savedState ? getSectionEvidencePhotoIds(savedState) : [];
 
                 const statusBadge =
                   savedState?.status === 'close'
@@ -841,31 +840,50 @@ export function SectionFilterSelector({
                             </p>
                           )}
 
-                          {savedState.hasEvidence && savedState.evidencePhotoId && (
-                            <div className="pt-0.5">
-                              {evidenceSrc && onZoomImage ? (
-                                <button
-                                  type="button"
-                                  onClick={(ev) => {
-                                    ev.stopPropagation();
-                                    onZoomImage(
-                                      evidenceSrc,
-                                      `Evidence ${meta.label} · ${ticket.assyNo}${
-                                        savedState.picName ? ` (${savedState.picName})` : ''
-                                      }`
-                                    );
-                                  }}
-                                  className="inline-flex items-center gap-1.5 px-2 py-1 text-[0.68rem] font-bold text-[#1D6BFF] bg-white border border-[#BFDBFE] rounded-md hover:bg-[#EFF6FF] cursor-pointer transition-colors"
-                                >
-                                  <ImageIcon className="w-3 h-3 shrink-0" />
-                                  <span>Lihat Foto Evidence</span>
-                                </button>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-[0.68rem] font-semibold text-[#1D6BFF]">
-                                  <ImageIcon className="w-3 h-3 shrink-0" />
-                                  <span>Lampiran evidence tersedia</span>
-                                </span>
-                              )}
+                          {evidencePhotoIds.length > 0 && (
+                            <div className="pt-0.5 flex items-center gap-1.5 flex-wrap">
+                              {evidencePhotoIds.map((pid, pIdx) => {
+                                const src = photoCache ? photoCache[pid] : '';
+                                return src && onZoomImage ? (
+                                  <button
+                                    key={pid}
+                                    type="button"
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      onZoomImage(
+                                        src,
+                                        `Evidence ${meta.label}${
+                                          evidencePhotoIds.length > 1
+                                            ? ` (#${pIdx + 1}/${evidencePhotoIds.length})`
+                                            : ''
+                                        } · ${ticket.assyNo}${
+                                          savedState.picName ? ` (${savedState.picName})` : ''
+                                        }`
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-2 py-1 text-[0.68rem] font-bold text-[#1D6BFF] bg-white border border-[#BFDBFE] rounded-md hover:bg-[#EFF6FF] cursor-pointer transition-colors"
+                                  >
+                                    <ImageIcon className="w-3 h-3 shrink-0" />
+                                    <span>
+                                      {evidencePhotoIds.length > 1
+                                        ? `Foto #${pIdx + 1}`
+                                        : 'Lihat Foto Evidence'}
+                                    </span>
+                                  </button>
+                                ) : (
+                                  <span
+                                    key={pid}
+                                    className="inline-flex items-center gap-1 text-[0.68rem] font-semibold text-[#1D6BFF]"
+                                  >
+                                    <ImageIcon className="w-3 h-3 shrink-0" />
+                                    <span>
+                                      {evidencePhotoIds.length > 1
+                                        ? `Evidence #${pIdx + 1}`
+                                        : 'Lampiran evidence tersedia'}
+                                    </span>
+                                  </span>
+                                );
+                              })}
                             </div>
                           )}
                         </div>

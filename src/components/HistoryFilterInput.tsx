@@ -9,6 +9,7 @@ interface HistoryFilterInputProps {
   maxLength?: number;
   required?: boolean;
   mono?: boolean;
+  placeholder?: string;
   onAfterSelect?: () => void;
 }
 
@@ -22,6 +23,7 @@ export const HistoryFilterInput = forwardRef<HTMLInputElement, HistoryFilterInpu
       maxLength = 60,
       required = false,
       mono = false,
+      placeholder,
       onAfterSelect,
     },
     forwardedRef
@@ -159,6 +161,7 @@ export const HistoryFilterInput = forwardRef<HTMLInputElement, HistoryFilterInpu
           onKeyDown={handleKeyDown}
           maxLength={maxLength}
           required={required}
+          placeholder={placeholder}
           autoComplete="off"
           role="combobox"
           aria-expanded={shouldShowDropdown}
@@ -169,7 +172,7 @@ export const HistoryFilterInput = forwardRef<HTMLInputElement, HistoryFilterInpu
               ? `${listboxId}-opt-${safeHighlightedIndex}`
               : undefined
           }
-          className={`w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20 ${
+          className={`w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20 ${
             mono ? 'font-mono-tabular' : ''
           }`}
         />

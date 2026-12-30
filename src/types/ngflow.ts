@@ -51,6 +51,7 @@ export interface SectionTaskState {
   pendingReason: string;
   hasEvidence: boolean;
   evidencePhotoId: string;
+  evidencePhotoIds?: string[];
   updatedAtMs: number;
   closedAtMs: number | null;
 }
@@ -117,6 +118,7 @@ export interface ThreadMessage {
   kind: ThreadMessageKind;
   hasPhoto: boolean;
   photoId: string;
+  photoIds?: string[];
   sentAtMs: number;
   isRevision?: boolean;
 }
@@ -142,6 +144,7 @@ export interface DraftItem {
   rawText: string;
   tags: string[];
   prodPhotoDataUrl: string | null;
+  prodPhotoDataUrls?: string[];
   updatedAtMs: number;
 }
 
@@ -159,6 +162,7 @@ export interface Ticket {
   rawText: string;
   hasProdPhoto: boolean;
   prodPhotoId: string;
+  prodPhotoIds?: string[];
   status: TicketStatus;
   tags: string[];
   revisionNote: string;
@@ -169,6 +173,7 @@ export interface Ticket {
   engSolution: string;
   hasEngPhoto: boolean;
   engPhotoId: string;
+  engPhotoIds?: string[];
   reportedAtMs: number;
   engViewedAtMs: number | null;
   validatedAtMs: number | null;

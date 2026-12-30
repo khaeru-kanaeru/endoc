@@ -2,9 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Copy,
   FileText,
   History,
   MessageSquarePlus,
@@ -35,9 +37,14 @@ import {
   formatAssyCctWpSummary,
   formatDateTime,
   formatPhaseDateTime,
+  getMessagePhotoIds,
   getTicketDisplayRegNo,
   getTicketDocType,
+  getTicketEngPhotoIds,
+  getTicketProdPhotoIds,
   groupMessagesIntoRounds,
+  MAX_PHOTOS_PER_ENTRY,
+  parseCctItems,
   PRIORITY_META,
   summarizeComplaintTitle,
 } from '../utils/ngflow';
@@ -80,8 +87,10 @@ interface MailThreadViewProps {
     priority: TicketPriority;
     tags: string[];
     newProdPhotoDataUrl: string | null;
+    newProdPhotoDataUrls?: string[];
     removeProdPhoto: boolean;
     keepPhotoId?: string;
+    keepPhotoIds?: string[];
     isRevision?: boolean;
   }) => Promise<void>;
   onMoveToTrash?: (ticket: Ticket) => void;
@@ -121,10 +130,12 @@ export function MailThreadView({
   const [replyText, setReplyText] = useState('');
   const [senderName, setSenderName] = useState(defaultSenderName || ticket.prodPic || '');
   const [priority, setPriority] = useState<TicketPriority>(ticket.priority);
-  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const [keepExistingProdPhoto, setKeepExistingProdPhoto] = useState(true);
+  const [newProdPhotos, setNewProdPhotos] = useState<string[]>([]);
+  const [keptProdPhotoIds, setKeptProdPhotoIds] = useState<string[]>([]);
+  const [copiedCct, setCopiedCct] = useState(false);
 
   const replyTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const totalProdComposerPhotosRef = useRef(0);
 
   const rounds = useMemo(() => groupMessagesIntoRounds(ticket, messages), [ticket, messages]);
   const solvedRoundsCount = useMemo(() => rounds.filter((r) => r.isSolved).length, [rounds]);
@@ -134,15 +145,15 @@ export function MailThreadView({
     return latestRound.prodMessages[latestRound.prodMessages.length - 1];
   }, [latestRound]);
 
-  const latestProdPhotoId = useMemo(() => {
-    if (latestProdMessage?.hasPhoto && latestProdMessage.photoId) {
-      return latestProdMessage.photoId;
+  const latestProdPhotoIds = useMemo(() => {
+    if (latestProdMessage) {
+      const msgIds = getMessagePhotoIds(latestProdMessage);
+      if (msgIds.length > 0) return msgIds;
     }
-    if (ticket.hasProdPhoto && ticket.prodPhotoId) {
-      return ticket.prodPhotoId;
-    }
-    return '';
-  }, [latestProdMessage, ticket.hasProdPhoto, ticket.prodPhotoId]);
+    return getTicketProdPhotoIds(ticket);
+  }, [latestProdMessage, ticket]);
+
+  const parsedCctItems = useMemo(() => parseCctItems(ticket.cctNo), [ticket.cctNo]);
 
   const isSolved = ticket.status === 'solved';
   const hasSentEngAnswerInLatestRound = Boolean(
@@ -151,10 +162,44 @@ export function MailThreadView({
   const isProdInputLocked =
     isSolved || ticket.status === 'need_info' || hasSentEngAnswerInLatestRound;
 
+  const totalProdComposerPhotos = keptProdPhotoIds.length + newProdPhotos.length;
+  totalProdComposerPhotosRef.current = totalProdComposerPhotos;
+
+  const appendProdComposerPhotos = (incoming: string[]) => {
+    if (incoming.length === 0) return;
+    const remaining = Math.max(0, MAX_PHOTOS_PER_ENTRY - totalProdComposerPhotosRef.current);
+    if (remaining === 0) {
+      onShowToast(`Maksimal ${MAX_PHOTOS_PER_ENTRY} foto lampiran per pesan.`, 'warning');
+      return;
+    }
+    const accepted = incoming.slice(0, remaining);
+    setNewProdPhotos((prev) => [...prev, ...accepted]);
+    if (incoming.length > remaining) {
+      onShowToast(
+        `Hanya ${remaining} foto ditambahkan (maksimal ${MAX_PHOTOS_PER_ENTRY} foto per pesan).`,
+        'warning'
+      );
+    }
+  };
+
+  const handleCopyCct = async () => {
+    const raw = (ticket.cctNo || '').trim();
+    if (!raw) return;
+    try {
+      await navigator.clipboard.writeText(raw);
+      setCopiedCct(true);
+      onShowToast('Daftar No. CCT / No. Ujung / Posisi disalin.', 'success');
+      window.setTimeout(() => setCopiedCct(false), 1800);
+    } catch {
+      onShowToast('Gagal menyalin ke clipboard.', 'error');
+    }
+  };
+
   useEffect(() => {
     setReplyText('');
-    setPhotoPreview(null);
-    setKeepExistingProdPhoto(true);
+    setNewProdPhotos([]);
+    setKeptProdPhotoIds([]);
+    setCopiedCct(false);
     setPriority(ticket.priority);
     setShowFollowUpComposer(false);
     setShowProdInfoComposer(ticket.status === 'need_info');
@@ -179,16 +224,23 @@ export function MailThreadView({
     }
   }, [isProdInputLocked]);
 
-  // Lazy-load all photos referenced in any round
+  // Lazy-load all photos referenced in any round or ticket record
   useEffect(() => {
+    const ids = new Set<string>([
+      ...getTicketProdPhotoIds(ticket),
+      ...getTicketEngPhotoIds(ticket),
+    ]);
     rounds.forEach((round) => {
       [...round.prodMessages, ...round.engMessages].forEach((m) => {
-        if (m.hasPhoto && m.photoId && !(m.photoId in photoCache)) {
-          onEnsurePhoto(m.photoId);
-        }
+        getMessagePhotoIds(m).forEach((pid) => ids.add(pid));
       });
     });
-  }, [rounds, photoCache, onEnsurePhoto]);
+    ids.forEach((pid) => {
+      if (!(pid in photoCache)) {
+        onEnsurePhoto(pid);
+      }
+    });
+  }, [ticket, rounds, photoCache, onEnsurePhoto]);
 
   // Clipboard paste for Production reply / edit composer
   useEffect(() => {
@@ -207,11 +259,14 @@ export function MailThreadView({
           const file = items[i].getAsFile();
           if (file) {
             e.preventDefault();
+            if (totalProdComposerPhotosRef.current >= MAX_PHOTOS_PER_ENTRY) {
+              onShowToast(`Maksimal ${MAX_PHOTOS_PER_ENTRY} foto lampiran per pesan.`, 'warning');
+              break;
+            }
             try {
               const compressed = await compressImageFile(file);
-              setPhotoPreview(compressed);
-              setKeepExistingProdPhoto(false);
-              onShowToast('Foto lampiran berhasil ditempel.', 'success');
+              setNewProdPhotos((prev) => [...prev, compressed]);
+              onShowToast('Foto lampiran berhasil ditambahkan.', 'success');
             } catch (err) {
               onShowToast(
                 err instanceof Error ? err.message : 'Gagal memproses gambar.',
@@ -243,8 +298,8 @@ export function MailThreadView({
     setEditingProdInput(true);
     setReplyText(latestProdMessage ? latestProdMessage.body : ticket.rawText);
     setSenderName(defaultSenderName || latestProdMessage?.senderName || ticket.prodPic || '');
-    setPhotoPreview(null);
-    setKeepExistingProdPhoto(Boolean(latestProdPhotoId));
+    setNewProdPhotos([]);
+    setKeptProdPhotoIds(latestProdPhotoIds);
     window.setTimeout(() => replyTextareaRef.current?.focus(), 60);
   };
 
@@ -254,8 +309,8 @@ export function MailThreadView({
     setShowProdInfoComposer(true);
     setReplyText('');
     setSenderName((prev) => prev.trim() || defaultSenderName || ticket.prodPic || '');
-    setPhotoPreview(null);
-    setKeepExistingProdPhoto(false);
+    setNewProdPhotos([]);
+    setKeptProdPhotoIds([]);
     window.setTimeout(() => replyTextareaRef.current?.focus(), 60);
   };
 
@@ -264,8 +319,8 @@ export function MailThreadView({
     setShowProdInfoComposer(false);
     setReplyText('');
     setPriority(ticket.priority);
-    setPhotoPreview(null);
-    setKeepExistingProdPhoto(true);
+    setNewProdPhotos([]);
+    setKeptProdPhotoIds([]);
   };
 
   const handleSubmitProdReply = async (e: React.FormEvent) => {
@@ -290,10 +345,12 @@ export function MailThreadView({
     ).slice(0, 10);
 
     const isEditableRevision = !isProdInputLocked && editingProdInput;
-    const retainExistingPhoto =
-      isEditableRevision && !photoPreview && keepExistingProdPhoto && Boolean(latestProdPhotoId);
+    const effectiveKeptIds = isEditableRevision ? keptProdPhotoIds : [];
     const shouldRemovePhoto =
-      isEditableRevision && !photoPreview && !keepExistingProdPhoto && Boolean(latestProdPhotoId);
+      isEditableRevision &&
+      newProdPhotos.length === 0 &&
+      effectiveKeptIds.length === 0 &&
+      latestProdPhotoIds.length > 0;
 
     await onSendProdReply({
       ticketId: ticket.id,
@@ -302,15 +359,17 @@ export function MailThreadView({
       revisionReply: cleanBody,
       priority: isProdInputLocked && !isSolved ? ticket.priority : priority,
       tags: mergedTags.length > 0 ? mergedTags : [FALLBACK_TAG],
-      newProdPhotoDataUrl: photoPreview,
+      newProdPhotoDataUrl: newProdPhotos[0] || null,
+      newProdPhotoDataUrls: newProdPhotos,
       removeProdPhoto: shouldRemovePhoto,
-      keepPhotoId: retainExistingPhoto ? latestProdPhotoId : undefined,
+      keepPhotoId: effectiveKeptIds[0],
+      keepPhotoIds: effectiveKeptIds,
       isRevision: isEditableRevision,
     });
 
     setReplyText('');
-    setPhotoPreview(null);
-    setKeepExistingProdPhoto(true);
+    setNewProdPhotos([]);
+    setKeptProdPhotoIds([]);
     setShowFollowUpComposer(false);
     setShowProdInfoComposer(false);
     setEditingProdInput(false);
@@ -330,11 +389,89 @@ export function MailThreadView({
   const showEngInputValidasiPrimary =
     !hasSentEngAnswerInLatestRound || isAwaitingEngAfterClarification;
 
-  const retainedProdPhotoSrc =
-    editingProdInput && keepExistingProdPhoto && latestProdPhotoId
-      ? photoCache[latestProdPhotoId] || null
-      : null;
-  const effectiveProdComposerPhotoSrc = photoPreview || retainedProdPhotoSrc;
+  const renderProdComposerPhotoStrip = () => {
+    const activeKept = editingProdInput ? keptProdPhotoIds : [];
+    if (activeKept.length === 0 && newProdPhotos.length === 0) return null;
+    const totalCount = activeKept.length + newProdPhotos.length;
+    return (
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2 text-[0.68rem]">
+          <span className="font-bold text-slate-600">
+            Lampiran terpilih ({totalCount}/{MAX_PHOTOS_PER_ENTRY} foto)
+          </span>
+          {totalCount > 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                setKeptProdPhotoIds([]);
+                setNewProdPhotos([]);
+              }}
+              className="font-semibold text-red-600 hover:underline cursor-pointer"
+            >
+              Hapus semua
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          {activeKept.map((pid, idx) => {
+            const src = photoCache[pid];
+            return (
+              <div
+                key={`kept-${pid}`}
+                className="relative w-20 h-20 border border-slate-300 rounded-xl overflow-hidden bg-slate-950 flex items-center justify-center shrink-0"
+              >
+                {src ? (
+                  <img
+                    src={src}
+                    alt={`Lampiran lama #${idx + 1}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-[0.6rem] text-slate-300 px-1 text-center">Memuat...</span>
+                )}
+                <span className="absolute bottom-1 left-1 px-1 py-0.5 text-[0.55rem] font-bold bg-slate-900/80 text-white rounded">
+                  Lama
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setKeptProdPhotoIds((prev) => prev.filter((id) => id !== pid))}
+                  aria-label={`Hapus lampiran lama #${idx + 1}`}
+                  className="absolute top-1 right-1 bg-slate-900/90 text-white w-5 h-5 rounded-full text-xs cursor-pointer flex items-center justify-center hover:bg-red-600"
+                >
+                  &times;
+                </button>
+              </div>
+            );
+          })}
+          {newProdPhotos.map((src, idx) => (
+            <div
+              key={`new-prod-photo-${idx}`}
+              className="relative w-20 h-20 border border-orange-300 rounded-xl overflow-hidden bg-slate-950 flex items-center justify-center shrink-0"
+            >
+              <img
+                src={src}
+                alt={`Preview lampiran baru #${idx + 1}`}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+              <span className="absolute bottom-1 left-1 px-1 py-0.5 text-[0.55rem] font-mono-tabular font-bold bg-orange-600/90 text-white rounded">
+                #{activeKept.length + idx + 1}
+              </span>
+              <button
+                type="button"
+                onClick={() => setNewProdPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                aria-label={`Hapus foto lampiran #${activeKept.length + idx + 1}`}
+                className="absolute top-1 right-1 bg-slate-900/90 text-white w-5 h-5 rounded-full text-xs cursor-pointer flex items-center justify-center hover:bg-red-600"
+              >
+                &times;
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="h-full flex flex-col bg-white">
@@ -504,7 +641,8 @@ export function MailThreadView({
                 setEditingProdInput(false);
                 setShowProdInfoComposer(false);
                 setReplyText('');
-                setPhotoPreview(null);
+                setNewProdPhotos([]);
+                setKeptProdPhotoIds([]);
                 setShowFollowUpComposer(true);
                 window.setTimeout(() => replyTextareaRef.current?.focus(), 60);
               }}
@@ -565,6 +703,78 @@ export function MailThreadView({
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* Side-by-Side Rounds Container (Scrollable) */}
         <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5 flex flex-col gap-4 bg-[#F4F7FC]">
+        {/* DEDICATED NO. CCT / NO. UJUNG / POSISI PANEL (Visible in both Mail & Board Floating Modal) */}
+        <section
+          aria-label="Detail No. CCT / No. Ujung / Posisi Terdampak"
+          className="bg-white border border-[#D8E2F0] rounded-xl px-4 py-3 shadow-xs shrink-0 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <span className="text-[0.68rem] font-extrabold uppercase tracking-[0.14em] text-[#3B4B68]">
+                No. CCT / No. Ujung / Posisi
+              </span>
+              {parsedCctItems.length > 0 ? (
+                <span className="font-mono-tabular text-[0.66rem] font-extrabold text-[#1D6BFF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded leading-none">
+                  {parsedCctItems.length} Item
+                </span>
+              ) : (
+                <span className="font-mono-tabular text-[0.66rem] font-semibold text-[#64748B] bg-[#F1F5F9] border border-[#D8E2F0] px-1.5 py-0.5 rounded leading-none">
+                  Opsional / Kosong
+                </span>
+              )}
+              {ticket.wpNo && (
+                <span className="font-mono-tabular text-[0.66rem] font-bold text-[#0B162C] bg-[#F8FAFD] border border-[#D8E2F0] px-1.5 py-0.5 rounded leading-none">
+                  {ticket.wpNo.toUpperCase().startsWith('WP') ? ticket.wpNo : `WP ${ticket.wpNo}`}
+                </span>
+              )}
+            </div>
+
+            {parsedCctItems.length > 0 && (
+              <button
+                type="button"
+                onClick={handleCopyCct}
+                className="px-2.5 py-1 text-[0.68rem] font-semibold text-[#3B4B68] bg-[#F8FAFD] border border-[#D8E2F0] rounded-lg hover:bg-[#EFF6FF] hover:text-[#1D6BFF] hover:border-[#BFDBFE] cursor-pointer inline-flex items-center gap-1 transition-colors shrink-0"
+              >
+                {copiedCct ? (
+                  <>
+                    <Check className="w-3 h-3 text-[#059669]" />
+                    <span className="text-[#059669]">Disalin</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" />
+                    <span>Salin</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
+          {parsedCctItems.length === 0 ? (
+            <p className="text-xs italic text-[#64748B]">
+              Tidak dicantumkan (kolom No. CCT / No. Ujung / Posisi kosong).
+            </p>
+          ) : parsedCctItems.length === 1 ? (
+            <div className="font-mono-tabular text-xs sm:text-sm font-extrabold text-[#0B162C] bg-[#F8FAFD] border border-[#D8E2F0] rounded-lg px-3 py-1.5 inline-block break-all">
+              {parsedCctItems[0]}
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {parsedCctItems.map((item, idx) => (
+                <span
+                  key={`${item}-${idx}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F8FAFD] border border-[#D8E2F0] font-mono-tabular text-xs font-bold text-[#0B162C] break-all"
+                >
+                  <span className="text-[0.62rem] font-extrabold text-[#1D6BFF]">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <span>{item}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </section>
+
         {rounds.map((round, roundIdx) => {
           const isLatestRoundItem = roundIdx === rounds.length - 1;
           const firstProd = round.prodMessages[0];
@@ -649,8 +859,7 @@ export function MailThreadView({
 
                   <div className="p-4 sm:p-5 space-y-3.5 flex-1 flex flex-col">
                     {round.prodMessages.map((msg, idx) => {
-                      const photoSrc =
-                        msg.hasPhoto && msg.photoId ? photoCache[msg.photoId] : null;
+                      const msgPhotoIds = getMessagePhotoIds(msg);
                       const isLatestProdMsg = idx === round.prodMessages.length - 1;
                       const revisionBadgeText = !hasProdMultipleMsgs
                         ? null
@@ -706,35 +915,84 @@ export function MailThreadView({
                             {msg.body}
                           </p>
 
-                          {msg.hasPhoto &&
-                            (photoSrc ? (
-                              <div className="space-y-1">
-                                <img
-                                  src={photoSrc}
-                                  referrerPolicy="no-referrer"
-                                  alt={`Lampiran Customer ${ticket.assyNo}`}
-                                  onClick={() =>
-                                    onZoomImage(
-                                      photoSrc,
-                                      `Lampiran Customer #${round.roundNumber}${
-                                        revisionBadgeText ? ` (${revisionBadgeText})` : ''
-                                      } · ${ticket.assyNo}`
-                                    )
-                                  }
-                                  className="max-w-full max-h-[210px] object-contain rounded-xl border border-white/90 shadow-xs cursor-zoom-in bg-slate-950"
-                                />
-                                <div className="inline-flex items-center gap-1 text-[0.7rem] font-semibold text-slate-500">
-                                  <Paperclip className="w-3 h-3" />
-                                  Lampiran bukti (klik untuk perbesar)
+                          {msgPhotoIds.length > 0 && (
+                            <div className="space-y-1.5">
+                              {msgPhotoIds.length === 1 ? (
+                                (() => {
+                                  const pid = msgPhotoIds[0];
+                                  const photoSrc = photoCache[pid];
+                                  return photoSrc ? (
+                                    <img
+                                      src={photoSrc}
+                                      referrerPolicy="no-referrer"
+                                      alt={`Lampiran Customer ${ticket.assyNo}`}
+                                      onClick={() =>
+                                        onZoomImage(
+                                          photoSrc,
+                                          `Lampiran Customer #${round.roundNumber}${
+                                            revisionBadgeText ? ` (${revisionBadgeText})` : ''
+                                          } · ${ticket.assyNo}`
+                                        )
+                                      }
+                                      className="max-w-full max-h-[210px] object-contain rounded-xl border border-white/90 shadow-xs cursor-zoom-in bg-slate-950"
+                                    />
+                                  ) : (
+                                    <div className="text-xs text-slate-400">
+                                      {pid in photoCache && !photoCache[pid]
+                                        ? 'Foto lampiran tidak tersedia.'
+                                        : 'Memuat lampiran foto...'}
+                                    </div>
+                                  );
+                                })()
+                              ) : (
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                  {msgPhotoIds.map((pid, pIdx) => {
+                                    const photoSrc = photoCache[pid];
+                                    return photoSrc ? (
+                                      <button
+                                        key={pid}
+                                        type="button"
+                                        onClick={() =>
+                                          onZoomImage(
+                                            photoSrc,
+                                            `Lampiran Customer #${round.roundNumber} (${pIdx + 1}/${msgPhotoIds.length})${
+                                              revisionBadgeText ? ` · ${revisionBadgeText}` : ''
+                                            } · ${ticket.assyNo}`
+                                          )
+                                        }
+                                        className="relative aspect-[4/3] rounded-xl overflow-hidden border border-slate-200 bg-slate-950 shadow-xs cursor-zoom-in group"
+                                      >
+                                        <img
+                                          src={photoSrc}
+                                          referrerPolicy="no-referrer"
+                                          alt={`Lampiran Customer ${ticket.assyNo} #${pIdx + 1}`}
+                                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform"
+                                        />
+                                        <span className="absolute top-1 left-1 px-1.5 py-0.5 text-[0.6rem] font-mono-tabular font-extrabold bg-slate-900/80 text-white rounded">
+                                          #{pIdx + 1}
+                                        </span>
+                                      </button>
+                                    ) : (
+                                      <div
+                                        key={pid}
+                                        className="aspect-[4/3] rounded-xl border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center text-[0.68rem] text-slate-400 px-2 text-center"
+                                      >
+                                        {pid in photoCache && !photoCache[pid]
+                                          ? 'Foto tidak tersedia'
+                                          : 'Memuat foto...'}
+                                      </div>
+                                    );
+                                  })}
                                 </div>
+                              )}
+                              <div className="inline-flex items-center gap-1 text-[0.7rem] font-semibold text-slate-500">
+                                <Paperclip className="w-3 h-3" />
+                                {msgPhotoIds.length > 1
+                                  ? `Lampiran bukti (${msgPhotoIds.length} foto · klik untuk perbesar)`
+                                  : 'Lampiran bukti (klik untuk perbesar)'}
                               </div>
-                            ) : (
-                              <div className="text-xs text-slate-400">
-                                {msg.photoId && msg.photoId in photoCache && !photoCache[msg.photoId]
-                                  ? 'Foto lampiran tidak tersedia.'
-                                  : 'Memuat lampiran foto...'}
-                              </div>
-                            ))}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -827,38 +1085,22 @@ export function MailThreadView({
                                   />
                                 </div>
 
-                                {effectiveProdComposerPhotoSrc && (
-                                  <div className="relative inline-block border border-slate-300 rounded-xl overflow-hidden bg-slate-950">
-                                    <img
-                                      src={effectiveProdComposerPhotoSrc}
-                                      alt="Preview lampiran Customer"
-                                      referrerPolicy="no-referrer"
-                                      className="block max-h-[96px] max-w-full object-contain"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setPhotoPreview(null);
-                                        setKeepExistingProdPhoto(false);
-                                      }}
-                                      className="absolute top-1 right-1 bg-slate-900/90 text-white w-5 h-5 rounded-full text-xs cursor-pointer flex items-center justify-center hover:bg-red-600"
-                                    >
-                                      &times;
-                                    </button>
-                                  </div>
-                                )}
+                                {renderProdComposerPhotoStrip()}
 
                                 <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <PhotoCaptureControls
-                                      hasPhoto={Boolean(effectiveProdComposerPhotoSrc)}
+                                      hasPhoto={totalProdComposerPhotos > 0}
+                                      multiple
+                                      currentCount={totalProdComposerPhotos}
+                                      maxCount={MAX_PHOTOS_PER_ENTRY}
                                       disabled={submitting}
                                       accent="orange"
                                       variant="compact"
-                                      onPhotoCaptured={(compressed) => {
-                                        setPhotoPreview(compressed);
-                                        setKeepExistingProdPhoto(false);
-                                      }}
+                                      onPhotoCaptured={(compressed) =>
+                                        appendProdComposerPhotos([compressed])
+                                      }
+                                      onPhotosCaptured={appendProdComposerPhotos}
                                       onError={(msg) => onShowToast(msg, 'error')}
                                     />
 
@@ -1058,8 +1300,7 @@ export function MailThreadView({
                     ) : (
                       <>
                         {round.engMessages.map((msg, idx) => {
-                          const photoSrc =
-                            msg.hasPhoto && msg.photoId ? photoCache[msg.photoId] : null;
+                          const msgPhotoIds = getMessagePhotoIds(msg);
                           const isNeedInfoMsg = msg.kind === 'need_info';
                           const isSolMsg = msg.kind === 'solution';
                           const isLatestEngMsg = idx === round.engMessages.length - 1;
@@ -1155,35 +1396,84 @@ export function MailThreadView({
                                 );
                               })()}
 
-                              {msg.hasPhoto &&
-                                (photoSrc ? (
-                                  <div className="space-y-1">
-                                    <img
-                                      src={photoSrc}
-                                      referrerPolicy="no-referrer"
-                                      alt={`Lampiran Engineering ${ticket.assyNo}`}
-                                      onClick={() =>
-                                        onZoomImage(
-                                          photoSrc,
-                                          `Lampiran Engineering #${round.roundNumber}${
-                                            revisionBadgeText ? ` (${revisionBadgeText})` : ''
-                                          } · ${ticket.assyNo}`
-                                        )
-                                      }
-                                      className="max-w-full max-h-[210px] object-contain rounded-xl border border-white/90 shadow-xs cursor-zoom-in bg-slate-950"
-                                    />
-                                    <div className="inline-flex items-center gap-1 text-[0.7rem] font-semibold text-slate-500">
-                                      <Paperclip className="w-3 h-3" />
-                                      Lampiran solusi (klik untuk perbesar)
+                              {msgPhotoIds.length > 0 && (
+                                <div className="space-y-1.5">
+                                  {msgPhotoIds.length === 1 ? (
+                                    (() => {
+                                      const pid = msgPhotoIds[0];
+                                      const photoSrc = photoCache[pid];
+                                      return photoSrc ? (
+                                        <img
+                                          src={photoSrc}
+                                          referrerPolicy="no-referrer"
+                                          alt={`Lampiran Engineering ${ticket.assyNo}`}
+                                          onClick={() =>
+                                            onZoomImage(
+                                              photoSrc,
+                                              `Lampiran Engineering #${round.roundNumber}${
+                                                revisionBadgeText ? ` (${revisionBadgeText})` : ''
+                                              } · ${ticket.assyNo}`
+                                            )
+                                          }
+                                          className="max-w-full max-h-[210px] object-contain rounded-xl border border-white/90 shadow-xs cursor-zoom-in bg-slate-950"
+                                        />
+                                      ) : (
+                                        <div className="text-xs text-slate-400">
+                                          {pid in photoCache && !photoCache[pid]
+                                            ? 'Foto lampiran tidak tersedia.'
+                                            : 'Memuat lampiran foto...'}
+                                        </div>
+                                      );
+                                    })()
+                                  ) : (
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                      {msgPhotoIds.map((pid, pIdx) => {
+                                        const photoSrc = photoCache[pid];
+                                        return photoSrc ? (
+                                          <button
+                                            key={pid}
+                                            type="button"
+                                            onClick={() =>
+                                              onZoomImage(
+                                                photoSrc,
+                                                `Lampiran Engineering #${round.roundNumber} (${pIdx + 1}/${msgPhotoIds.length})${
+                                                  revisionBadgeText ? ` · ${revisionBadgeText}` : ''
+                                                } · ${ticket.assyNo}`
+                                              )
+                                            }
+                                            className="relative aspect-[4/3] rounded-xl overflow-hidden border border-slate-200 bg-slate-950 shadow-xs cursor-zoom-in group"
+                                          >
+                                            <img
+                                              src={photoSrc}
+                                              referrerPolicy="no-referrer"
+                                              alt={`Lampiran Engineering ${ticket.assyNo} #${pIdx + 1}`}
+                                              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform"
+                                            />
+                                            <span className="absolute top-1 left-1 px-1.5 py-0.5 text-[0.6rem] font-mono-tabular font-extrabold bg-slate-900/80 text-white rounded">
+                                              #{pIdx + 1}
+                                            </span>
+                                          </button>
+                                        ) : (
+                                          <div
+                                            key={pid}
+                                            className="aspect-[4/3] rounded-xl border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center text-[0.68rem] text-slate-400 px-2 text-center"
+                                          >
+                                            {pid in photoCache && !photoCache[pid]
+                                              ? 'Foto tidak tersedia'
+                                              : 'Memuat foto...'}
+                                          </div>
+                                        );
+                                      })}
                                     </div>
+                                  )}
+                                  <div className="inline-flex items-center gap-1 text-[0.7rem] font-semibold text-slate-500">
+                                    <Paperclip className="w-3 h-3" />
+                                    {msgPhotoIds.length > 1
+                                      ? `Lampiran solusi (${msgPhotoIds.length} foto · klik untuk perbesar)`
+                                      : 'Lampiran solusi (klik untuk perbesar)'}
                                   </div>
-                                ) : (
-                                  <div className="text-xs text-slate-400">
-                                    {msg.photoId && msg.photoId in photoCache && !photoCache[msg.photoId]
-                                      ? 'Foto lampiran tidak tersedia.'
-                                      : 'Memuat lampiran foto...'}
-                                  </div>
-                                ))}
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -1371,38 +1661,20 @@ export function MailThreadView({
                   />
                 </div>
 
-                {effectiveProdComposerPhotoSrc && (
-                  <div className="relative inline-block border border-slate-300 rounded-xl overflow-hidden bg-slate-950">
-                    <img
-                      src={effectiveProdComposerPhotoSrc}
-                      alt="Preview lampiran Customer"
-                      referrerPolicy="no-referrer"
-                      className="block max-h-[110px] max-w-full object-contain"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPhotoPreview(null);
-                        setKeepExistingProdPhoto(false);
-                      }}
-                      className="absolute top-1 right-1 bg-slate-900/90 text-white w-5 h-5 rounded-full text-xs cursor-pointer flex items-center justify-center hover:bg-red-600"
-                    >
-                      &times;
-                    </button>
-                  </div>
-                )}
+                {renderProdComposerPhotoStrip()}
 
                 <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <PhotoCaptureControls
-                      hasPhoto={Boolean(effectiveProdComposerPhotoSrc)}
+                      hasPhoto={totalProdComposerPhotos > 0}
+                      multiple
+                      currentCount={totalProdComposerPhotos}
+                      maxCount={MAX_PHOTOS_PER_ENTRY}
                       disabled={submitting}
                       accent="orange"
                       variant="compact"
-                      onPhotoCaptured={(compressed) => {
-                        setPhotoPreview(compressed);
-                        setKeepExistingProdPhoto(false);
-                      }}
+                      onPhotoCaptured={(compressed) => appendProdComposerPhotos([compressed])}
+                      onPhotosCaptured={appendProdComposerPhotos}
                       onError={(msg) => onShowToast(msg, 'error')}
                     />
 
@@ -1489,7 +1761,8 @@ export function MailThreadView({
                 setReplyText('');
                 setSenderName((prev) => prev.trim() || defaultSenderName || ticket.prodPic || '');
                 setPriority(ticket.priority);
-                setPhotoPreview(null);
+                setNewProdPhotos([]);
+                setKeptProdPhotoIds([]);
                 setShowFollowUpComposer(true);
                 window.setTimeout(() => replyTextareaRef.current?.focus(), 60);
               }}

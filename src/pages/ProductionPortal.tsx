@@ -111,6 +111,7 @@ interface ProductionPortalProps {
       rawText: string;
       tags: string[];
       prodPhotoDataUrl: string | null;
+      prodPhotoDataUrls?: string[];
     },
     options?: { openDraftsFolder?: boolean }
   ) => void;
@@ -126,6 +127,7 @@ interface ProductionPortalProps {
       rawText: string;
       tags: string[];
       prodPhotoDataUrl: string | null;
+      prodPhotoDataUrls?: string[];
     },
     sourceDraftId?: string
   ) => Promise<void>;
@@ -139,8 +141,10 @@ interface ProductionPortalProps {
     priority: TicketPriority;
     tags: string[];
     newProdPhotoDataUrl: string | null;
+    newProdPhotoDataUrls?: string[];
     removeProdPhoto: boolean;
     keepPhotoId?: string;
+    keepPhotoIds?: string[];
     isRevision?: boolean;
   }) => Promise<void>;
   onMoveToTrash: (ticket: Ticket) => void;
