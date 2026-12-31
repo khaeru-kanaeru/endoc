@@ -2190,16 +2190,29 @@ async function uploadPhotoDoc(
   const photoId = generateCompactPhotoId(kind);
   const path = `workspaces/${workspaceId}/ticketPhotos/${photoId}`;
   try {
-    await setDoc(doc(db, 'workspaces', workspaceId, 'ticketPhotos', photoId), {
-      id: photoId,
-      workspaceId,
-      ticketId,
-      kind,
-      dataUrl,
-      actorCode,
-      uploadedByUid: sessionId,
-      createdAt: serverTimestamp(),
-    });
+    const writePhoto = () =>
+      setDoc(doc(db, 'workspaces', workspaceId, 'ticketPhotos', photoId), {
+        id: photoId,
+        workspaceId,
+        ticketId,
+        kind,
+        dataUrl,
+        actorCode,
+        uploadedByUid: sessionId,
+        createdAt: serverTimestamp(),
+      });
+    try {
+      await writePhoto();
+    } catch (firstError) {
+      if (isPermissionDeniedError(firstError) && workspaceId === DEFAULT_WORKSPACE_ID) {
+        await ensureDefaultWorkspaceExists({ forceVerifyCreds: true, targetCode: actorCode }).catch(
+          () => undefined
+        );
+        await writePhoto();
+      } else {
+        throw firstError;
+      }
+    }
     return photoId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -2431,7 +2444,10 @@ export async function createTicketInFirestore(
     } catch (firstError) {
       if (isPermissionDeniedError(firstError)) {
         if (workspaceId === DEFAULT_WORKSPACE_ID) {
-          await ensureDefaultWorkspaceExists().catch(() => undefined);
+          await ensureDefaultWorkspaceExists({
+            forceVerifyCreds: true,
+            targetCode: actorCode,
+          }).catch(() => undefined);
         }
         // Fallback for legacy rules requiring non-empty cctNo even on Document Fullfillment
         const fallbackCct = cleanDocType === 'fulfillment' && !cleanCct ? '-' : undefined;

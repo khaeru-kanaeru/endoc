@@ -1809,7 +1809,7 @@ export default function App() {
         !workspace.prodCodeQA ||
         !workspace.prodCodeWHS)
     ) {
-      void ensureDefaultWorkspaceExists()
+      void ensureDefaultWorkspaceExists({ forceVerifyCreds: true, targetCode: nextStep.code })
         .then(() => {
           setWorkspace((prev) =>
             prev && prev.id === DEFAULT_WORKSPACE_ID
