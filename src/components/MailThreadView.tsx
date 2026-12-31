@@ -337,10 +337,14 @@ export function MailThreadView({
       return;
     }
 
+    const ticketDocType = getTicketDocType(ticket);
+    const extractedReplyTags = extractTagsFromText(cleanBody, ticket.prodDept, ticketDocType).filter(
+      (t) => t !== FALLBACK_TAG
+    );
     const mergedTags = Array.from(
       new Set([
         ...ticket.tags.filter((t) => t !== FALLBACK_TAG),
-        ...extractTagsFromText(cleanBody, ticket.prodDept),
+        ...extractedReplyTags,
       ])
     ).slice(0, 10);
 

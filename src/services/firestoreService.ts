@@ -57,6 +57,7 @@ import {
   DEFAULT_PROD_HEDOM_CODE,
   DEFAULT_PROD_PP_CODE,
   DEFAULT_PROD_PROTO_CODE,
+  DEFAULT_PROD_QA_CODE,
   DEFAULT_PROD_VCFP_CODE,
   DEFAULT_WORKSPACE_ID,
   dedupePhotoIds,
@@ -797,6 +798,7 @@ function mapWorkspaceDoc(data: DocumentData): Workspace {
     prodCodeVCFP: String(data.prodCodeVCFP || ''),
     prodCodeProto: String(data.prodCodeProto || ''),
     prodCodeHEDOM: String(data.prodCodeHEDOM || ''),
+    prodCodeQA: String(data.prodCodeQA || ''),
     engCode: String(data.engCode || ''),
     picEngCode: String(data.picEngCode || ''),
     managerCode: String(data.managerCode || ''),
@@ -831,6 +833,7 @@ export async function ensureDefaultWorkspaceExists(options?: {
       prodCodeVCFP: DEFAULT_PROD_VCFP_CODE,
       prodCodeProto: DEFAULT_PROD_PROTO_CODE,
       prodCodeHEDOM: DEFAULT_PROD_HEDOM_CODE,
+      prodCodeQA: DEFAULT_PROD_QA_CODE,
       engCode: DEFAULT_ENG_CODE,
       picEngCode: DEFAULT_PIC_ENG_CODE,
       managerCode: DEFAULT_MANAGER_CODE,
@@ -884,6 +887,14 @@ export async function ensureDefaultWorkspaceExists(options?: {
       workspaceName: defaultName,
       createdAt: serverTimestamp(),
     });
+    batch.set(doc(db, 'credentials', DEFAULT_PROD_QA_CODE), {
+      code: DEFAULT_PROD_QA_CODE,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'produksi',
+      prodDept: 'QA',
+      workspaceName: defaultName,
+      createdAt: serverTimestamp(),
+    });
     batch.set(doc(db, 'credentials', DEFAULT_ENG_CODE), {
       code: DEFAULT_ENG_CODE,
       workspaceId: DEFAULT_WORKSPACE_ID,
@@ -909,7 +920,7 @@ export async function ensureDefaultWorkspaceExists(options?: {
     return;
   }
 
-  // Legacy upgrade: backfill missing picEngCode, managerCode & per-department Customer codes (PP, HA, VCFP, Proto, HE-DOM)
+  // Legacy upgrade: backfill missing picEngCode, managerCode & per-department Customer codes (PP, HA, VCFP, Proto, HE-DOM, QA)
   const existingData = wsSnap.data();
   const wsName = String(existingData.name || defaultName);
   const wsPatch: Record<string, string> = {};
@@ -920,6 +931,7 @@ export async function ensureDefaultWorkspaceExists(options?: {
   if (!String(existingData.prodCodeVCFP || '')) wsPatch.prodCodeVCFP = DEFAULT_PROD_VCFP_CODE;
   if (!String(existingData.prodCodeProto || '')) wsPatch.prodCodeProto = DEFAULT_PROD_PROTO_CODE;
   if (!String(existingData.prodCodeHEDOM || '')) wsPatch.prodCodeHEDOM = DEFAULT_PROD_HEDOM_CODE;
+  if (!String(existingData.prodCodeQA || '')) wsPatch.prodCodeQA = DEFAULT_PROD_QA_CODE;
 
   const neededCreds: Array<{ code: string; role: Role; prodDept?: ProdDept }> = [
     { code: DEFAULT_PIC_ENG_CODE, role: 'pic_eng' },
@@ -929,6 +941,7 @@ export async function ensureDefaultWorkspaceExists(options?: {
     { code: DEFAULT_PROD_VCFP_CODE, role: 'produksi', prodDept: 'VCFP' },
     { code: DEFAULT_PROD_PROTO_CODE, role: 'produksi', prodDept: 'Proto' },
     { code: DEFAULT_PROD_HEDOM_CODE, role: 'produksi', prodDept: 'HE-DOM' },
+    { code: DEFAULT_PROD_QA_CODE, role: 'produksi', prodDept: 'QA' },
   ];
 
   // Skip 7 credential reads on routine calls when all PIN fields already exist on the workspace doc
@@ -1067,6 +1080,7 @@ export async function authenticateWithCredentialCode(
         code === DEFAULT_PROD_VCFP_CODE ||
         code === DEFAULT_PROD_PROTO_CODE ||
         code === DEFAULT_PROD_HEDOM_CODE ||
+        code === DEFAULT_PROD_QA_CODE ||
         code === DEFAULT_ENG_CODE ||
         code === DEFAULT_PIC_ENG_CODE ||
         code === DEFAULT_MANAGER_CODE)
@@ -1150,12 +1164,20 @@ export async function authenticateWithCredentialCode(
         !workspace.prodCodeHA ||
         !workspace.prodCodeVCFP ||
         !workspace.prodCodeProto ||
-        !workspace.prodCodeHEDOM)
+        !workspace.prodCodeHEDOM ||
+        !workspace.prodCodeQA)
     ) {
-      await ensureDefaultWorkspaceExists();
-      const refreshedWs = await getDoc(doc(db, 'workspaces', workspaceId));
-      if (refreshedWs.exists()) {
-        workspace = mapWorkspaceDoc(refreshedWs.data());
+      try {
+        await ensureDefaultWorkspaceExists();
+        const refreshedWs = await getDoc(doc(db, 'workspaces', workspaceId));
+        if (refreshedWs.exists()) {
+          workspace = mapWorkspaceDoc(refreshedWs.data());
+        }
+      } catch (backfillErr) {
+        if (code === DEFAULT_PROD_QA_CODE) {
+          throw backfillErr;
+        }
+        console.warn('Workspace PIN backfill skipped (update firestore.rules to enable QA PIN):', backfillErr);
       }
     }
 
@@ -1216,7 +1238,7 @@ export async function authenticateWithCredentialCode(
       };
     }
 
-    // Resolve Customer department (PP, HA, VCFP, Proto, HE-DOM) directly from credential code — no manual picker
+    // Resolve Customer department (PP, HA, VCFP, Proto, HE-DOM, QA) directly from credential code — no manual picker
     let resolvedProdDept: ProdDept | undefined = undefined;
     if (role === 'produksi') {
       if (isValidProdDept(credData.prodDept)) {
@@ -1231,6 +1253,8 @@ export async function authenticateWithCredentialCode(
         resolvedProdDept = 'Proto';
       } else if (workspace.prodCodeHEDOM && code === workspace.prodCodeHEDOM) {
         resolvedProdDept = 'HE-DOM';
+      } else if (workspace.prodCodeQA && code === workspace.prodCodeQA) {
+        resolvedProdDept = 'QA';
       } else {
         resolvedProdDept = 'HA';
       }
@@ -3708,7 +3732,7 @@ export async function loadSampleTicketsInFirestore(
         prodCode = wsData.prodCode;
         validCustomerCodes.add(wsData.prodCode);
       }
-      for (const key of ['prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM'] as const) {
+      for (const key of ['prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM', 'prodCodeQA'] as const) {
         const val = wsData[key];
         if (typeof val === 'string' && val) {
           validCustomerCodes.add(val);
@@ -4389,7 +4413,7 @@ export async function importBackupTicketsToFirestore(
     const tags =
       Array.isArray(item.tags) && item.tags.length > 0
         ? item.tags.slice(0, 10).map((t) => String(t).trim().slice(0, 60)).filter(Boolean)
-        : extractTagsFromText(rawText, cleanDept);
+        : extractTagsFromText(rawText, cleanDept, docType);
 
     const lastSenderRole: ThreadParticipantRole =
       status === 'solved' || status === 'need_info' ? 'engineering' : 'produksi';

@@ -20,7 +20,6 @@ import {
   createPicEngUserInFirestore,
   createTicketInFirestore,
   deletePicEngUserInFirestore,
-  deleteSampleTicketsInFirestore,
   deleteTicketInFirestore,
   emptyTrashInFirestore,
   ensureDefaultWorkspaceExists,
@@ -30,10 +29,8 @@ import {
   fetchWorkspacePicUsersCached,
   importBackupTicketsToFirestore,
   invalidateHistorySearchCache,
-  isSampleTicket,
   loadCachedPicUsers,
   loadCachedWorkspace,
-  loadSampleTicketsInFirestore,
   markTicketReadInFirestore,
   moveTicketToTrashInFirestore,
   requestTicketRevision,
@@ -82,6 +79,7 @@ import {
   DEFAULT_PROD_HEDOM_CODE,
   DEFAULT_PROD_PP_CODE,
   DEFAULT_PROD_PROTO_CODE,
+  DEFAULT_PROD_QA_CODE,
   DEFAULT_PROD_VCFP_CODE,
   DEFAULT_WORKSPACE_ID,
   ENG_SECTION_META,
@@ -1763,6 +1761,12 @@ export default function App() {
         label: 'Customer Dept HE-DOM',
       },
       {
+        role: 'produksi',
+        prodDept: 'QA',
+        code: workspace.prodCodeQA || (isDefaultWs ? DEFAULT_PROD_QA_CODE : workspace.prodCode),
+        label: 'Customer Dept QA',
+      },
+      {
         role: 'engineering',
         code: workspace.engCode || DEFAULT_ENG_CODE,
         label: 'Admin ENG',
@@ -1794,7 +1798,8 @@ export default function App() {
         !workspace.prodCodeHA ||
         !workspace.prodCodeVCFP ||
         !workspace.prodCodeProto ||
-        !workspace.prodCodeHEDOM)
+        !workspace.prodCodeHEDOM ||
+        !workspace.prodCodeQA)
     ) {
       void ensureDefaultWorkspaceExists()
         .then(() => {
@@ -1809,6 +1814,7 @@ export default function App() {
                   prodCodeVCFP: prev.prodCodeVCFP || DEFAULT_PROD_VCFP_CODE,
                   prodCodeProto: prev.prodCodeProto || DEFAULT_PROD_PROTO_CODE,
                   prodCodeHEDOM: prev.prodCodeHEDOM || DEFAULT_PROD_HEDOM_CODE,
+                  prodCodeQA: prev.prodCodeQA || DEFAULT_PROD_QA_CODE,
                 }
               : prev
           );
@@ -1859,21 +1865,7 @@ export default function App() {
     showToast(`Mode Demo (Alt+X): Beralih ke Portal ${nextStep.label}.`, 'success');
   }, [session, workspace, role, lastPicMap, navigateTo, showToast]);
 
-  const handleRequestClearSampleData = useCallback(() => {
-    if (!session || !workspace || role === 'manager') return;
-    const sampleTargets = tickets.filter((t) => isSampleTicket(t));
-    if (sampleTargets.length === 0) {
-      showToast('Tidak ada data contoh di ruang kerja ini.', 'warning');
-      return;
-    }
-    setDeleteConfirmRequest({
-      kind: 'clear_sample',
-      count: sampleTargets.length,
-      ticketIds: sampleTargets.map((t) => t.id),
-    });
-  }, [session, workspace, tickets, showToast]);
-
-  // Global keyboard shortcuts: Alt+X (Demo Role Switch), Alt+Q (Report NG), Alt+Delete (Hapus Data Contoh), Ctrl+K (Global Search), /, N, Esc, ?
+  // Global keyboard shortcuts: Alt+X (Demo Role Switch), Alt+Q (Report NG), Ctrl+K (Global Search), /, N, Esc, ?
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
@@ -1916,17 +1908,6 @@ export default function App() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable);
-
-      if (
-        e.altKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        (e.key === 'Delete' || e.code === 'Delete' || (e.key === 'Backspace' && !isEditable))
-      ) {
-        e.preventDefault();
-        handleRequestClearSampleData();
-        return;
-      }
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         if (role === 'pic_eng' || role === 'manager') return;
@@ -2033,7 +2014,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     handleQuickSwitchRoleDemo,
-    handleRequestClearSampleData,
     session,
     workspace,
     role,
@@ -2058,6 +2038,7 @@ export default function App() {
       VCFP: 0,
       Proto: 0,
       'HE-DOM': 0,
+      QA: 0,
     };
     const isScopedByDocType =
       (role === 'engineering' || role === 'manager') && docTypeFilter !== 'all';
@@ -2687,31 +2668,6 @@ export default function App() {
     showToast('Sesi ditutup. Silakan masukkan kode akses 6 digit.', 'success');
   };
 
-  const handleLoadSampleData = async () => {
-    if (!session || !workspace || role === 'manager') return;
-    setMutating(true);
-    try {
-      if (workspace.id === DEFAULT_WORKSPACE_ID) {
-        await ensureDefaultWorkspaceExists();
-      }
-      const actorCodeForSeed =
-        role === 'pic_eng' ? workspace.engCode || workspace.prodCode : session.code;
-      const count = await loadSampleTicketsInFirestore(
-        workspace.id,
-        session.sessionId,
-        actorCodeForSeed,
-        workspace.prodCode,
-        workspace.engCode
-      );
-      setWorkspaceModalOpen(false);
-      showToast(`${count} pesan contoh berhasil ditambahkan & disinkronkan ke Firebase.`, 'success');
-    } catch {
-      showToast('Gagal menambahkan data contoh.', 'error');
-    } finally {
-      setMutating(false);
-    }
-  };
-
   // Ticket & Thread Mutations
   const handleCreateTicket = async (
     payload: {
@@ -3330,37 +3286,6 @@ export default function App() {
     }
   };
 
-  const executeClearSampleData = async (ticketIds: string[]) => {
-    if (!session || !workspace || ticketIds.length === 0) return;
-    const idSet = new Set(ticketIds);
-    const targets = tickets.filter((t) => idSet.has(t.id));
-    if (targets.length === 0) {
-      setDeleteConfirmRequest(null);
-      showToast('Tidak ada data contoh untuk dihapus.', 'warning');
-      return;
-    }
-    setMutating(true);
-    try {
-      const actorCodeForClear =
-        role === 'pic_eng' ? workspace.engCode || workspace.prodCode : session.code;
-      const deletedCount = await deleteSampleTicketsInFirestore(
-        workspace.id,
-        actorCodeForClear,
-        targets
-      );
-      if (activeThreadId && idSet.has(activeThreadId)) {
-        setActiveThreadId(null);
-      }
-      setDeleteConfirmRequest(null);
-      setWorkspaceModalOpen(false);
-      showToast(`${deletedCount} pesan data contoh berhasil dihapus permanen.`, 'success');
-    } catch {
-      showToast('Gagal menghapus data contoh.', 'error');
-    } finally {
-      setMutating(false);
-    }
-  };
-
   const handleConfirmDelete = async () => {
     if (!deleteConfirmRequest) return;
     if (deleteConfirmRequest.kind === 'trash') {
@@ -3376,7 +3301,7 @@ export default function App() {
       return;
     }
     if (deleteConfirmRequest.kind === 'clear_sample') {
-      await executeClearSampleData(deleteConfirmRequest.ticketIds);
+      setDeleteConfirmRequest(null);
       return;
     }
     executeDeleteDraft(deleteConfirmRequest.draft.id);
@@ -3623,8 +3548,6 @@ export default function App() {
           onZoomImage={(src, caption) => setLightbox({ src, caption })}
           onSaveSectionTask={handleSavePicSectionTask}
           onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
-          onLoadSampleData={handleLoadSampleData}
-          onClearSampleData={handleRequestClearSampleData}
           onSignOut={() => handleSignOut()}
           onShowToast={showToast}
         />
@@ -3713,8 +3636,6 @@ export default function App() {
           }}
           onOpenGlobalSearch={handleOpenGlobalSearch}
           onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
-          onLoadSampleData={handleLoadSampleData}
-          onClearSampleData={handleRequestClearSampleData}
           onExportJson={handleExportJson}
           onImportJson={handleImportJson}
           onSignOut={() => handleSignOut()}
@@ -3802,8 +3723,6 @@ export default function App() {
           }}
           onOpenGlobalSearch={handleOpenGlobalSearch}
           onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
-          onLoadSampleData={handleLoadSampleData}
-          onClearSampleData={handleRequestClearSampleData}
           onExportJson={handleExportJson}
           onImportJson={handleImportJson}
           onSignOut={() => handleSignOut()}

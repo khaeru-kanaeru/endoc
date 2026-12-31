@@ -6,7 +6,6 @@ import {
   BarChart3,
   Bell,
   BellOff,
-  Database,
   Download,
   Inbox,
   Keyboard,
@@ -131,8 +130,6 @@ interface EngineeringPortalProps {
   onEmptyTrash: () => void;
   onOpenGlobalSearch: (initialQuery?: string) => void;
   onOpenShortcutsModal: () => void;
-  onLoadSampleData: () => void;
-  onClearSampleData: () => void;
   onExportJson: () => void;
   onImportJson: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onSignOut: () => void;
@@ -220,8 +217,6 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
     onEmptyTrash,
     onOpenGlobalSearch,
     onOpenShortcutsModal,
-    onLoadSampleData,
-    onClearSampleData,
     onExportJson,
     onImportJson,
     onSignOut,
@@ -266,19 +261,6 @@ export function EngineeringPortal(props: EngineeringPortalProps) {
     {
       title: 'Data & Cadangan',
       items: [
-        {
-          id: 'sample-data',
-          label: 'Muat Contoh Data',
-          icon: <Database className="w-3.5 h-3.5" />,
-          onClick: onLoadSampleData,
-        },
-        {
-          id: 'clear-sample-data',
-          label: 'Hapus Data Contoh (Alt+Delete)',
-          icon: <Trash2 className="w-3.5 h-3.5" />,
-          danger: true,
-          onClick: onClearSampleData,
-        },
         {
           id: 'backup-json',
           label: 'Backup Data (JSON)',

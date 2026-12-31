@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Cloud, Copy, Cpu, Database, Factory, KeyRound, Lock, LogOut, X } from 'lucide-react';
+import { Check, Cloud, Copy, Cpu, Factory, KeyRound, Lock, LogOut, X } from 'lucide-react';
 import { Role, Workspace, WorkspaceMember } from '../types/ngflow';
 
 interface WorkspaceModalProps {
@@ -11,7 +11,6 @@ interface WorkspaceModalProps {
   userDisplayName: string;
   busy: boolean;
   onClose: () => void;
-  onLoadSampleData: () => Promise<void>;
   onSignOut: () => void;
 }
 
@@ -24,7 +23,6 @@ export function WorkspaceModal({
   userDisplayName,
   busy,
   onClose,
-  onLoadSampleData,
   onSignOut,
 }: WorkspaceModalProps) {
   const [copied, setCopied] = useState(false);
@@ -192,7 +190,7 @@ export function WorkspaceModal({
               <div className="px-3 py-2 bg-white/80 border border-slate-200/80 rounded-lg flex items-start gap-2 text-xs text-slate-600 leading-relaxed">
                 <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
                 <span>
-                  Akun <strong>Customer</strong> (PP / HA / VCFP / Proto / HE-DOM) dan{' '}
+                  Akun <strong>Customer</strong> (PP / HA / VCFP / Proto / HE-DOM / QA) dan{' '}
                   <strong>Engineering</strong> dipisahkan secara penuh. Untuk berganti akun
                   departemen, klik tombol <strong>Keluar Akun</strong> di bawah lalu login manual
                   dengan mengetik kode 6 digit.
@@ -236,24 +234,6 @@ export function WorkspaceModal({
               )}
             </div>
           )}
-
-          <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-3 flex-wrap">
-            <div>
-              <div className="text-sm font-bold text-slate-900">Data Contoh Firebase</div>
-              <div className="text-xs text-slate-500">
-                Tambahkan 8 pesan contoh ke database Firebase Firestore ruang kerja ini.
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onLoadSampleData}
-              className="px-3.5 py-2 text-xs font-bold bg-slate-100 border border-slate-300 text-slate-800 rounded-xl cursor-pointer inline-flex items-center gap-1.5 hover:bg-slate-200 disabled:opacity-50 transition-colors whitespace-nowrap"
-            >
-              <Database className="w-3.5 h-3.5" />
-              Muat Contoh Data
-            </button>
-          </div>
         </div>
 
         {/* Session Footer */}

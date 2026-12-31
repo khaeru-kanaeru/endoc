@@ -23,8 +23,10 @@ import {
   FALLBACK_TAG,
   formatAssyCctWpSummary,
   formatDateTime,
+  FULFILLMENT_SECTION_ITEMS,
   getDeptCategoryFlatList,
   getMessagePhotoIds,
+  getTicketDocType,
   getTicketEngPhotoIds,
   groupMessagesIntoRounds,
   MAX_PHOTOS_PER_ENTRY,
@@ -286,12 +288,17 @@ export function EngineeringValidationModal({
     return () => window.removeEventListener('paste', handlePaste);
   }, [open, onShowToast]);
 
+  const isFulfillmentTicket = ticket ? getTicketDocType(ticket) === 'fulfillment' : false;
+
   const allPresetTags = useMemo(() => {
+    if (isFulfillmentTicket) {
+      return FULFILLMENT_SECTION_ITEMS.map((item) => item.value);
+    }
     const deptTags = ticket?.prodDept
-      ? getDeptCategoryFlatList(ticket.prodDept).map((item) => item.value)
+      ? getDeptCategoryFlatList(ticket.prodDept, 'ng').map((item) => item.value)
       : [];
     return Array.from(new Set([...deptTags, ...TAG_RULES.map((r) => r.tag), FALLBACK_TAG]));
-  }, [ticket?.prodDept]);
+  }, [ticket?.prodDept, isFulfillmentTicket]);
 
   if (!open || !ticket || !activeRound || ticket.status === 'solved') return null;
 
@@ -845,7 +852,13 @@ export function EngineeringValidationModal({
                           <div className="flex items-center gap-1.5">
                             <select
                               aria-label="Kategori Tag"
-                              value={allPresetTags.includes(primaryTag) ? primaryTag : FALLBACK_TAG}
+                              value={
+                                allPresetTags.includes(primaryTag)
+                                  ? primaryTag
+                                  : isFulfillmentTicket
+                                    ? allPresetTags[0]
+                                    : FALLBACK_TAG
+                              }
                               onChange={(e) => handlePrimaryTagChange(e.target.value)}
                               className="px-2.5 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-800 cursor-pointer"
                             >

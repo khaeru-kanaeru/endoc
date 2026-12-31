@@ -50,9 +50,6 @@ export function ShortcutsModal({ open, role, onClose }: ShortcutsModalProps) {
           },
         ]
       : []),
-    ...(role !== 'manager'
-      ? [{ key: 'Alt + Delete', desc: 'Hapus seluruh data contoh dari ruang kerja' }]
-      : []),
     { key: '?', desc: 'Tampilkan atau tutup panduan pintasan keyboard' },
   ];
 

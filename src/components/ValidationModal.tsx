@@ -16,7 +16,9 @@ import {
   FALLBACK_TAG,
   formatAgingDuration,
   formatDateTime,
+  FULFILLMENT_SECTION_ITEMS,
   getDeptCategoryFlatList,
+  getTicketDocType,
   PRIORITY_META,
   TAG_RULES,
 } from '../utils/ngflow';
@@ -136,7 +138,7 @@ export function ValidationModal({
     setTags(
       ticket.tags && ticket.tags.length > 0
         ? [...ticket.tags]
-        : extractTagsFromText(ticket.rawText, ticket.prodDept)
+        : extractTagsFromText(ticket.rawText, ticket.prodDept, getTicketDocType(ticket))
     );
     setEngPhotoPreview(cachedEngPhoto);
     setEngPhotoChanged(false);
@@ -199,14 +201,15 @@ export function ValidationModal({
 
   if (!ticket) return null;
 
-  const displayTags = tags.length > 0 ? tags : [FALLBACK_TAG];
+  const isFulfillmentTicket = getTicketDocType(ticket) === 'fulfillment';
+  const displayTags = tags.length > 0 ? tags : [isFulfillmentTicket ? FULFILLMENT_SECTION_ITEMS[0].value : FALLBACK_TAG];
   const primaryTag = displayTags[0];
   const deptPresetTags = ticket.prodDept
-    ? getDeptCategoryFlatList(ticket.prodDept).map((item) => item.value)
+    ? getDeptCategoryFlatList(ticket.prodDept, getTicketDocType(ticket)).map((item) => item.value)
     : [];
-  const allPresetTags = Array.from(
-    new Set([...deptPresetTags, ...TAG_RULES.map((r) => r.tag), FALLBACK_TAG])
-  );
+  const allPresetTags = isFulfillmentTicket
+    ? FULFILLMENT_SECTION_ITEMS.map((item) => item.value)
+    : Array.from(new Set([...deptPresetTags, ...TAG_RULES.map((r) => r.tag), FALLBACK_TAG]));
   const availablePresets = allPresetTags.filter((t) => t !== FALLBACK_TAG && !displayTags.includes(t));
   const priorityInfo = PRIORITY_META[ticket.priority];
   const aging = formatAgingDuration(ticket.reportedAtMs, nowMs);
@@ -312,7 +315,11 @@ export function ValidationModal({
       return;
     }
 
-    const updatedTags = extractTagsFromText(`${cleanRaw} ${cleanReply}`, ticket.prodDept);
+    const updatedTags = extractTagsFromText(
+      `${cleanRaw} ${cleanReply}`,
+      ticket.prodDept,
+      getTicketDocType(ticket)
+    );
     await onSubmitClarification({
       ticketId: ticket.id,
       rawText: cleanRaw.slice(0, 2000),

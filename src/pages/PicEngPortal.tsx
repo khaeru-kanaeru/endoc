@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Clock,
   Columns3,
-  Database,
   EyeOff,
   Keyboard,
   List,
@@ -15,7 +14,6 @@ import {
   Paperclip,
   PauseCircle,
   ShieldCheck,
-  Trash2,
   UserCheck,
 } from 'lucide-react';
 import resolveWordmarkImg from '../assets/resolve-wordmark.png';
@@ -91,8 +89,6 @@ interface PicEngPortalProps {
     }
   ) => Promise<void>;
   onOpenShortcutsModal: () => void;
-  onLoadSampleData: () => void;
-  onClearSampleData: () => void;
   onSignOut: () => void;
   onShowToast: (message: string, type: ToastType) => void;
 }
@@ -133,8 +129,6 @@ export function PicEngPortal({
   onZoomImage,
   onSaveSectionTask,
   onOpenShortcutsModal,
-  onLoadSampleData,
-  onClearSampleData,
   onSignOut,
   onShowToast,
 }: PicEngPortalProps) {
@@ -177,24 +171,6 @@ export function PicEngPortal({
           label: 'Pintasan Keyboard (?)',
           icon: <Keyboard className="w-3.5 h-3.5" />,
           onClick: onOpenShortcutsModal,
-        },
-      ],
-    },
-    {
-      title: 'Data Contoh',
-      items: [
-        {
-          id: 'sample-data',
-          label: 'Muat Contoh Data',
-          icon: <Database className="w-3.5 h-3.5" />,
-          onClick: onLoadSampleData,
-        },
-        {
-          id: 'clear-sample-data',
-          label: 'Hapus Data Contoh (Alt+Delete)',
-          icon: <Trash2 className="w-3.5 h-3.5" />,
-          danger: true,
-          onClick: onClearSampleData,
         },
       ],
     },
@@ -867,7 +843,7 @@ export function PicEngPortal({
               <GeneralSearchBar
                 value={searchQuery}
                 onChange={setSearchQuery}
-                placeholder={`Cari umum di ${ENG_SECTION_META[selectedSection].label}: No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, Dept (PP/HA/VCFP/Proto/HE-DOM), PIC, atau isi masalah...`}
+                placeholder={`Cari umum di ${ENG_SECTION_META[selectedSection].label}: No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, Dept (PP/HA/VCFP/Proto/HE-DOM/QA), PIC, atau isi masalah...`}
                 ariaLabel={`Pencarian umum ${ENG_SECTION_META[selectedSection].label}`}
                 accent="blue"
                 resultHint={

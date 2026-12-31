@@ -28,7 +28,7 @@
         },
         "prodDept": {
           "type": "string",
-          "enum": ["PP", "HA", "VCFP", "Proto", "HE-DOM"]
+          "enum": ["PP", "HA", "VCFP", "Proto", "HE-DOM", "QA"]
         },
         "picUserId": {
           "type": "string",
@@ -94,6 +94,12 @@
           "pattern": "^[0-9]{6}$"
         },
         "prodCodeHEDOM": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "prodCodeQA": {
           "type": "string",
           "minLength": 6,
           "maxLength": 6,
@@ -186,7 +192,7 @@
         },
         "prodDept": {
           "type": "string",
-          "enum": ["PP", "HA", "VCFP", "Proto", "HE-DOM"]
+          "enum": ["PP", "HA", "VCFP", "Proto", "HE-DOM", "QA"]
         },
         "assyNo": {
           "type": "string",

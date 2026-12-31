@@ -18,13 +18,14 @@ import {
   FALLBACK_TAG,
   findDuplicateTickets,
   formatAgingDuration,
+  FULFILLMENT_SECTION_ITEMS,
+  getCategoryGroupsForDocType,
   getTicketSectionProgress,
   MAX_PHOTOS_PER_ENTRY,
   parseCctItems,
   partitionDuplicateTickets,
   PRIORITY_META,
   PROD_DEPT_META,
-  PROD_DEPT_NG_CATEGORIES,
 } from '../utils/ngflow';
 import { HistoryFilterInput } from './HistoryFilterInput';
 import { PhotoCaptureControls } from './PhotoCaptureControls';
@@ -220,17 +221,39 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       return () => document.removeEventListener('paste', handlePaste);
     }, [appendProdPhotos, onShowToast]);
 
+    const isFulfillment = docType === 'fulfillment';
     const deptMeta = PROD_DEPT_META[prodDept];
-    const deptCategoryGroups = useMemo(() => PROD_DEPT_NG_CATEGORIES[prodDept], [prodDept]);
+    const deptCategoryGroups = useMemo(
+      () => getCategoryGroupsForDocType(prodDept, docType),
+      [prodDept, docType]
+    );
+    const allowedTagValues = useMemo(
+      () => new Set(deptCategoryGroups.flatMap((group) => group.items.map((item) => item.value))),
+      [deptCategoryGroups]
+    );
+
+    useEffect(() => {
+      if (manualTag && !allowedTagValues.has(manualTag) && !( !isFulfillment && manualTag === FALLBACK_TAG )) {
+        setManualTag('');
+      }
+    }, [manualTag, allowedTagValues, isFulfillment]);
+
+    const autoDetectedTags = useMemo(() => {
+      if (!rawText.trim()) return [];
+      const detected = extractTagsFromText(rawText, prodDept, docType);
+      return isFulfillment ? detected.filter((t) => allowedTagValues.has(t)) : detected;
+    }, [rawText, prodDept, docType, isFulfillment, allowedTagValues]);
 
     const computedTags = useMemo(() => {
-      const auto = rawText.trim() ? extractTagsFromText(rawText, prodDept) : [];
-      if (manualTag) {
-        const rest = auto.filter((t) => t !== manualTag && t !== FALLBACK_TAG);
+      if (manualTag && (allowedTagValues.has(manualTag) || (!isFulfillment && manualTag === FALLBACK_TAG))) {
+        const rest = autoDetectedTags.filter((t) => t !== manualTag && t !== FALLBACK_TAG);
         return [manualTag, ...rest].slice(0, 10);
       }
-      return auto.length > 0 ? auto : [FALLBACK_TAG];
-    }, [rawText, manualTag, prodDept]);
+      if (autoDetectedTags.length > 0) {
+        return autoDetectedTags;
+      }
+      return isFulfillment ? [] : [FALLBACK_TAG];
+    }, [autoDetectedTags, manualTag, allowedTagValues, isFulfillment]);
 
     const duplicateMatches = useMemo(
       () => findDuplicateTickets(existingTickets, assyNo, cctNo),
@@ -251,7 +274,6 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
       setDuplicateConfirmed(false);
     }, [assyNo, cctNo, openMatchesKey]);
 
-    const isFulfillment = docType === 'fulfillment';
     const parsedCctItems = useMemo(() => parseCctItems(cctNo), [cctNo]);
 
     // Detect if user has entered or modified even a small amount of data
@@ -395,6 +417,14 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
           `PIC Pelapor dan ${isFulfillment ? 'Detail Permintaan Fullfillment' : 'Isi Pesan NG'} wajib diisi.`,
           'warning'
         );
+        return;
+      }
+      if (isFulfillment && computedTags.length === 0) {
+        onShowToast(
+          'Pilih kategori Dokumen Fullfillment (Section PIC ENG Belum Tersedia) terlebih dahulu.',
+          'warning'
+        );
+        tagSelectRef.current?.focus();
         return;
       }
       if (openMatches.length > 0 && !duplicateConfirmed) {
@@ -801,7 +831,13 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
             <div>
               <div className="flex items-center justify-between gap-2 mb-1">
                 <label htmlFor="inlineTagSelect" className="text-xs font-bold text-slate-900">
-                  {isFulfillment ? 'Kategori Dokumen' : 'Kategori NG'} ({deptMeta.code})
+                  {isFulfillment ? (
+                    <>
+                      Kategori Fullfillment <span className="text-red-600">*</span>
+                    </>
+                  ) : (
+                    <>Kategori NG ({deptMeta.code})</>
+                  )}
                 </label>
                 <span className="inline-flex items-center gap-1 text-[0.65rem] font-medium text-slate-400">
                   <kbd className="px-1 py-0.5 font-mono-tabular font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded leading-none">
@@ -823,19 +859,36 @@ export const InlineComposePanel = forwardRef<InlineComposePanelHandle, InlineCom
                 }}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-orange-600"
               >
-                <option value="">Otomatis ({computedTags[0]})</option>
-                {deptCategoryGroups.map((group) => (
-                  <optgroup key={group.group} label={`${deptMeta.code} — ${group.group}`}>
-                    {group.items.map((item) => (
+                {isFulfillment ? (
+                  <>
+                    <option value="">
+                      {autoDetectedTags[0]
+                        ? `Otomatis (${autoDetectedTags[0]})`
+                        : 'Pilih Section Belum Tersedia...'}
+                    </option>
+                    {FULFILLMENT_SECTION_ITEMS.map((item) => (
                       <option key={item.value} value={item.value}>
                         {item.label}
                       </option>
                     ))}
-                  </optgroup>
-                ))}
-                <optgroup label="Lainnya">
-                  <option value={FALLBACK_TAG}>{FALLBACK_TAG}</option>
-                </optgroup>
+                  </>
+                ) : (
+                  <>
+                    <option value="">Otomatis ({computedTags[0] || FALLBACK_TAG})</option>
+                    {deptCategoryGroups.map((group) => (
+                      <optgroup key={group.group} label={`${deptMeta.code} — ${group.group}`}>
+                        {group.items.map((item) => (
+                          <option key={item.value} value={item.value}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                    <optgroup label="Lainnya">
+                      <option value={FALLBACK_TAG}>{FALLBACK_TAG}</option>
+                    </optgroup>
+                  </>
+                )}
               </select>
             </div>
 

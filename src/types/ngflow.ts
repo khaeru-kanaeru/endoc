@@ -18,7 +18,7 @@ export type ThreadMessageKind = 'report' | 'reply' | 'need_info' | 'solution';
 
 export type DocType = 'ng' | 'fulfillment';
 
-export const PROD_DEPTS = ['PP', 'HA', 'VCFP', 'Proto', 'HE-DOM'] as const;
+export const PROD_DEPTS = ['PP', 'HA', 'VCFP', 'Proto', 'HE-DOM', 'QA'] as const;
 
 export type ProdDept = (typeof PROD_DEPTS)[number];
 
@@ -82,6 +82,7 @@ export interface Workspace {
   prodCodeVCFP?: string;
   prodCodeProto?: string;
   prodCodeHEDOM?: string;
+  prodCodeQA?: string;
   engCode: string;
   picEngCode: string;
   managerCode?: string;

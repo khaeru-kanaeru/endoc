@@ -46,7 +46,8 @@ service cloud.firestore {
         ('prodCodeHA' in ws && pin == ws.prodCodeHA) ||
         ('prodCodeVCFP' in ws && pin == ws.prodCodeVCFP) ||
         ('prodCodeProto' in ws && pin == ws.prodCodeProto) ||
-        ('prodCodeHEDOM' in ws && pin == ws.prodCodeHEDOM)
+        ('prodCodeHEDOM' in ws && pin == ws.prodCodeHEDOM) ||
+        ('prodCodeQA' in ws && pin == ws.prodCodeQA)
       );
     }
 
@@ -65,7 +66,7 @@ service cloud.firestore {
           isValidWorkspaceId(data.workspaceId) &&
           data.role in ['produksi', 'engineering', 'pic_eng', 'manager'] &&
           data.workspaceName is string && data.workspaceName.size() >= 1 && data.workspaceName.size() <= 80 &&
-          pDept in ['', 'PP', 'HA', 'VCFP', 'Proto', 'HE-DOM'] &&
+          pDept in ['', 'PP', 'HA', 'VCFP', 'Proto', 'HE-DOM', 'QA'] &&
           picUid is string && picUid.size() <= 128 &&
           (actor == '' || isValidPin(actor)) &&
           data.createdAt is timestamp;
@@ -108,7 +109,7 @@ service cloud.firestore {
             request.resource.data.role == 'produksi' &&
             resource.data.role == 'produksi' &&
             resource.data.get('prodDept', '') == '' &&
-            request.resource.data.get('prodDept', '') in ['PP', 'HA', 'VCFP', 'Proto', 'HE-DOM'] &&
+            request.resource.data.get('prodDept', '') in ['PP', 'HA', 'VCFP', 'Proto', 'HE-DOM', 'QA'] &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prodDept'])
           )
         );
@@ -128,8 +129,9 @@ service cloud.firestore {
         let vcfpCode = data.get('prodCodeVCFP', '');
         let protoCode = data.get('prodCodeProto', '');
         let hedomCode = data.get('prodCodeHEDOM', '');
+        let qaCode = data.get('prodCodeQA', '');
         return keys.hasAll(['id', 'name', 'prodCode', 'engCode', 'createdAt']) &&
-          keys.hasOnly(['id', 'name', 'prodCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM', 'engCode', 'picEngCode', 'managerCode', 'createdAt']) &&
+          keys.hasOnly(['id', 'name', 'prodCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM', 'prodCodeQA', 'engCode', 'picEngCode', 'managerCode', 'createdAt']) &&
           data.id == workspaceId && isValidWorkspaceId(data.id) &&
           data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
           isValidPin(data.prodCode) &&
@@ -163,6 +165,10 @@ service cloud.firestore {
             hedomCode == '' ||
             (isValidPin(hedomCode) && hedomCode != data.engCode && hedomCode != picCode && hedomCode != mgrCode)
           ) &&
+          (
+            qaCode == '' ||
+            (isValidPin(qaCode) && qaCode != data.engCode && qaCode != picCode && qaCode != mgrCode)
+          ) &&
           data.createdAt is timestamp;
       }
 
@@ -183,14 +189,15 @@ service cloud.firestore {
       // Allow one-time initialization of picEngCode, managerCode & per-department Customer PINs without overwriting existing PINs
       allow update: if isValidWorkspaceId(workspaceId) &&
         isValidWorkspace(request.resource.data) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['picEngCode', 'managerCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['picEngCode', 'managerCode', 'prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM', 'prodCodeQA']) &&
         canOneTimeBackfillPin('picEngCode') &&
         canOneTimeBackfillPin('managerCode') &&
         canOneTimeBackfillPin('prodCodePP') &&
         canOneTimeBackfillPin('prodCodeHA') &&
         canOneTimeBackfillPin('prodCodeVCFP') &&
         canOneTimeBackfillPin('prodCodeProto') &&
-        canOneTimeBackfillPin('prodCodeHEDOM');
+        canOneTimeBackfillPin('prodCodeHEDOM') &&
+        canOneTimeBackfillPin('prodCodeQA');
       allow delete: if false;
 
       // SUBCOLLECTION: /workspaces/{workspaceId}/members/{memberUid}
@@ -340,7 +347,7 @@ service cloud.firestore {
           let secMap = data.get('sectionStates', {});
           let secBy = data.get('affectedSectionsBy', '');
           let pendNote = data.get('adminSectionPendingNote', '');
-          return data.get('prodDept', 'HA') in ['PP', 'HA', 'VCFP', 'Proto', 'HE-DOM'] &&
+          return data.get('prodDept', 'HA') in ['PP', 'HA', 'VCFP', 'Proto', 'HE-DOM', 'QA'] &&
             roleVal in ['produksi', 'engineering'] &&
             senderVal is string && senderVal.size() <= 80 &&
             previewVal is string && previewVal.size() <= 300 &&

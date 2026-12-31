@@ -69,6 +69,14 @@ export const PROD_DEPT_META: Record<
     accentClass: 'text-[#9333EA]',
     dotClass: 'bg-[#9333EA]',
   },
+  QA: {
+    id: 'QA',
+    code: 'QA',
+    fullName: 'Quality Assurance (QA)',
+    description: 'Inspeksi kualitas & validasi dokumen lintas Preparation, Housing, Assembling & Visual.',
+    accentClass: 'text-[#BE123C]',
+    dotClass: 'bg-[#BE123C]',
+  },
 };
 
 export function isValidProdDept(value: unknown): value is ProdDept {
@@ -255,10 +263,84 @@ export const PROD_DEPT_NG_CATEGORIES: Record<ProdDept, DeptNgCategoryGroup[]> = 
   VCFP: VCFP_NG_CATEGORIES,
   Proto: COMBINED_ALL_NG_CATEGORIES,
   'HE-DOM': COMBINED_ALL_NG_CATEGORIES,
+  QA: COMBINED_ALL_NG_CATEGORIES,
 };
 
-export function getDeptCategoryFlatList(prodDept: ProdDept): DeptNgCategoryItem[] {
-  return PROD_DEPT_NG_CATEGORIES[prodDept].flatMap((g) => g.items);
+export const FULFILLMENT_SECTION_ITEMS: DeptNgCategoryItem[] = [
+  {
+    value: 'Part List Belum Tersedia',
+    label: 'Part List Belum Tersedia',
+    keywords: ['part list', 'partlist', 'bom'],
+  },
+  {
+    value: 'WOS Belum Tersedia',
+    label: 'WOS Belum Tersedia',
+    keywords: ['wos', 'work sheet', 'worksheet', 'work operation'],
+  },
+  {
+    value: 'Joint Drawing Belum Tersedia',
+    label: 'Joint Drawing Belum Tersedia',
+    keywords: ['joint drawing', 'jointdrawing', 'joint dwg', 'joint', 'splice'],
+  },
+  {
+    value: 'Housing Drawing Belum Tersedia',
+    label: 'Housing Drawing Belum Tersedia',
+    keywords: ['housing drawing', 'housingdrawing', 'housing dwg', 'housing', 'konektor', 'connector'],
+  },
+  {
+    value: 'Jig Drawing Belum Tersedia',
+    label: 'Jig Drawing Belum Tersedia',
+    keywords: ['jig drawing', 'jigdrawing', 'jig dwg', 'dwg jig'],
+  },
+  {
+    value: 'Drawing Visual Belum Tersedia',
+    label: 'Drawing Visual Belum Tersedia',
+    keywords: ['drawing visual', 'drawingvisual', 'visual dwg', 'visual'],
+  },
+  {
+    value: 'Job Station ACC Belum Tersedia',
+    label: 'Job Station ACC Belum Tersedia',
+    keywords: ['job station acc', 'jobstationacc', 'js acc', 'jsacc'],
+  },
+  {
+    value: 'Job Station Fin Belum Tersedia',
+    label: 'Job Station Fin Belum Tersedia',
+    keywords: ['job station fin', 'jobstationfin', 'js fin', 'jsfin', 'job station final'],
+  },
+  {
+    value: 'JIG Board Belum Tersedia',
+    label: 'JIG Board Belum Tersedia',
+    keywords: ['jig board', 'jigboard', 'papan jig'],
+  },
+  {
+    value: 'Checker Board Belum Tersedia',
+    label: 'Checker Board Belum Tersedia',
+    keywords: ['checker board', 'checkerboard', 'checker'],
+  },
+];
+
+export const FULFILLMENT_CATEGORY_GROUPS: DeptNgCategoryGroup[] = [
+  {
+    group: 'Section PIC ENG Belum Tersedia',
+    items: FULFILLMENT_SECTION_ITEMS,
+  },
+];
+
+export function getCategoryGroupsForDocType(
+  prodDept: ProdDept,
+  docType: DocType = 'ng'
+): DeptNgCategoryGroup[] {
+  if (docType === 'fulfillment') {
+    return FULFILLMENT_CATEGORY_GROUPS;
+  }
+  return PROD_DEPT_NG_CATEGORIES[prodDept];
+}
+
+export function getDeptCategoryFlatList(
+  prodDept: ProdDept,
+  docType: DocType = 'ng'
+): DeptNgCategoryItem[] {
+  return getCategoryGroupsForDocType(prodDept, docType).flatMap((g) => g.items);
 }
 
 export interface TagRule {
@@ -462,12 +544,34 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function extractTagsFromText(rawText: string, prodDept?: ProdDept): string[] {
+export function extractTagsFromText(
+  rawText: string,
+  prodDept?: ProdDept,
+  docType: DocType = 'ng'
+): string[] {
   const norm = ' ' + normalizeText(rawText) + ' ';
   const matchedTags: string[] = [];
 
+  if (docType === 'fulfillment') {
+    FULFILLMENT_SECTION_ITEMS.forEach((item) => {
+      const isMatch = item.keywords.some((kw) => {
+        const kwNorm = normalizeText(kw);
+        if (!kwNorm) return false;
+        if (kwNorm.length <= 3) {
+          const regex = new RegExp(`(?:^|\\s|\\-|\\/)${escapeRegex(kwNorm)}(?:$|\\s|\\-|\\/)`, 'i');
+          return regex.test(norm);
+        }
+        return norm.includes(kwNorm);
+      });
+      if (isMatch && !matchedTags.includes(item.value)) {
+        matchedTags.push(item.value);
+      }
+    });
+    return matchedTags.length > 0 ? matchedTags.slice(0, 6) : [FALLBACK_TAG];
+  }
+
   if (prodDept && PROD_DEPT_NG_CATEGORIES[prodDept]) {
-    const deptItems = getDeptCategoryFlatList(prodDept);
+    const deptItems = getDeptCategoryFlatList(prodDept, 'ng');
     deptItems.forEach((item) => {
       const isMatch = item.keywords.some((kw) => {
         const kwNorm = normalizeText(kw);
@@ -842,6 +946,7 @@ export const DEFAULT_PROD_HA_CODE = '102032';
 export const DEFAULT_PROD_VCFP_CODE = '102033';
 export const DEFAULT_PROD_PROTO_CODE = '102034';
 export const DEFAULT_PROD_HEDOM_CODE = '102035';
+export const DEFAULT_PROD_QA_CODE = '102036';
 export const DEFAULT_ENG_CODE = '405060';
 export const DEFAULT_PIC_ENG_CODE = '708090';
 export const DEFAULT_MANAGER_CODE = '111111';
@@ -1031,17 +1136,28 @@ export function extractProblemCategorySegment(
 ): string {
   const firstTag = (tags?.[0] || '').trim();
   if (firstTag && firstTag !== FALLBACK_TAG) {
-    const colonIdx = firstTag.indexOf(':');
-    const rawGroup = (colonIdx >= 0 ? firstTag.slice(0, colonIdx) : firstTag).trim();
+    const strippedFulfillment =
+      docType === 'fulfillment'
+        ? firstTag.replace(/\s+belum\s+tersedia$/i, '').trim()
+        : firstTag;
+    const colonIdx = strippedFulfillment.indexOf(':');
+    const rawGroup = (
+      colonIdx >= 0 ? strippedFulfillment.slice(0, colonIdx) : strippedFulfillment
+    ).trim();
     const upper = rawGroup.toUpperCase();
     if (upper === 'HOUSING') return 'Housing';
     if (upper === 'ASSEMBLING') return 'Assembling';
     if (upper === 'PREPARATION' || upper === 'PP') return 'PP';
     if (upper === 'DRAWING VISUAL' || upper === 'DRAWINGVISUAL') return 'DrawingVisual';
-    if (upper === 'JSACC') return 'JSAcc';
-    if (upper === 'JSFIN') return 'JSFin';
+    if (upper === 'JSACC' || upper === 'JOB STATION ACC' || upper === 'JOBSTATIONACC') return 'JobStationACC';
+    if (upper === 'JSFIN' || upper === 'JOB STATION FIN' || upper === 'JOBSTATIONFIN') return 'JobStationFin';
     if (upper === 'CHECKER BOARD' || upper === 'CHECKERBOARD') return 'CheckerBoard';
     if (upper === 'JIG BOARD' || upper === 'JIGBOARD') return 'JigBoard';
+    if (upper === 'JOINT DRAWING' || upper === 'JOINTDRAWING') return 'JointDrawing';
+    if (upper === 'HOUSING DRAWING' || upper === 'HOUSINGDRAWING') return 'HousingDrawing';
+    if (upper === 'JIG DRAWING' || upper === 'JIGDRAWING') return 'JigDrawing';
+    if (upper === 'PART LIST' || upper === 'PARTLIST') return 'PartList';
+    if (upper === 'WOS') return 'WOS';
     const sanitized = rawGroup
       .replace(/[^a-zA-Z0-9-]+/g, '')
       .slice(0, 18);

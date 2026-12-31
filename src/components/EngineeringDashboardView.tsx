@@ -472,7 +472,7 @@ export function EngineeringDashboardView({
 
   const activeDeptLabel =
     prodDeptFilter === 'all'
-      ? 'Semua Departemen (PP, HA, VCFP, Proto, HE-DOM)'
+      ? 'Semua Departemen (PP, HA, VCFP, Proto, HE-DOM, QA)'
       : `Dept ${prodDeptFilter} · ${PROD_DEPT_META[prodDeptFilter].fullName}`;
 
   const statusTabs: { value: DashboardStatusTab; label: string; count: number }[] = [
