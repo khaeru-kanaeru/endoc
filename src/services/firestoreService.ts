@@ -8,6 +8,7 @@ import {
   FieldPath,
   getDoc,
   getDocFromCache,
+  getDocFromServer,
   getDocs,
   getDocsFromCache,
   limit,
@@ -822,7 +823,9 @@ export async function ensureDefaultWorkspaceExists(options?: {
   targetCode?: string;
 }): Promise<void> {
   const wsRef = doc(db, 'workspaces', DEFAULT_WORKSPACE_ID);
-  const wsSnap = await getDoc(wsRef);
+  const wsSnap = options?.forceVerifyCreds
+    ? await getDocFromServer(wsRef).catch(() => getDoc(wsRef))
+    : await getDoc(wsRef);
   const defaultName = 'Line 01 — Customer & Engineering';
 
   if (!wsSnap.exists()) {
@@ -2466,6 +2469,16 @@ export async function createTicketInFirestore(
     });
     return { ticketId, prodPhotoId, prodPhotoIds, uploadedPhotos, regNo: cleanRegNo };
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      console.warn('[RESOLVE] createTicket permission-denied context:', {
+        workspaceId,
+        prodDept: cleanDept,
+        docType: cleanDocType,
+        cctNoLength: cleanCct.length,
+        tagsCount: cleanTags.length,
+        photoCount: prodPhotoIds.length,
+      });
+    }
     handleFirestoreError(error, OperationType.CREATE, ticketPath);
   }
 }
