@@ -1161,13 +1161,32 @@ export function dedupePhotoIds(
   const out: string[] = [];
   const seen = new Set<string>();
   for (const raw of ids) {
-    const clean = typeof raw === 'string' ? raw.trim().slice(0, 128) : '';
-    if (!clean || seen.has(clean)) continue;
-    seen.add(clean);
-    out.push(clean);
-    if (out.length >= max) break;
+    if (typeof raw !== 'string') continue;
+    const parts = raw.includes(',') ? raw.split(',') : [raw];
+    for (const part of parts) {
+      const clean = part.trim().slice(0, 128);
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      out.push(clean);
+      if (out.length >= max) return out;
+    }
   }
   return out;
+}
+
+export function packPhotoIds(
+  ids: Array<string | null | undefined>,
+  maxLen = 128
+): string {
+  const unique = dedupePhotoIds(ids, MAX_PHOTOS_PER_ENTRY);
+  if (unique.length === 0) return '';
+  let packed = '';
+  for (const id of unique) {
+    const candidate = packed ? `${packed},${id}` : id;
+    if (candidate.length > maxLen) break;
+    packed = candidate;
+  }
+  return packed || unique[0].slice(0, maxLen);
 }
 
 export function getMessagePhotoIds(

@@ -80,10 +80,18 @@ import {
   normalizePicUserSections,
   matchesSmartQuery,
   normalizeMpNameKey,
+  packPhotoIds,
   parseRevisionBody,
   REVISION_BODY_PREFIX,
   sanitizeId,
 } from '../utils/ngflow';
+
+function generateCompactPhotoId(kind: 'prod' | 'eng' | 'evidence'): string {
+  const tag = kind === 'prod' ? 'P' : kind === 'eng' ? 'E' : 'V';
+  const ts36 = Date.now().toString(36).toUpperCase();
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `${tag}-${ts36}-${rand}`;
+}
 
 function normalizePhotoIdArray(rawIds: unknown, fallbackSingle?: string): string[] {
   const arr = Array.isArray(rawIds) ? rawIds.map((v) => String(v || '')) : [];
@@ -502,8 +510,7 @@ async function recreateTicketAsPendingKeepingSubcollections(
     prodPic: nextProdPic,
     rawText: nextRawText,
     hasProdPhoto: overrides?.hasProdPhoto ?? nextProdPhotoIds.length > 0,
-    prodPhotoId: (overrides?.prodPhotoId ?? nextProdPhotoIds[0] ?? '').slice(0, 128),
-    prodPhotoIds: nextProdPhotoIds,
+    prodPhotoId: packPhotoIds(nextProdPhotoIds, 128),
     status: 'pending',
     tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
     revisionNote: '',
@@ -514,7 +521,6 @@ async function recreateTicketAsPendingKeepingSubcollections(
     engSolution: '',
     hasEngPhoto: false,
     engPhotoId: '',
-    engPhotoIds: [],
     reportedAtMs: nextReportedAtMs,
     engViewedAtMs: currentTicket.engViewedAtMs || null,
     validatedAtMs: null,
@@ -2030,8 +2036,9 @@ export async function deletePicEngUserInFirestore(
 
 export async function fetchTicketPhoto(
   workspaceId: string,
-  photoId: string
+  rawPhotoId: string
 ): Promise<string | null> {
+  const photoId = dedupePhotoIds([rawPhotoId], 1)[0] || '';
   if (!workspaceId || !photoId) return null;
   const cacheKey = `${workspaceId}:${photoId}`;
   if (photoMemoryCache.has(cacheKey)) {
@@ -2083,7 +2090,7 @@ async function uploadPhotoDoc(
   kind: 'prod' | 'eng' | 'evidence',
   dataUrl: string
 ): Promise<string> {
-  const photoId = generateEntityId(`PH-${kind.toUpperCase()}`);
+  const photoId = generateCompactPhotoId(kind);
   const path = `workspaces/${workspaceId}/ticketPhotos/${photoId}`;
   try {
     await setDoc(doc(db, 'workspaces', workspaceId, 'ticketPhotos', photoId), {
@@ -2247,7 +2254,9 @@ export async function createTicketInFirestore(
     })
   ).slice(0, 100);
 
-  const commitCreateBatch = async () => {
+  const packedProdPhotoId = packPhotoIds(prodPhotoIds, 128);
+
+  const commitCreateBatch = async (cctOverride?: string) => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'workspaces', workspaceId, 'tickets', ticketId), {
       id: ticketId,
@@ -2256,14 +2265,13 @@ export async function createTicketInFirestore(
       regNo: cleanRegNo,
       prodDept: cleanDept,
       assyNo: cleanAssy,
-      cctNo: cleanCct,
+      cctNo: cctOverride !== undefined ? cctOverride : cleanCct,
       wpNo: cleanWp,
       priority: payload.priority,
       prodPic: cleanProdPic,
       rawText: cleanRaw,
       hasProdPhoto: prodPhotoIds.length > 0,
-      prodPhotoId,
-      prodPhotoIds,
+      prodPhotoId: packedProdPhotoId,
       status: 'pending',
       tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
       revisionNote: '',
@@ -2274,7 +2282,6 @@ export async function createTicketInFirestore(
       engSolution: '',
       hasEngPhoto: false,
       engPhotoId: '',
-      engPhotoIds: [],
       reportedAtMs: now,
       engViewedAtMs: null,
       validatedAtMs: null,
@@ -2312,8 +2319,7 @@ export async function createTicketInFirestore(
       body: cleanRaw,
       kind: 'report',
       hasPhoto: prodPhotoIds.length > 0,
-      photoId: prodPhotoId,
-      photoIds: prodPhotoIds,
+      photoId: packedProdPhotoId,
       sentAtMs: now,
       actorCode,
       createdAt: serverTimestamp(),
@@ -2326,9 +2332,13 @@ export async function createTicketInFirestore(
     try {
       await commitCreateBatch();
     } catch (firstError) {
-      if (workspaceId === DEFAULT_WORKSPACE_ID && isPermissionDeniedError(firstError)) {
-        await ensureDefaultWorkspaceExists();
-        await commitCreateBatch();
+      if (isPermissionDeniedError(firstError)) {
+        if (workspaceId === DEFAULT_WORKSPACE_ID) {
+          await ensureDefaultWorkspaceExists().catch(() => undefined);
+        }
+        // Fallback for legacy rules requiring non-empty cctNo even on Document Fullfillment
+        const fallbackCct = cleanDocType === 'fulfillment' && !cleanCct ? '-' : undefined;
+        await commitCreateBatch(fallbackCct);
       } else {
         throw firstError;
       }
@@ -2393,7 +2403,6 @@ export async function requestTicketRevision(
   );
   const newPhotoId = uploadedIds[0] || null;
   const effectivePhotoIds = dedupePhotoIds([...keptIds, ...uploadedIds], MAX_PHOTOS_PER_ENTRY);
-  const effectivePhotoId = effectivePhotoIds[0] || '';
 
   const hasPersistedEngNeedInfo = (payload.existingMessages || []).some(
     (m) => m.senderRole === 'engineering' && m.kind === 'need_info'
@@ -2441,7 +2450,6 @@ export async function requestTicketRevision(
         kind: 'need_info',
         hasPhoto: false,
         photoId: '',
-        photoIds: [],
         sentAtMs: ticket.revisionRequestedAtMs || Math.max(1, now - 2000),
         actorCode,
         createdAt: serverTimestamp(),
@@ -2457,8 +2465,7 @@ export async function requestTicketRevision(
       body: storedBody,
       kind: 'need_info',
       hasPhoto: effectivePhotoIds.length > 0,
-      photoId: effectivePhotoId,
-      photoIds: effectivePhotoIds,
+      photoId: packPhotoIds(effectivePhotoIds, 128),
       sentAtMs: now,
       actorCode,
       createdAt: serverTimestamp(),
@@ -2603,7 +2610,11 @@ export async function submitProductionClarification(
   const msgPhotoIds = markAsRevision
     ? combinedPhotoIds
     : uploadedIds;
-  const msgPhotoId = msgPhotoIds[0] || '';
+
+  const packedCombinedPhotoId = packPhotoIds(combinedPhotoIds, 128);
+  const packedEffectiveProdPhotoId = packPhotoIds(effectiveProdPhotoIds, 128);
+  const packedExistingTicketPhotoId = packPhotoIds(existingTicketPhotoIds, 128);
+  const packedMsgPhotoId = packPhotoIds(msgPhotoIds, 128);
 
   const commitClarificationBatch = async (useReopenUpdate: boolean) => {
     const batch = writeBatch(db);
@@ -2614,8 +2625,7 @@ export async function submitProductionClarification(
         priority: payload.priority,
         tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
         hasProdPhoto,
-        prodPhotoId,
-        prodPhotoIds: combinedPhotoIds,
+        prodPhotoId: packedCombinedPhotoId,
         engViewedAtMs: null,
         prodReceivedAtMs: null,
         lastSenderRole: 'produksi',
@@ -2643,8 +2653,7 @@ export async function submitProductionClarification(
             : payload.priority,
         tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
         hasProdPhoto: isReopenFromSolved ? hasProdPhoto : effectiveHasProdPhoto,
-        prodPhotoId: isReopenFromSolved ? prodPhotoId : effectiveProdPhotoId,
-        prodPhotoIds: isReopenFromSolved ? combinedPhotoIds : effectiveProdPhotoIds,
+        prodPhotoId: isReopenFromSolved ? packedCombinedPhotoId : packedEffectiveProdPhotoId,
         lastSenderRole: 'produksi',
         lastSenderName: cleanSender,
         lastMessagePreview: makePreview(cleanReply || payload.rawText),
@@ -2671,8 +2680,7 @@ export async function submitProductionClarification(
           body: ticket.rawText.trim().slice(0, 3000),
           kind: 'report',
           hasPhoto: existingTicketPhotoIds.length > 0,
-          photoId: existingTicketPhotoIds[0] || '',
-          photoIds: existingTicketPhotoIds,
+          photoId: packedExistingTicketPhotoId,
           sentAtMs: ticket.reportedAtMs || Math.max(1, now - 5000),
           actorCode,
           createdAt: serverTimestamp(),
@@ -2689,8 +2697,7 @@ export async function submitProductionClarification(
       body: storedBody,
       kind: 'reply',
       hasPhoto: msgPhotoIds.length > 0,
-      photoId: msgPhotoId,
-      photoIds: msgPhotoIds,
+      photoId: packedMsgPhotoId,
       sentAtMs: now,
       actorCode,
       createdAt: serverTimestamp(),
@@ -2807,7 +2814,6 @@ export async function validateAndSolveTicket(
   );
   const newEngPhotoId = uploadedIds[0] || null;
   const engPhotoIds = dedupePhotoIds([...keptPhotoIds, ...uploadedIds], MAX_PHOTOS_PER_ENTRY);
-  const engPhotoId = engPhotoIds[0] || '';
   const hasEngPhoto = engPhotoIds.length > 0;
 
   const cleanTags =
@@ -2837,13 +2843,15 @@ export async function validateAndSolveTicket(
     (ticket.attachmentCount || 0) + uploadedIds.length
   );
 
+  const packedEngPhotoId = packPhotoIds(engPhotoIds, 128);
+  const packedExistingEngPhotoId = packPhotoIds(existingEngPhotoIds, 128);
+
   const baseFields = {
     engPic: cleanEngPic,
     engSolution: cleanSolution,
     tags: cleanTags.length > 0 ? cleanTags : [FALLBACK_TAG],
     hasEngPhoto,
-    engPhotoId,
-    engPhotoIds,
+    engPhotoId: packedEngPhotoId,
     validatedAt: serverTimestamp(),
     prodReceivedAtMs: null,
     lastSenderRole: 'engineering',
@@ -2878,8 +2886,7 @@ export async function validateAndSolveTicket(
         body: ticket.engSolution.trim().slice(0, 3000),
         kind: 'solution',
         hasPhoto: existingEngPhotoIds.length > 0,
-        photoId: existingEngPhotoIds[0] || '',
-        photoIds: existingEngPhotoIds,
+        photoId: packedExistingEngPhotoId,
         sentAtMs: ticket.validatedAtMs || Math.max(1, now - 3000),
         actorCode,
         createdAt: serverTimestamp(),
@@ -2895,8 +2902,7 @@ export async function validateAndSolveTicket(
       body: storedBody,
       kind: 'solution',
       hasPhoto: engPhotoIds.length > 0,
-      photoId: engPhotoId,
-      photoIds: engPhotoIds,
+      photoId: packedEngPhotoId,
       sentAtMs: now,
       actorCode,
       createdAt: serverTimestamp(),
@@ -3011,6 +3017,7 @@ export async function assignTicketAffectedSectionsInFirestore(
       const nextMessageCount = Math.min(500, (ticket.messageCount || 1) + 1);
       const nextSolveCount = Math.min(100, (ticket.solveCount || 0) + 1);
 
+      const packedCompiledPhotoId = packPhotoIds(compiled.evidencePhotoIds, 128);
       const batch = writeBatch(db);
       batch.update(ticketRef, {
         affectedSections: dedupedSections,
@@ -3022,8 +3029,7 @@ export async function assignTicketAffectedSectionsInFirestore(
         engPic: compiled.engPic,
         engSolution: compiled.engSolution,
         hasEngPhoto: compiled.evidencePhotoIds.length > 0,
-        engPhotoId: compiled.evidencePhotoId,
-        engPhotoIds: compiled.evidencePhotoIds,
+        engPhotoId: packedCompiledPhotoId,
         validatedAt: serverTimestamp(),
         validatedAtMs: now,
         prodReceivedAtMs: null,
@@ -3047,8 +3053,7 @@ export async function assignTicketAffectedSectionsInFirestore(
         body: compiled.engSolution,
         kind: 'solution',
         hasPhoto: compiled.evidencePhotoIds.length > 0,
-        photoId: compiled.evidencePhotoId,
-        photoIds: compiled.evidencePhotoIds,
+        photoId: packedCompiledPhotoId,
         sentAtMs: now,
         actorCode,
         createdAt: serverTimestamp(),
@@ -3165,7 +3170,10 @@ export async function assignTicketAffectedSectionsInFirestore(
             engSolution: currentTicket.engSolution.slice(0, 3000),
             tags: cleanTags,
             hasEngPhoto: currentTicket.hasEngPhoto,
-            engPhotoId: currentTicket.engPhotoId,
+            engPhotoId: packPhotoIds(
+              normalizePhotoIdArray(currentTicket.engPhotoIds, currentTicket.engPhotoId),
+              128
+            ),
             validatedAt: serverTimestamp(),
             prodReceivedAtMs: null,
             lastSenderRole: currentTicket.lastSenderRole,
@@ -3335,6 +3343,7 @@ export async function updatePicSectionTaskInFirestore(
       const nextMessageCount = Math.min(500, (ticket.messageCount || 1) + 1);
       const nextSolveCount = Math.min(100, (ticket.solveCount || 0) + 1);
 
+      const packedCompiledPhotoId = packPhotoIds(compiled.evidencePhotoIds, 128);
       const batch = writeBatch(db);
       batch.update(
         ticketRef,
@@ -3349,9 +3358,7 @@ export async function updatePicSectionTaskInFirestore(
         'hasEngPhoto',
         compiled.evidencePhotoIds.length > 0,
         'engPhotoId',
-        compiled.evidencePhotoId,
-        'engPhotoIds',
-        compiled.evidencePhotoIds,
+        packedCompiledPhotoId,
         'validatedAt',
         serverTimestamp(),
         'validatedAtMs',
@@ -3390,8 +3397,7 @@ export async function updatePicSectionTaskInFirestore(
         body: compiled.engSolution,
         kind: 'solution',
         hasPhoto: compiled.evidencePhotoIds.length > 0,
-        photoId: compiled.evidencePhotoId,
-        photoIds: compiled.evidencePhotoIds,
+        photoId: packedCompiledPhotoId,
         sentAtMs: now,
         actorCode,
         createdAt: serverTimestamp(),
@@ -3585,7 +3591,7 @@ export async function restoreDeletedTicketInFirestore(
       prodPic: ticket.prodPic.slice(0, 80),
       rawText: ticket.rawText.slice(0, 2000),
       hasProdPhoto: ticket.hasProdPhoto,
-      prodPhotoId: ticket.prodPhotoId,
+      prodPhotoId: packPhotoIds(normalizePhotoIdArray(ticket.prodPhotoIds, ticket.prodPhotoId), 128),
       status: 'pending',
       tags: cleanTags,
       revisionNote: '',
@@ -3652,7 +3658,7 @@ export async function restoreDeletedTicketInFirestore(
         engSolution: ticket.engSolution.slice(0, 3000),
         tags: cleanTags,
         hasEngPhoto: ticket.hasEngPhoto,
-        engPhotoId: ticket.engPhotoId,
+        engPhotoId: packPhotoIds(normalizePhotoIdArray(ticket.engPhotoIds, ticket.engPhotoId), 128),
         validatedAt: serverTimestamp(),
         prodReceivedAtMs: null,
         lastSenderRole: ticket.lastSenderRole,
