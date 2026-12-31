@@ -77,6 +77,14 @@ export const PROD_DEPT_META: Record<
     accentClass: 'text-[#BE123C]',
     dotClass: 'bg-[#BE123C]',
   },
+  WHS: {
+    id: 'WHS',
+    code: 'WHS',
+    fullName: 'Warehouse (WHS)',
+    description: 'Warehouse & logistik material lintas Preparation, Housing, Assembling & Visual.',
+    accentClass: 'text-[#B45309]',
+    dotClass: 'bg-[#B45309]',
+  },
 };
 
 export function isValidProdDept(value: unknown): value is ProdDept {
@@ -264,6 +272,7 @@ export const PROD_DEPT_NG_CATEGORIES: Record<ProdDept, DeptNgCategoryGroup[]> = 
   Proto: COMBINED_ALL_NG_CATEGORIES,
   'HE-DOM': COMBINED_ALL_NG_CATEGORIES,
   QA: COMBINED_ALL_NG_CATEGORIES,
+  WHS: COMBINED_ALL_NG_CATEGORIES,
 };
 
 export const FULFILLMENT_SECTION_ITEMS: DeptNgCategoryItem[] = [
@@ -947,6 +956,7 @@ export const DEFAULT_PROD_VCFP_CODE = '102033';
 export const DEFAULT_PROD_PROTO_CODE = '102034';
 export const DEFAULT_PROD_HEDOM_CODE = '102035';
 export const DEFAULT_PROD_QA_CODE = '102036';
+export const DEFAULT_PROD_WHS_CODE = '102037';
 export const DEFAULT_ENG_CODE = '405060';
 export const DEFAULT_PIC_ENG_CODE = '708090';
 export const DEFAULT_MANAGER_CODE = '111111';

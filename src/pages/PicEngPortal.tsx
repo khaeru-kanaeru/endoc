@@ -843,7 +843,7 @@ export function PicEngPortal({
               <GeneralSearchBar
                 value={searchQuery}
                 onChange={setSearchQuery}
-                placeholder={`Cari umum di ${ENG_SECTION_META[selectedSection].label}: No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, Dept (PP/HA/VCFP/Proto/HE-DOM/QA), PIC, atau isi masalah...`}
+                placeholder={`Cari umum di ${ENG_SECTION_META[selectedSection].label}: No. Reg, No. Assy, No.CCT/No Ujung/Posisi, WP, Dept (PP/HA/VCFP/Proto/HE-DOM/QA/WHS), PIC, atau isi masalah...`}
                 ariaLabel={`Pencarian umum ${ENG_SECTION_META[selectedSection].label}`}
                 accent="blue"
                 resultHint={

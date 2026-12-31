@@ -81,6 +81,7 @@ import {
   DEFAULT_PROD_PROTO_CODE,
   DEFAULT_PROD_QA_CODE,
   DEFAULT_PROD_VCFP_CODE,
+  DEFAULT_PROD_WHS_CODE,
   DEFAULT_WORKSPACE_ID,
   ENG_SECTION_META,
   ensureJigBoardAutoSelected,
@@ -1767,6 +1768,12 @@ export default function App() {
         label: 'Customer Dept QA',
       },
       {
+        role: 'produksi',
+        prodDept: 'WHS',
+        code: workspace.prodCodeWHS || (isDefaultWs ? DEFAULT_PROD_WHS_CODE : workspace.prodCode),
+        label: 'Customer Dept WHS',
+      },
+      {
         role: 'engineering',
         code: workspace.engCode || DEFAULT_ENG_CODE,
         label: 'Admin ENG',
@@ -1799,7 +1806,8 @@ export default function App() {
         !workspace.prodCodeVCFP ||
         !workspace.prodCodeProto ||
         !workspace.prodCodeHEDOM ||
-        !workspace.prodCodeQA)
+        !workspace.prodCodeQA ||
+        !workspace.prodCodeWHS)
     ) {
       void ensureDefaultWorkspaceExists()
         .then(() => {
@@ -1815,6 +1823,7 @@ export default function App() {
                   prodCodeProto: prev.prodCodeProto || DEFAULT_PROD_PROTO_CODE,
                   prodCodeHEDOM: prev.prodCodeHEDOM || DEFAULT_PROD_HEDOM_CODE,
                   prodCodeQA: prev.prodCodeQA || DEFAULT_PROD_QA_CODE,
+                  prodCodeWHS: prev.prodCodeWHS || DEFAULT_PROD_WHS_CODE,
                 }
               : prev
           );
@@ -2039,6 +2048,7 @@ export default function App() {
       Proto: 0,
       'HE-DOM': 0,
       QA: 0,
+      WHS: 0,
     };
     const isScopedByDocType =
       (role === 'engineering' || role === 'manager') && docTypeFilter !== 'all';
@@ -2630,8 +2640,15 @@ export default function App() {
             : `Masuk ke Portal ${getRoleDisplayLabel(result.session.role)}.`,
         'success'
       );
-    } catch {
-      setAuthError('Gagal terhubung ke Firebase. Periksa koneksi Anda.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
+        setAuthError(
+          'Akses ditolak oleh Firestore Rules. Pastikan firestore.rules terbaru sudah di-publish di Firebase Console.'
+        );
+      } else {
+        setAuthError('Gagal terhubung ke Firebase. Periksa koneksi Anda.');
+      }
     } finally {
       setAuthBusy(false);
     }

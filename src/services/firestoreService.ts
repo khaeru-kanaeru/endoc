@@ -59,6 +59,7 @@ import {
   DEFAULT_PROD_PROTO_CODE,
   DEFAULT_PROD_QA_CODE,
   DEFAULT_PROD_VCFP_CODE,
+  DEFAULT_PROD_WHS_CODE,
   DEFAULT_WORKSPACE_ID,
   dedupePhotoIds,
   ensureJigBoardAutoSelected,
@@ -799,6 +800,7 @@ function mapWorkspaceDoc(data: DocumentData): Workspace {
     prodCodeProto: String(data.prodCodeProto || ''),
     prodCodeHEDOM: String(data.prodCodeHEDOM || ''),
     prodCodeQA: String(data.prodCodeQA || ''),
+    prodCodeWHS: String(data.prodCodeWHS || ''),
     engCode: String(data.engCode || ''),
     picEngCode: String(data.picEngCode || ''),
     managerCode: String(data.managerCode || ''),
@@ -817,6 +819,7 @@ function normalizeDisplayName(raw: string, role: Role, prodDept?: ProdDept): str
 
 export async function ensureDefaultWorkspaceExists(options?: {
   forceVerifyCreds?: boolean;
+  targetCode?: string;
 }): Promise<void> {
   const wsRef = doc(db, 'workspaces', DEFAULT_WORKSPACE_ID);
   const wsSnap = await getDoc(wsRef);
@@ -834,6 +837,7 @@ export async function ensureDefaultWorkspaceExists(options?: {
       prodCodeProto: DEFAULT_PROD_PROTO_CODE,
       prodCodeHEDOM: DEFAULT_PROD_HEDOM_CODE,
       prodCodeQA: DEFAULT_PROD_QA_CODE,
+      prodCodeWHS: DEFAULT_PROD_WHS_CODE,
       engCode: DEFAULT_ENG_CODE,
       picEngCode: DEFAULT_PIC_ENG_CODE,
       managerCode: DEFAULT_MANAGER_CODE,
@@ -895,6 +899,14 @@ export async function ensureDefaultWorkspaceExists(options?: {
       workspaceName: defaultName,
       createdAt: serverTimestamp(),
     });
+    batch.set(doc(db, 'credentials', DEFAULT_PROD_WHS_CODE), {
+      code: DEFAULT_PROD_WHS_CODE,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'produksi',
+      prodDept: 'WHS',
+      workspaceName: defaultName,
+      createdAt: serverTimestamp(),
+    });
     batch.set(doc(db, 'credentials', DEFAULT_ENG_CODE), {
       code: DEFAULT_ENG_CODE,
       workspaceId: DEFAULT_WORKSPACE_ID,
@@ -920,37 +932,50 @@ export async function ensureDefaultWorkspaceExists(options?: {
     return;
   }
 
-  // Legacy upgrade: backfill missing picEngCode, managerCode & per-department Customer codes (PP, HA, VCFP, Proto, HE-DOM, QA)
+  // Legacy upgrade: backfill missing picEngCode, managerCode & per-department Customer codes (PP, HA, VCFP, Proto, HE-DOM, QA, WHS)
   const existingData = wsSnap.data();
   const wsName = String(existingData.name || defaultName);
-  const wsPatch: Record<string, string> = {};
-  if (!String(existingData.picEngCode || '')) wsPatch.picEngCode = DEFAULT_PIC_ENG_CODE;
-  if (!String(existingData.managerCode || '')) wsPatch.managerCode = DEFAULT_MANAGER_CODE;
-  if (!String(existingData.prodCodePP || '')) wsPatch.prodCodePP = DEFAULT_PROD_PP_CODE;
-  if (!String(existingData.prodCodeHA || '')) wsPatch.prodCodeHA = DEFAULT_PROD_HA_CODE;
-  if (!String(existingData.prodCodeVCFP || '')) wsPatch.prodCodeVCFP = DEFAULT_PROD_VCFP_CODE;
-  if (!String(existingData.prodCodeProto || '')) wsPatch.prodCodeProto = DEFAULT_PROD_PROTO_CODE;
-  if (!String(existingData.prodCodeHEDOM || '')) wsPatch.prodCodeHEDOM = DEFAULT_PROD_HEDOM_CODE;
-  if (!String(existingData.prodCodeQA || '')) wsPatch.prodCodeQA = DEFAULT_PROD_QA_CODE;
 
-  const neededCreds: Array<{ code: string; role: Role; prodDept?: ProdDept }> = [
-    { code: DEFAULT_PIC_ENG_CODE, role: 'pic_eng' },
-    { code: DEFAULT_MANAGER_CODE, role: 'manager' },
-    { code: DEFAULT_PROD_PP_CODE, role: 'produksi', prodDept: 'PP' },
-    { code: DEFAULT_PROD_HA_CODE, role: 'produksi', prodDept: 'HA' },
-    { code: DEFAULT_PROD_VCFP_CODE, role: 'produksi', prodDept: 'VCFP' },
-    { code: DEFAULT_PROD_PROTO_CODE, role: 'produksi', prodDept: 'Proto' },
-    { code: DEFAULT_PROD_HEDOM_CODE, role: 'produksi', prodDept: 'HE-DOM' },
-    { code: DEFAULT_PROD_QA_CODE, role: 'produksi', prodDept: 'QA' },
+  const pinSpecs: Array<{
+    field:
+      | 'picEngCode'
+      | 'managerCode'
+      | 'prodCodePP'
+      | 'prodCodeHA'
+      | 'prodCodeVCFP'
+      | 'prodCodeProto'
+      | 'prodCodeHEDOM'
+      | 'prodCodeQA'
+      | 'prodCodeWHS';
+    code: string;
+    role: Role;
+    prodDept?: ProdDept;
+  }> = [
+    { field: 'picEngCode', code: DEFAULT_PIC_ENG_CODE, role: 'pic_eng' },
+    { field: 'managerCode', code: DEFAULT_MANAGER_CODE, role: 'manager' },
+    { field: 'prodCodePP', code: DEFAULT_PROD_PP_CODE, role: 'produksi', prodDept: 'PP' },
+    { field: 'prodCodeHA', code: DEFAULT_PROD_HA_CODE, role: 'produksi', prodDept: 'HA' },
+    { field: 'prodCodeVCFP', code: DEFAULT_PROD_VCFP_CODE, role: 'produksi', prodDept: 'VCFP' },
+    { field: 'prodCodeProto', code: DEFAULT_PROD_PROTO_CODE, role: 'produksi', prodDept: 'Proto' },
+    { field: 'prodCodeHEDOM', code: DEFAULT_PROD_HEDOM_CODE, role: 'produksi', prodDept: 'HE-DOM' },
+    { field: 'prodCodeQA', code: DEFAULT_PROD_QA_CODE, role: 'produksi', prodDept: 'QA' },
+    { field: 'prodCodeWHS', code: DEFAULT_PROD_WHS_CODE, role: 'produksi', prodDept: 'WHS' },
   ];
 
-  // Skip 7 credential reads on routine calls when all PIN fields already exist on the workspace doc
+  const wsPatch: Record<string, string> = {};
+  pinSpecs.forEach((spec) => {
+    if (!String(existingData[spec.field] || '')) {
+      wsPatch[spec.field] = spec.code;
+    }
+  });
+
+  // Skip credential reads on routine calls when all PIN fields already exist on the workspace doc
   if (Object.keys(wsPatch).length === 0 && !options?.forceVerifyCreds) {
     return;
   }
 
   const credSnaps = await Promise.all(
-    neededCreds.map((item) => getDoc(doc(db, 'credentials', item.code)))
+    pinSpecs.map((item) => getDoc(doc(db, 'credentials', item.code)))
   );
   const hasMissingCred = credSnaps.some((snap) => !snap.exists());
 
@@ -959,7 +984,7 @@ export async function ensureDefaultWorkspaceExists(options?: {
     if (Object.keys(wsPatch).length > 0) {
       batch.update(wsRef, wsPatch);
     }
-    neededCreds.forEach((item, idx) => {
+    pinSpecs.forEach((item, idx) => {
       if (!credSnaps[idx].exists()) {
         batch.set(doc(db, 'credentials', item.code), {
           code: item.code,
@@ -971,7 +996,46 @@ export async function ensureDefaultWorkspaceExists(options?: {
         });
       }
     });
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (batchErr) {
+      // Fallback: if live Firestore rules haven't been updated for a newly added PIN (e.g. prodCodeWHS),
+      // backfill each missing PIN individually so already-permitted PINs (e.g. QA/PP/HA) still succeed.
+      let targetErr: unknown = null;
+      for (let idx = 0; idx < pinSpecs.length; idx += 1) {
+        const spec = pinSpecs[idx];
+        const needsWsField = Boolean(wsPatch[spec.field]);
+        const needsCredDoc = !credSnaps[idx].exists();
+        if (!needsWsField && !needsCredDoc) continue;
+        try {
+          const singleBatch = writeBatch(db);
+          if (needsWsField) {
+            singleBatch.update(wsRef, { [spec.field]: spec.code });
+          }
+          if (needsCredDoc) {
+            singleBatch.set(doc(db, 'credentials', spec.code), {
+              code: spec.code,
+              workspaceId: DEFAULT_WORKSPACE_ID,
+              role: spec.role,
+              ...(spec.prodDept ? { prodDept: spec.prodDept } : {}),
+              workspaceName: wsName,
+              createdAt: serverTimestamp(),
+            });
+          }
+          await singleBatch.commit();
+        } catch (singleErr) {
+          if (options?.targetCode && spec.code === options.targetCode) {
+            targetErr = singleErr;
+          }
+        }
+      }
+      if (targetErr) {
+        throw targetErr;
+      }
+      if (!options?.targetCode) {
+        throw batchErr;
+      }
+    }
   }
 }
 
@@ -1081,11 +1145,16 @@ export async function authenticateWithCredentialCode(
         code === DEFAULT_PROD_PROTO_CODE ||
         code === DEFAULT_PROD_HEDOM_CODE ||
         code === DEFAULT_PROD_QA_CODE ||
+        code === DEFAULT_PROD_WHS_CODE ||
         code === DEFAULT_ENG_CODE ||
         code === DEFAULT_PIC_ENG_CODE ||
         code === DEFAULT_MANAGER_CODE)
     ) {
-      await ensureDefaultWorkspaceExists({ forceVerifyCreds: true });
+      currentOp = OperationType.WRITE;
+      currentPath = `workspaces/${DEFAULT_WORKSPACE_ID}`;
+      await ensureDefaultWorkspaceExists({ forceVerifyCreds: true, targetCode: code });
+      currentOp = OperationType.GET;
+      currentPath = credPath;
       credSnap = await getDocWithOfflineRetry(credRef);
     }
 
@@ -1093,7 +1162,11 @@ export async function authenticateWithCredentialCode(
     if (!credSnap.exists()) {
       if (code.startsWith('00')) {
         const fourDigit = code.slice(2);
-        await ensureDefaultWorkspaceExists();
+        try {
+          await ensureDefaultWorkspaceExists();
+        } catch (backfillErr) {
+          console.warn('Workspace PIN backfill skipped during PIC ENG login:', backfillErr);
+        }
         currentOp = OperationType.GET;
         currentPath = `workspaces/${DEFAULT_WORKSPACE_ID}`;
         const defaultWsSnap = await getDoc(doc(db, 'workspaces', DEFAULT_WORKSPACE_ID));
@@ -1165,19 +1238,17 @@ export async function authenticateWithCredentialCode(
         !workspace.prodCodeVCFP ||
         !workspace.prodCodeProto ||
         !workspace.prodCodeHEDOM ||
-        !workspace.prodCodeQA)
+        !workspace.prodCodeQA ||
+        !workspace.prodCodeWHS)
     ) {
       try {
-        await ensureDefaultWorkspaceExists();
+        await ensureDefaultWorkspaceExists({ targetCode: code });
         const refreshedWs = await getDoc(doc(db, 'workspaces', workspaceId));
         if (refreshedWs.exists()) {
           workspace = mapWorkspaceDoc(refreshedWs.data());
         }
       } catch (backfillErr) {
-        if (code === DEFAULT_PROD_QA_CODE) {
-          throw backfillErr;
-        }
-        console.warn('Workspace PIN backfill skipped (update firestore.rules to enable QA PIN):', backfillErr);
+        console.warn('Workspace PIN backfill skipped (publish latest firestore.rules to enable new dept PINs):', backfillErr);
       }
     }
 
@@ -1238,7 +1309,7 @@ export async function authenticateWithCredentialCode(
       };
     }
 
-    // Resolve Customer department (PP, HA, VCFP, Proto, HE-DOM, QA) directly from credential code — no manual picker
+    // Resolve Customer department (PP, HA, VCFP, Proto, HE-DOM, QA, WHS) directly from credential code — no manual picker
     let resolvedProdDept: ProdDept | undefined = undefined;
     if (role === 'produksi') {
       if (isValidProdDept(credData.prodDept)) {
@@ -1255,6 +1326,8 @@ export async function authenticateWithCredentialCode(
         resolvedProdDept = 'HE-DOM';
       } else if (workspace.prodCodeQA && code === workspace.prodCodeQA) {
         resolvedProdDept = 'QA';
+      } else if (workspace.prodCodeWHS && code === workspace.prodCodeWHS) {
+        resolvedProdDept = 'WHS';
       } else {
         resolvedProdDept = 'HA';
       }
@@ -3732,7 +3805,7 @@ export async function loadSampleTicketsInFirestore(
         prodCode = wsData.prodCode;
         validCustomerCodes.add(wsData.prodCode);
       }
-      for (const key of ['prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM', 'prodCodeQA'] as const) {
+      for (const key of ['prodCodePP', 'prodCodeHA', 'prodCodeVCFP', 'prodCodeProto', 'prodCodeHEDOM', 'prodCodeQA', 'prodCodeWHS'] as const) {
         const val = wsData[key];
         if (typeof val === 'string' && val) {
           validCustomerCodes.add(val);
